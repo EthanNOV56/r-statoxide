@@ -1,0 +1,81 @@
+name: R-CMD-check & Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 2
+  RAYON_NUM_THREADS: 2
+  LIBSTATOXIDE_BUILD: "true"
+
+jobs:
+  rust-lint-and-codegen:
+    name: Rust fmt, clippy & savvy-cli sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/rust -> target
+
+      - name: Check rustfmt
+        run: cargo fmt --manifest-path src/rust/Cargo.toml -- --check
+
+      - name: Run cargo clippy (-D warnings)
+        run: cargo clippy --manifest-path src/rust/Cargo.toml --lib -- -D warnings
+
+      - name: Run pure-Rust unit tests
+        run: cargo test --manifest-path src/rust/Cargo.toml --lib
+
+      - name: Verify savvy-cli codegen is synchronized
+        run: |
+          cargo install savvy-cli --version 0.11.0 --locked
+          savvy-cli update .
+          git diff --exit-code src/init.c src/rust/api.h R/000-wrappers.R
+
+  r-cmd-check:
+    name: R CMD check (${{ matrix.config.os }})
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { os: ubuntu-latest, r: release }
+          - { os: macos-latest, r: release }
+          - { os: windows-latest, r: release }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+
+      - name: Install R test dependencies
+        shell: Rscript {0}
+        run: |
+          install.packages(c("testthat", "nanoarrow", "broom", "MASS", "survival"))
+
+      - name: Build and run R CMD check
+        shell: bash
+        run: |
+          R CMD build --no-manual .
+          R CMD check --no-manual statoxide_*.tar.gz

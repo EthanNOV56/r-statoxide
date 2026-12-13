@@ -1,0 +1,15 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.git$
+^\.gitignore$
+^\.github$
+^README\.Rmd$
+^src/rust/\.cargo$
+^src/rust/target$
+^.*\.Rcheck$
+^statoxide_.*\.tar\.gz$
+^LICENSE-MIT$
+^LICENSE-APACHE$
+
+^src/Makevars$
+^src/Makevars\.win$

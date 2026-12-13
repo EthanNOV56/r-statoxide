@@ -1,0 +1,9 @@
+# StatOxide prebuilt static library SHA-256 manifest
+# Populated atomically by .github/workflows/release-binaries.yml on tagged releases (v0.4.0+).
+# Targets:
+#   - x86_64-unknown-linux-gnu
+#   - aarch64-unknown-linux-gnu
+#   - x86_64-apple-darwin
+#   - aarch64-apple-darwin
+#   - x86_64-pc-windows-gnu
+version	target	filename	sha256	url

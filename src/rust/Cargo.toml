@@ -1,0 +1,57 @@
+[package]
+name = "statoxide_r"
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+description = "Native R staticlib bindings for StatOxide via savvy"
+repository = "https://github.com/EthanNOV56/r-statoxide"
+
+[lib]
+name = "statoxide_r"
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+savvy = "0.11"
+serde_json = "1.0"
+so-core = "0.4.0"
+so-special = "0.4.0"
+so-dist = "0.4.0"
+so-linalg = "0.4.0"
+so-optim = "0.4.0"
+so-formula = "0.4.0"
+so-stats = "0.4.0"
+so-reg = "0.4.0"
+so-panel = "0.4.0"
+so-tsa = "0.4.0"
+
+[lints.rust]
+unreachable_pub = "deny"
+unused_crate_dependencies = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+dead_code = "deny"
+unused_imports = "deny"
+unused_variables = "deny"
+unused_mut = "deny"
+
+[lints.clippy]
+expect_used = "deny"
+unwrap_used = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+unused_self = "deny"
+allow_attributes_without_reason = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+get_unwrap = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+exit = "deny"
+lossy_float_literal = "deny"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+panic = "abort"

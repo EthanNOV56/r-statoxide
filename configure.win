@@ -1,0 +1,161 @@
+#!/bin/sh
+set -e
+
+# Polars-style configure.win script for statoxide (Windows Rtools MinGW-w64).
+# Resolution order:
+#   1. LIBSTATOXIDE_BUILD=true  -> force local Cargo source build (x86_64-pc-windows-gnu).
+#   2. LIBSTATOXIDE_ARCHIVE=... -> verify SHA-256 against tools/lib-sums.tsv & extract.
+#   3. NOT_CRAN=true or MY_UNIVERSE set -> download & SHA-256 verify prebuilt libstatoxide_r.a.
+#   4. Fallback -> local Cargo source build (MinGW-w64 GNU ABI matching Rtools).
+
+PKG_VERSION="$(awk '/^Version:/ {print $2; exit}' DESCRIPTION)"
+
+CC="$("${R_HOME}/bin/R" CMD config CC)"
+case "$($CC -dumpmachine)" in
+  aarch64*|arm64*)
+    TARGET="aarch64-pc-windows-gnullvm"
+    ;;
+  *)
+    TARGET="x86_64-pc-windows-gnu"
+    ;;
+esac
+echo "using Rust target: '${TARGET}'"
+
+if [ -n "${SAVVY_PROFILE}" ]; then
+  PROFILE="${SAVVY_PROFILE}"
+elif [ "${DEBUG}" = "true" ]; then
+  PROFILE="dev"
+else
+  PROFILE="release"
+fi
+
+FEATURE_FLAGS=""
+if [ -n "${SAVVY_FEATURES}" ]; then
+  FEATURE_FLAGS="--features ${SAVVY_FEATURES}"
+fi
+
+OFFLINE_FLAGS=""
+if [ "${CARGO_NET_OFFLINE}" = "true" ] || [ -d "src/rust/vendor" ]; then
+  OFFLINE_FLAGS="--offline"
+fi
+
+compute_sha256() {
+  _file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${_file}" | awk '{print $1}'
+  elif [ -n "${R_HOME}" ] && [ -x "${R_HOME}/bin/Rscript.exe" ]; then
+    "${R_HOME}/bin/Rscript.exe" -e "cat(tools::sha256sum(commandArgs(TRUE)[1]))" "${_file}"
+  else
+    echo "ERROR: No SHA-256 tool available to verify prebuilt archive." >&2
+    return 1
+  fi
+}
+
+lookup_manifest() {
+  _ver="$1"
+  _tgt="$2"
+  if [ ! -f "tools/lib-sums.tsv" ]; then
+    return 1
+  fi
+  awk -F'\t' -v ver="${_ver}" -v tgt="${_tgt}" '
+    /^#/ || /^version[ \t]/ || NF < 5 { next }
+    $1 == ver && $2 == tgt { print $3 "\t" $4 "\t" $5; found = 1; exit }
+    END { if (!found) exit 1 }
+  ' tools/lib-sums.tsv
+}
+
+extract_prebuilt_archive() {
+  _archive="$1"
+  _expected_sha="$2"
+  if [ "${LIBSTATOXIDE_SKIP_CHECKSUM}" != "true" ]; then
+    if [ -z "${_expected_sha}" ]; then
+      echo "ERROR: Expected SHA-256 missing for archive ${_archive}." >&2
+      exit 1
+    fi
+    _actual_sha="$(compute_sha256 "${_archive}")"
+    if [ "${_actual_sha}" != "${_expected_sha}" ]; then
+      echo "-------------- ERROR: SHA-256 CHECKSUM MISMATCH ---------------" >&2
+      echo "Archive:  ${_archive}" >&2
+      echo "Expected: ${_expected_sha}" >&2
+      echo "Actual:   ${_actual_sha}" >&2
+      echo "Aborting installation to prevent linking an unverified binary." >&2
+      echo "---------------------------------------------------------------" >&2
+      exit 1
+    fi
+    echo "Verified SHA-256 checksum for prebuilt libstatoxide_r.a: ${_actual_sha}"
+  fi
+
+  rm -rf src/rust/target/prebuilt
+  mkdir -p src/rust/target/prebuilt
+  tar -xf "${_archive}" -C src/rust/target/prebuilt
+  if [ ! -f "src/rust/target/prebuilt/libstatoxide_r.a" ]; then
+    _found="$(find src/rust/target/prebuilt -name 'libstatoxide_r.a' | head -n 1)"
+    if [ -n "${_found}" ]; then
+      mv "${_found}" src/rust/target/prebuilt/libstatoxide_r.a
+    else
+      echo "ERROR: Extracted archive did not contain libstatoxide_r.a" >&2
+      exit 1
+    fi
+  fi
+}
+
+USE_PREBUILT="false"
+
+if [ "${LIBSTATOXIDE_BUILD}" = "true" ]; then
+  echo "LIBSTATOXIDE_BUILD=true: building libstatoxide_r.a from Rust sources."
+elif [ -n "${LIBSTATOXIDE_ARCHIVE}" ]; then
+  echo "Using local prebuilt archive: ${LIBSTATOXIDE_ARCHIVE}"
+  _row="$(lookup_manifest "${PKG_VERSION}" "${TARGET}" || true)"
+  _sha="$(printf '%s' "${_row}" | cut -f2)"
+  extract_prebuilt_archive "${LIBSTATOXIDE_ARCHIVE}" "${_sha}"
+  USE_PREBUILT="true"
+elif [ "${NOT_CRAN}" = "true" ] || [ -n "${MY_UNIVERSE}" ]; then
+  if _row="$(lookup_manifest "${PKG_VERSION}" "${TARGET}")"; then
+    _fname="$(printf '%s' "${_row}" | cut -f1)"
+    _sha="$(printf '%s' "${_row}" | cut -f2)"
+    _url="$(printf '%s' "${_row}" | cut -f3)"
+    _tmp="${TMPDIR:-/tmp}/${_fname}"
+    echo "Downloading prebuilt libstatoxide_r.a (${TARGET}) from ${_url} ..."
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL -o "${_tmp}" "${_url}"
+    else
+      "${R_HOME}/bin/Rscript.exe" -e "download.file(commandArgs(TRUE)[1], commandArgs(TRUE)[2], mode = 'wb', quiet = TRUE)" "${_url}" "${_tmp}"
+    fi
+    if [ -f "${_tmp}" ]; then
+      extract_prebuilt_archive "${_tmp}" "${_sha}"
+      rm -f "${_tmp}"
+      USE_PREBUILT="true"
+    fi
+  else
+    echo "No prebuilt static library entry in tools/lib-sums.tsv for ${PKG_VERSION} / ${TARGET}; falling back to local Cargo build."
+  fi
+fi
+
+if [ "${USE_PREBUILT}" = "true" ]; then
+  LIBDIR_REL="rust/target/prebuilt"
+  STATLIB_BUILD_MODE="prebuilt"
+else
+  if ! CARGO_VERSION="$(cargo --version 2>/dev/null)"; then
+    echo "-------------- ERROR: CONFIGURATION FAILED --------------------" >&2
+    echo "" >&2
+    echo "No prebuilt static library was used and 'cargo' is not available." >&2
+    echo "Install prebuilt Windows binaries from R-universe without Rust:" >&2
+    echo "  install.packages('statoxide', repos = 'https://ethannov56.r-universe.dev')" >&2
+    echo "---------------------------------------------------------------" >&2
+    exit 1
+  fi
+  RUSTC_VERSION="$(rustc --version || true)"
+  echo "using Rust package manager: '${CARGO_VERSION}'"
+  echo "using Rust compiler: '${RUSTC_VERSION}'"
+  LIBDIR_REL="rust/target/${TARGET}/$(echo "${PROFILE}" | sed 's/^dev$/debug/')"
+  STATLIB_BUILD_MODE="source"
+fi
+
+sed \
+  -e "s|@TARGET@|${TARGET}|g" \
+  -e "s|@PROFILE@|${PROFILE}|g" \
+  -e "s|@FEATURE_FLAGS@|${FEATURE_FLAGS}|g" \
+  -e "s|@OFFLINE_FLAGS@|${OFFLINE_FLAGS}|g" \
+  -e "s|@LIBDIR_REL@|${LIBDIR_REL}|g" \
+  -e "s|@STATLIB_BUILD_MODE@|${STATLIB_BUILD_MODE}|g" \
+  src/Makevars.win.in > src/Makevars.win

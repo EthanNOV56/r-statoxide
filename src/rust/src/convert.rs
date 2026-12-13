@@ -1,0 +1,259 @@
+//! Conversions between StatOxide core types and R `SEXP` values via `savvy`.
+
+#![forbid(unsafe_code)]
+
+use savvy::{
+    NullSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, Sexp, StringSexp,
+};
+use so_core::{Alternative, ConfInt, HacKernel, HypothesisTest, SoError, VcovKind};
+use so_linalg::MatRef;
+use so_reg::{GlmFamily, GlmLink};
+
+/// Convert a native [`SoError`] into a `savvy::Error` (surfaced cleanly via `Rf_errorcall`).
+pub(crate) fn so_err(err: SoError) -> savvy::Error {
+    savvy::Error::new(err.to_string())
+}
+
+/// Parse an R alternative hypothesis string (`"two.sided"`, `"less"`, `"greater"`).
+pub(crate) fn parse_alternative(alt: &str) -> savvy::Result<Alternative> {
+    match alt.to_ascii_lowercase().as_str() {
+        "two.sided" | "two_sided" | "two-sided" => Ok(Alternative::TwoSided),
+        "less" | "lower" => Ok(Alternative::Less),
+        "greater" | "upper" => Ok(Alternative::Greater),
+        other => Err(savvy::Error::new(format!(
+            "invalid alternative `{other}` (expected 'two.sided', 'less', or 'greater')"
+        ))),
+    }
+}
+
+/// Parse an optional HAC kernel name string.
+pub(crate) fn parse_hac_kernel(name: &str) -> savvy::Result<HacKernel> {
+    match name.to_ascii_lowercase().as_str() {
+        "bartlett" | "newey_west" | "newey-west" => Ok(HacKernel::Bartlett),
+        "parzen" => Ok(HacKernel::Parzen),
+        "quadratic_spectral" | "quadratic-spectral" | "qs" => Ok(HacKernel::QuadraticSpectral),
+        other => Err(savvy::Error::new(format!(
+            "invalid HAC kernel `{other}` (expected 'bartlett', 'parzen', or 'quadratic_spectral')"
+        ))),
+    }
+}
+
+/// Parse a `vcov` type specification string into [`VcovKind`].
+pub(crate) fn parse_vcov_kind(
+    vcov_type: &str,
+    lags: Option<usize>,
+    n_groups: usize,
+) -> savvy::Result<VcovKind> {
+    match vcov_type.to_ascii_lowercase().as_str() {
+        "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" => Ok(VcovKind::Homoskedastic),
+        "hc0" => Ok(VcovKind::HC0),
+        "hc1" => Ok(VcovKind::HC1),
+        "hc2" => Ok(VcovKind::HC2),
+        "hc3" => Ok(VcovKind::HC3),
+        "hc4" => Ok(VcovKind::HC4),
+        "hac" | "nw" | "newey_west" | "newey-west" => Ok(VcovKind::HAC {
+            kernel: HacKernel::Bartlett,
+            lags,
+        }),
+        "hac_parzen" => Ok(VcovKind::HAC {
+            kernel: HacKernel::Parzen,
+            lags,
+        }),
+        "hac_qs" => Ok(VcovKind::HAC {
+            kernel: HacKernel::QuadraticSpectral,
+            lags,
+        }),
+        "cluster" | "clustered" | "cl" => Ok(VcovKind::Clustered {
+            groups: n_groups,
+            small_sample_correction: true,
+        }),
+        other => Err(savvy::Error::new(format!(
+            "invalid vcov type `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', or 'Cluster')"
+        ))),
+    }
+}
+
+/// Parse a GLM family name string into [`GlmFamily`].
+pub(crate) fn parse_glm_family(family: &str) -> savvy::Result<GlmFamily> {
+    match family.to_ascii_lowercase().as_str() {
+        "gaussian" | "normal" => Ok(GlmFamily::Gaussian),
+        "binomial" | "bernoulli" => Ok(GlmFamily::Binomial),
+        "poisson" => Ok(GlmFamily::Poisson),
+        "gamma" => Ok(GlmFamily::Gamma),
+        "inverse.gaussian" | "inverse_gaussian" | "inversegaussian" => {
+            Ok(GlmFamily::InverseGaussian)
+        }
+        "quasipoisson" | "quasi_poisson" => Ok(GlmFamily::QuasiPoisson),
+        "quasibinomial" | "quasi_binomial" => Ok(GlmFamily::QuasiBinomial),
+        other => Err(savvy::Error::new(format!(
+            "invalid GLM family `{other}` (expected 'gaussian', 'binomial', 'poisson', 'gamma', 'inverse.gaussian', 'quasipoisson', or 'quasibinomial')"
+        ))),
+    }
+}
+
+/// Parse an optional GLM link name string into [`GlmLink`].
+pub(crate) fn parse_glm_link(link: &str) -> savvy::Result<GlmLink> {
+    match link.to_ascii_lowercase().as_str() {
+        "identity" => Ok(GlmLink::Identity),
+        "log" => Ok(GlmLink::Log),
+        "logit" => Ok(GlmLink::Logit),
+        "probit" => Ok(GlmLink::Probit),
+        "cloglog" => Ok(GlmLink::CLogLog),
+        "inverse" => Ok(GlmLink::Inverse),
+        "1/mu^2" | "inverse_squared" | "inversesquared" => Ok(GlmLink::InverseSquared),
+        "sqrt" => Ok(GlmLink::Sqrt),
+        other => Err(savvy::Error::new(format!(
+            "invalid GLM link `{other}` (expected 'identity', 'log', 'logit', 'probit', 'cloglog', 'inverse', '1/mu^2', or 'sqrt')"
+        ))),
+    }
+}
+
+/// Convert a slice of `f64` into a named R `numeric` vector.
+pub(crate) fn named_real_vec(values: &[f64], names: &[String]) -> savvy::Result<Sexp> {
+    let mut out = OwnedRealSexp::try_from_slice(values)?;
+    if names.len() == values.len() {
+        out.set_names(names)?;
+    }
+    Ok(out.into())
+}
+
+/// Convert a column-major `MatRef<'_, f64>` into an R `matrix` with optional `dimnames`.
+pub(crate) fn mat_to_r_matrix(
+    mat: MatRef<'_, f64>,
+    rownames: Option<&[String]>,
+    colnames: Option<&[String]>,
+) -> savvy::Result<Sexp> {
+    let nrows = mat.nrows();
+    let ncols = mat.ncols();
+    let mut out = OwnedRealSexp::new(nrows * ncols)?;
+    {
+        let buf = out.as_mut_slice();
+        for j in 0..ncols {
+            for i in 0..nrows {
+                buf[j * nrows + i] = mat[(i, j)];
+            }
+        }
+    }
+    out.set_dim(&[nrows, ncols])?;
+
+    if rownames.is_some() || colnames.is_some() {
+        let mut dimnames = OwnedListSexp::new(2, false)?;
+        match rownames {
+            Some(rn) => {
+                let rn_sexp = OwnedStringSexp::try_from_slice(rn)?;
+                dimnames.set_value(0, rn_sexp)?;
+            }
+            None => {
+                dimnames.set_value(0, NullSexp)?;
+            }
+        }
+        match colnames {
+            Some(cn) => {
+                let cn_sexp = OwnedStringSexp::try_from_slice(cn)?;
+                dimnames.set_value(1, cn_sexp)?;
+            }
+            None => {
+                dimnames.set_value(1, NullSexp)?;
+            }
+        }
+        out.set_attrib("dimnames", dimnames.into())?;
+    }
+
+    Ok(out.into())
+}
+
+/// Build an R 2-column confidence interval matrix matching `stats::confint` labels.
+pub(crate) fn confint_matrix(
+    names: &[String],
+    lower: &[f64],
+    upper: &[f64],
+    level: f64,
+) -> savvy::Result<Sexp> {
+    let p = names.len();
+    let mut out = OwnedRealSexp::new(p * 2)?;
+    {
+        let buf = out.as_mut_slice();
+        buf[..p].copy_from_slice(&lower[..p]);
+        buf[p..(2 * p)].copy_from_slice(&upper[..p]);
+    }
+    out.set_dim(&[p, 2])?;
+
+    let alpha = 1.0 - level;
+    let lo_pct = format!("{:.1} %", 100.0 * (alpha * 0.5));
+    let hi_pct = format!("{:.1} %", 100.0 * (1.0 - alpha * 0.5));
+    let col_labels = [lo_pct, hi_pct];
+
+    let mut dimnames = OwnedListSexp::new(2, false)?;
+    dimnames.set_value(0, OwnedStringSexp::try_from_slice(names)?)?;
+    dimnames.set_value(1, OwnedStringSexp::try_from_slice(&col_labels)?)?;
+    out.set_attrib("dimnames", dimnames.into())?;
+    Ok(out.into())
+}
+
+/// Convert a [`HypothesisTest`] into a structured named R `list`.
+pub(crate) fn hypothesis_test_to_r(ht: HypothesisTest) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(
+        0,
+        "test_name",
+        OwnedStringSexp::try_from_scalar(&ht.test_name)?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "statistic",
+        OwnedRealSexp::try_from_scalar(ht.statistic)?,
+    )?;
+    out.set_name_and_value(2, "p_value", OwnedRealSexp::try_from_scalar(ht.p_value)?)?;
+    match ht.df {
+        Some(df) => out.set_name_and_value(3, "df", OwnedRealSexp::try_from_scalar(df)?)?,
+        None => out.set_name_and_value(3, "df", NullSexp)?,
+    }
+    out.set_name_and_value(
+        4,
+        "alternative",
+        OwnedStringSexp::try_from_scalar(ht.alternative.to_string())?,
+    )?;
+    match ht.estimate {
+        Some(est) => out.set_name_and_value(5, "estimate", OwnedRealSexp::try_from_scalar(est)?)?,
+        None => out.set_name_and_value(5, "estimate", NullSexp)?,
+    }
+    match ht.null_value {
+        Some(nv) => out.set_name_and_value(6, "null_value", OwnedRealSexp::try_from_scalar(nv)?)?,
+        None => out.set_name_and_value(6, "null_value", NullSexp)?,
+    }
+    match ht.conf_int {
+        Some(ci) => out.set_name_and_value(7, "conf_int", conf_int_to_r(ci)?)?,
+        None => out.set_name_and_value(7, "conf_int", NullSexp)?,
+    }
+    Ok(out.into())
+}
+
+/// Convert a [`ConfInt`] into a 2-element R numeric vector with `"conf.level"` attribute.
+pub(crate) fn conf_int_to_r(ci: ConfInt) -> savvy::Result<Sexp> {
+    let mut vec = OwnedRealSexp::try_from_slice([ci.lower, ci.upper])?;
+    vec.set_attrib(
+        "conf.level",
+        OwnedRealSexp::try_from_scalar(ci.level)?.into(),
+    )?;
+    Ok(vec.into())
+}
+
+/// Extract an optional `Vec<String>` from an `Option<StringSexp>`.
+pub(crate) fn opt_string_vec(sexp: Option<StringSexp>) -> Option<Vec<String>> {
+    sexp.map(|s| s.iter().map(str::to_owned).collect())
+}
+
+/// Validate confidence level `level in (0, 1)` and return `alpha = 1 - level`.
+pub(crate) fn level_to_alpha(level: f64) -> savvy::Result<f64> {
+    if !level.is_finite() || level <= 0.0 || level >= 1.0 {
+        return Err(savvy::Error::new(format!(
+            "confidence level must be finite and strictly inside (0, 1), got {level}"
+        )));
+    }
+    Ok(1.0 - level)
+}
+
+/// Helper to create a scalar R logical SEXP.
+pub(crate) fn scalar_bool(v: bool) -> savvy::Result<Sexp> {
+    Ok(OwnedLogicalSexp::try_from_scalar(v)?.into())
+}

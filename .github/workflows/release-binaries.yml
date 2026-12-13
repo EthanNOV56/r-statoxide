@@ -1,0 +1,152 @@
+name: Release Prebuilt Static Libraries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.4.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_BUILD_JOBS: 2
+  RAYON_NUM_THREADS: 2
+
+jobs:
+  build-staticlib:
+    name: Build libstatoxide_r.a (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            use_cross: false
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            use_cross: true
+          - os: macos-14
+            target: x86_64-apple-darwin
+            use_cross: false
+          - os: macos-14
+            target: aarch64-apple-darwin
+            use_cross: false
+          - os: windows-latest
+            target: x86_64-pc-windows-gnu
+            use_cross: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve package version
+        id: meta
+        shell: bash
+        run: |
+          VERSION="$(awk '/^Version:/ {print $2; exit}' DESCRIPTION)"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Setup R (for R headers / Rtools on Windows)
+        if: runner.os == 'Windows'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - name: Install cross for Linux ARM64
+        if: matrix.use_cross
+        run: cargo install cross --locked
+
+      - name: Compile static library (Unix / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+          fi
+          if [ "${{ matrix.use_cross }}" = "true" ]; then
+            cross build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
+          else
+            cargo build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
+          fi
+
+      - name: Compile static library (Windows MinGW-Rtools GNU ABI)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          LIBDIR="src/rust/target/${{ matrix.target }}/release"
+          mkdir -p "${LIBDIR}/libgcc_mock"
+          touch "${LIBDIR}/libgcc_mock/libgcc_eh.a"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
+          export LIBRARY_PATH="${LIBRARY_PATH};${PWD}/${LIBDIR}/libgcc_mock"
+          cargo build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
+
+      - name: Package static archive and compute SHA-256
+        shell: bash
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          TARGET="${{ matrix.target }}"
+          ARCHIVE="libstatoxide_r-${VERSION}-${TARGET}.tar.xz"
+          mkdir -p dist
+          tar -cJf "dist/${ARCHIVE}" -C "src/rust/target/${TARGET}/release" libstatoxide_r.a
+          if command -v sha256sum >/dev/null 2>&1; then
+            SHA="$(sha256sum "dist/${ARCHIVE}" | awk '{print $1}')"
+          else
+            SHA="$(shasum -a 256 "dist/${ARCHIVE}" | awk '{print $1}')"
+          fi
+          URL="https://github.com/EthanNOV56/r-statoxide/releases/download/${TAG}/${ARCHIVE}"
+          printf "%s\t%s\t%s\t%s\t%s\n" "${VERSION}" "${TARGET}" "${ARCHIVE}" "${SHA}" "${URL}" > "dist/row-${TARGET}.tsv"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staticlib-${{ matrix.target }}
+          path: dist/*
+
+  publish-release:
+    name: Assemble tools/lib-sums.tsv and upload Release assets
+    needs: build-staticlib
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Assemble tools/lib-sums.tsv
+        shell: bash
+        run: |
+          {
+            printf "# StatOxide prebuilt static library SHA-256 manifest\n"
+            printf "version\ttarget\tfilename\tsha256\turl\n"
+            for tgt in \
+              x86_64-unknown-linux-gnu \
+              aarch64-unknown-linux-gnu \
+              x86_64-apple-darwin \
+              aarch64-apple-darwin \
+              x86_64-pc-windows-gnu; do
+              cat "artifacts/row-${tgt}.tsv"
+            done
+          } > artifacts/lib-sums.tsv
+          cat artifacts/lib-sums.tsv
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: |
+            artifacts/libstatoxide_r-*.tar.xz
+            artifacts/lib-sums.tsv

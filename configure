@@ -1,0 +1,198 @@
+#!/bin/sh
+set -e
+
+# Polars-style configure script for statoxide (POSIX: Linux / macOS / Emscripten).
+# Resolution order:
+#   1. LIBSTATOXIDE_BUILD=true  -> force local Cargo source build.
+#   2. LIBSTATOXIDE_ARCHIVE=... -> verify SHA-256 against tools/lib-sums.tsv & extract.
+#   3. NOT_CRAN=true or MY_UNIVERSE set -> download & SHA-256 verify prebuilt libstatoxide_r.a.
+#   4. Fallback -> local Cargo source build.
+
+PKG_VERSION="$(awk '/^Version:/ {print $2; exit}' DESCRIPTION)"
+OS_NAME="$(uname -s)"
+ARCH_NAME="$(uname -m)"
+
+HOST_TARGET=""
+TARGET=""
+case "${OS_NAME}" in
+  Linux)
+    case "${ARCH_NAME}" in
+      x86_64|amd64) HOST_TARGET="x86_64-unknown-linux-gnu" ;;
+      aarch64|arm64) HOST_TARGET="aarch64-unknown-linux-gnu" ;;
+    esac
+    ;;
+  Darwin)
+    case "${ARCH_NAME}" in
+      x86_64|amd64) HOST_TARGET="x86_64-apple-darwin" ;;
+      arm64|aarch64) HOST_TARGET="aarch64-apple-darwin" ;;
+    esac
+    ;;
+  Emscripten)
+    TARGET="wasm32-unknown-emscripten"
+    HOST_TARGET="wasm32-unknown-emscripten"
+    ;;
+esac
+
+if [ -n "${SAVVY_PROFILE}" ]; then
+  PROFILE="${SAVVY_PROFILE}"
+elif [ "${DEBUG}" = "true" ]; then
+  PROFILE="dev"
+else
+  PROFILE="release"
+fi
+
+FEATURE_FLAGS=""
+if [ -n "${SAVVY_FEATURES}" ]; then
+  FEATURE_FLAGS="--features ${SAVVY_FEATURES}"
+fi
+
+OFFLINE_FLAGS=""
+if [ "${CARGO_NET_OFFLINE}" = "true" ] || [ -d "src/rust/vendor" ]; then
+  OFFLINE_FLAGS="--offline"
+fi
+
+compute_sha256() {
+  _file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${_file}" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "${_file}" | awk '{print $1}'
+  elif [ -n "${R_HOME}" ] && [ -x "${R_HOME}/bin/Rscript" ]; then
+    "${R_HOME}/bin/Rscript" -e "cat(tools::sha256sum(commandArgs(TRUE)[1]))" "${_file}"
+  else
+    echo "ERROR: No SHA-256 tool (sha256sum, shasum, or R >= 4.5) available to verify prebuilt archive." >&2
+    return 1
+  fi
+}
+
+lookup_manifest() {
+  _ver="$1"
+  _tgt="$2"
+  if [ ! -f "tools/lib-sums.tsv" ]; then
+    return 1
+  fi
+  awk -F'\t' -v ver="${_ver}" -v tgt="${_tgt}" '
+    /^#/ || /^version[ \t]/ || NF < 5 { next }
+    $1 == ver && $2 == tgt { print $3 "\t" $4 "\t" $5; found = 1; exit }
+    END { if (!found) exit 1 }
+  ' tools/lib-sums.tsv
+}
+
+extract_prebuilt_archive() {
+  _archive="$1"
+  _expected_sha="$2"
+  if [ "${LIBSTATOXIDE_SKIP_CHECKSUM}" != "true" ]; then
+    if [ -z "${_expected_sha}" ]; then
+      echo "ERROR: Expected SHA-256 missing for archive ${_archive}. Set LIBSTATOXIDE_SKIP_CHECKSUM=true only for local dev archives." >&2
+      exit 1
+    fi
+    _actual_sha="$(compute_sha256 "${_archive}")"
+    if [ "${_actual_sha}" != "${_expected_sha}" ]; then
+      echo "-------------- ERROR: SHA-256 CHECKSUM MISMATCH ---------------" >&2
+      echo "Archive:  ${_archive}" >&2
+      echo "Expected: ${_expected_sha}" >&2
+      echo "Actual:   ${_actual_sha}" >&2
+      echo "Aborting installation to prevent linking an unverified binary." >&2
+      echo "---------------------------------------------------------------" >&2
+      exit 1
+    fi
+    echo "Verified SHA-256 checksum for prebuilt libstatoxide_r.a: ${_actual_sha}"
+  fi
+
+  rm -rf src/rust/target/prebuilt
+  mkdir -p src/rust/target/prebuilt
+  tar -xf "${_archive}" -C src/rust/target/prebuilt
+  if [ ! -f "src/rust/target/prebuilt/libstatoxide_r.a" ]; then
+    _found="$(find src/rust/target/prebuilt -name 'libstatoxide_r.a' | head -n 1)"
+    if [ -n "${_found}" ]; then
+      mv "${_found}" src/rust/target/prebuilt/libstatoxide_r.a
+    else
+      echo "ERROR: Extracted archive did not contain libstatoxide_r.a" >&2
+      exit 1
+    fi
+  fi
+}
+
+USE_PREBUILT="false"
+
+if [ "${LIBSTATOXIDE_BUILD}" = "true" ]; then
+  echo "LIBSTATOXIDE_BUILD=true: building libstatoxide_r.a from Rust sources."
+elif [ -n "${LIBSTATOXIDE_ARCHIVE}" ]; then
+  echo "Using local prebuilt archive: ${LIBSTATOXIDE_ARCHIVE}"
+  _row="$(lookup_manifest "${PKG_VERSION}" "${HOST_TARGET}" || true)"
+  _sha="$(printf '%s' "${_row}" | cut -f2)"
+  extract_prebuilt_archive "${LIBSTATOXIDE_ARCHIVE}" "${_sha}"
+  USE_PREBUILT="true"
+elif [ "${NOT_CRAN}" = "true" ] || [ -n "${MY_UNIVERSE}" ]; then
+  if [ -n "${HOST_TARGET}" ] && _row="$(lookup_manifest "${PKG_VERSION}" "${HOST_TARGET}")"; then
+    _fname="$(printf '%s' "${_row}" | cut -f1)"
+    _sha="$(printf '%s' "${_row}" | cut -f2)"
+    _url="$(printf '%s' "${_row}" | cut -f3)"
+    _tmp="${TMPDIR:-/tmp}/${_fname}"
+    echo "Downloading prebuilt libstatoxide_r.a (${HOST_TARGET}) from ${_url} ..."
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL -o "${_tmp}" "${_url}"
+    elif [ -n "${R_HOME}" ] && [ -x "${R_HOME}/bin/Rscript" ]; then
+      "${R_HOME}/bin/Rscript" -e "download.file(commandArgs(TRUE)[1], commandArgs(TRUE)[2], mode = 'wb', quiet = TRUE)" "${_url}" "${_tmp}"
+    else
+      echo "WARNING: Neither curl nor Rscript download available; falling back to local Cargo build."
+      _tmp=""
+    fi
+    if [ -n "${_tmp}" ] && [ -f "${_tmp}" ]; then
+      extract_prebuilt_archive "${_tmp}" "${_sha}"
+      rm -f "${_tmp}"
+      USE_PREBUILT="true"
+    fi
+  else
+    echo "No prebuilt static library entry in tools/lib-sums.tsv for ${PKG_VERSION} / ${HOST_TARGET:-unknown}; falling back to local Cargo build."
+  fi
+fi
+
+BEFORE_CARGO_BUILD=""
+if [ "${USE_PREBUILT}" = "true" ]; then
+  LIBDIR_REL="rust/target/prebuilt"
+  STATLIB_BUILD_MODE="prebuilt"
+else
+  if [ -d "${HOME}/.cargo/bin" ]; then
+    export PATH="${PATH}:${HOME}/.cargo/bin"
+  fi
+
+  if ! CARGO_VERSION="$(cargo --version 2>/dev/null)"; then
+    echo "-------------- ERROR: CONFIGURATION FAILED --------------------" >&2
+    echo "" >&2
+    echo "No prebuilt static library was used and 'cargo' is not available." >&2
+    echo "To install prebuilt statoxide binaries without Rust, run:" >&2
+    echo "  install.packages('statoxide', repos = 'https://ethannov56.r-universe.dev')" >&2
+    echo "" >&2
+    echo "Or install Rust (rustc >= 1.97) from https://www.rust-lang.org/tools/install" >&2
+    echo "---------------------------------------------------------------" >&2
+    exit 1
+  fi
+
+  RUSTC_VERSION="$(rustc --version || true)"
+  echo "using Rust package manager: '${CARGO_VERSION}'"
+  echo "using Rust compiler: '${RUSTC_VERSION}'"
+
+  if [ "${OS_NAME}" = "Darwin" ]; then
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+    echo "using macOS deployment target: ${MACOSX_DEPLOYMENT_TARGET}"
+    BEFORE_CARGO_BUILD='export MACOSX_DEPLOYMENT_TARGET="'"${MACOSX_DEPLOYMENT_TARGET}"'" \&\&'
+  fi
+
+  if [ -n "${TARGET}" ]; then
+    LIBDIR_REL="rust/target/${TARGET}/$(echo "${PROFILE}" | sed 's/^dev$/debug/')"
+  else
+    LIBDIR_REL="rust/target/$(echo "${PROFILE}" | sed 's/^dev$/debug/')"
+  fi
+  STATLIB_BUILD_MODE="source"
+fi
+
+sed \
+  -e "s|@TARGET@|${TARGET}|g" \
+  -e "s|@PROFILE@|${PROFILE}|g" \
+  -e "s|@FEATURE_FLAGS@|${FEATURE_FLAGS}|g" \
+  -e "s|@OFFLINE_FLAGS@|${OFFLINE_FLAGS}|g" \
+  -e "s|@LIBDIR_REL@|${LIBDIR_REL}|g" \
+  -e "s|@STATLIB_BUILD_MODE@|${STATLIB_BUILD_MODE}|g" \
+  -e "s|@BEFORE_CARGO_BUILD@|${BEFORE_CARGO_BUILD}|g" \
+  src/Makevars.in > src/Makevars

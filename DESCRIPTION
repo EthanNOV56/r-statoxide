@@ -1,0 +1,29 @@
+Package: statoxide
+Title: First-Principles Statistical Computing Powered by Rust
+Version: 0.4.0
+Authors@R:
+    person("EthanNOV56", role = c("aut", "cre"),
+           email = "EthanNOV56@users.noreply.github.com")
+Description: First-principles statistical computing in R powered by StatOxide's
+    pure-Rust numerical core. Provides zero-copy numeric, matrix, tabular, and
+    Arrow data ingestion, Wilkinson-Rogers formula compilation, regression
+    (OLS, GLM, Ridge, Lasso), high-dimensional fixed-effects panel models,
+    time series (ARIMA, ADF, ACF/PACF), statistical hypothesis tests,
+    probability distributions, and audited special functions.
+License: MIT + file LICENSE | Apache License 2.0
+URL: https://github.com/EthanNOV56/r-statoxide,
+    https://github.com/EthanNOV56/StatOxide
+BugReports: https://github.com/EthanNOV56/r-statoxide/issues
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+Imports:
+    stats
+Suggests:
+    testthat (>= 3.0.0),
+    nanoarrow,
+    broom,
+    MASS,
+    survival
+Config/testthat/edition: 3
+SystemRequirements: Cargo (rustc >= 1.97), only required when building from source (LIBSTATOXIDE_BUILD=true)

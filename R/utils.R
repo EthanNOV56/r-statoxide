@@ -1,0 +1,110 @@
+# Internal & exported data/formula preparation helpers for statoxide.
+
+canonicalize_formula <- function(formula) {
+  if (inherits(formula, "formula")) {
+    return(paste(deparse(formula, width.cutoff = 500L), collapse = " "))
+  }
+  if (is.character(formula) && length(formula) == 1L && !is.na(formula)) {
+    return(formula)
+  }
+  stop("`formula` must be an R formula or a single character string.", call. = FALSE)
+}
+
+#' Normalize Tabular Objects for StatOxide Ingestion
+#'
+#' Accepts base R `data.frame`, `{tibble}`, `{data.table}`, named column lists,
+#' and optional `{nanoarrow}` `nanoarrow_array` / `nanoarrow_array_stream`
+#' objects, returning a column-list representation suitable for zero-copy
+#' ingestion by StatOxide's Rust core.
+#'
+#' @param data A `data.frame`, `tibble`, `data.table`, named `list` of
+#'   equal-length atomic/factor columns, or `{nanoarrow}` array/stream.
+#' @returns A `data.frame` or named `list` ready for zero-copy StatOxide
+#'   ingestion. Base `data.frame`, `tibble`, and `data.table` inputs are
+#'   returned without copying numeric columns.
+#' @export
+as_so_table <- function(data) {
+  if (inherits(data, c("nanoarrow_array", "nanoarrow_array_stream"))) {
+    if (!requireNamespace("nanoarrow", quietly = TRUE)) {
+      stop(
+        "The `{nanoarrow}` package is required to ingest nanoarrow arrays/streams.",
+        call. = FALSE
+      )
+    }
+    return(as.data.frame(data))
+  }
+
+  if (is.data.frame(data)) {
+    return(data)
+  }
+
+  if (is.list(data) && !is.null(names(data)) && all(nzchar(names(data)))) {
+    return(data)
+  }
+
+  # Optional Arrow C Data Interface duck-typing when `{nanoarrow}` is installed.
+  if (requireNamespace("nanoarrow", quietly = TRUE)) {
+    stream <- tryCatch(
+      nanoarrow::as_nanoarrow_array_stream(data),
+      error = function(e) NULL
+    )
+    if (!is.null(stream)) {
+      return(as.data.frame(stream))
+    }
+  }
+
+  stop(
+    "`data` must be a data.frame, tibble, data.table, named list of columns, or nanoarrow array/stream.",
+    call. = FALSE
+  )
+}
+
+ensure_real_vec <- function(x, name = "x") {
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.integer(x)) {
+    return(as.double(x))
+  }
+  stop(sprintf("`%s` must be a numeric vector.", name), call. = FALSE)
+}
+
+ensure_real_matrix <- function(x, name = "x") {
+  if (!is.matrix(x)) {
+    stop(sprintf("`%s` must be a numeric matrix.", name), call. = FALSE)
+  }
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.integer(x)) {
+    storage.mode(x) <- "double"
+    return(x)
+  }
+  stop(sprintf("`%s` must be a numeric matrix.", name), call. = FALSE)
+}
+
+as_opt_int <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+    stop(sprintf("`%s` must be a single finite integer or NULL.", name), call. = FALSE)
+  }
+  as.integer(x)
+}
+
+new_so_htest <- function(raw, method_override = NULL, data_name = NULL, extra_class = NULL) {
+  obj <- list(
+    method = if (!is.null(method_override)) method_override else raw$test_name,
+    statistic = raw$statistic,
+    p.value = raw$p_value,
+    parameter = raw$df,
+    alternative = raw$alternative,
+    estimate = raw$estimate,
+    null.value = raw$null_value,
+    conf.int = raw$conf_int,
+    data.name = data_name
+  )
+  class(obj) <- unique(c(extra_class, "so_htest"))
+  obj
+}
