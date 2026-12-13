@@ -2,28 +2,26 @@
 % Please edit documentation in R/s3-broom.R
 \name{so_tidy}
 \alias{so_tidy}
-\title{Tidy a StatOxide Model or Hypothesis Test}
+\title{Tidy a StatOxide Model, Survival Curve, Multivariate Fit, or Bayesian Posterior}
 \usage{
 so_tidy(x, conf.int = FALSE, conf.level = 0.95, ...)
 }
 \arguments{
-\item{x}{A StatOxide model (\code{so_fit}) or hypothesis test (\code{so_htest}).}
+\item{x}{A StatOxide model (\code{so_fit}, \code{so_htest}, \code{so_survival},
+\code{so_multivar}, or \code{so_bayes_idata}).}
 
 \item{conf.int}{Logical; include confidence interval columns (\code{conf.low},
-\code{conf.high})? Defaults to \code{FALSE}.}
+\code{conf.high}) for \code{so_fit} models? Defaults to \code{FALSE}.}
 
 \item{conf.level}{Confidence level for intervals (default \code{0.95}).}
 
-\item{...}{Additional arguments (e.g., \code{vcov}, \code{cluster}, \code{lags} for
-\code{so_ols}).}
+\item{...}{Additional arguments (e.g., \code{vcov}, \code{cluster}, \code{lags}, \code{hdi_prob}).}
 }
 \value{
-A \code{data.frame} with broom-standard columns (\code{term}, \code{estimate},
-\code{std.error}, \code{statistic}, \code{p.value}, and optionally \code{conf.low},
-\code{conf.high}).
+A \code{data.frame} with broom-standard columns.
 }
 \description{
-Broom-compatible coefficient/result table helper that works even when
-\code{{broom}} is not installed. When \code{{broom}} is installed, \code{broom::tidy()}
-automatically dispatches to this implementation via lazy S3 registration.
+Broom-compatible result table helper that works even when \code{{broom}} is not
+installed. When \code{{broom}} is installed, \code{broom::tidy()} automatically
+dispatches to this implementation via lazy S3 registration.
 }

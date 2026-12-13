@@ -1,7 +1,6 @@
-# Layer 2 API: Locked `so` environment mirroring the 14-module StatOxide namespace
-# (`special`, `dist`, `linalg`, `formula`, `stats`, `reg`, `panel`, `tsa`,
-# plus explicit Wave 2-5 discovery placeholders for `optim`, `learners`,
-# `causal`, `survival`, `multivar`, `bayes`).
+# Layer 2 API: Locked `so` environment mirroring ALL 14 StatOxide domains
+# (`special`, `dist`, `linalg`, `formula`, `optim`, `stats`, `reg`, `panel`,
+# `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
 
 make_locked_env <- function(entries) {
   env <- list2env(entries, parent = emptyenv())
@@ -9,25 +8,16 @@ make_locked_env <- function(entries) {
   env
 }
 
-make_planned_module <- function(domain_name, target_wave) {
-  make_locked_env(list(
-    domain = domain_name,
-    status = paste0("planned (", target_wave, ")"),
-    available = function() FALSE
-  ))
-}
-
 #' Structured StatOxide Module Namespace (`so$<module>$<fn>()`)
 #'
-#' A locked environment providing structured access to StatOxide's Rust kernel
+#' A locked environment providing structured access to all 14 StatOxide kernel
 #' and modeling domains with 1:1 naming parity across Rust (`statoxide`),
 #' Python (`so-py`), and R (`statoxide`):
 #'
-#' - **Wave 1 (active):** `so$special`, `so$dist`, `so$linalg`, `so$formula`,
-#'   `so$stats`, `so$reg`, `so$panel`, `so$tsa`, plus `so$version()`,
-#'   `so$info()`, and `so$ingest_table_summary()`.
-#' - **Waves 2-5 (planned discovery placeholders):** `so$optim`, `so$learners`,
-#'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`.
+#' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`
+#' - **Domains:** `so$stats`, `so$reg`, `so$panel`, `so$tsa`, `so$learners`,
+#'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`
+#' - **Core helpers:** `so$version()`, `so$info()`, `so$ingest_table_summary()`
 #'
 #' @format A locked R environment.
 #' @export
@@ -136,6 +126,68 @@ so <- make_locked_env(list(
     }
   )),
 
+  optim = make_locked_env(list(
+    brent_root = function(f, lower, upper, tol = 1e-12, max_iter = 200L) {
+      so_brent_root(f, lower, upper, tol = tol, max_iter = max_iter)
+    },
+    brent_min = function(f, lower, upper, tol = 1e-12, max_iter = 500L) {
+      so_brent_min(f, lower, upper, tol = tol, max_iter = max_iter)
+    },
+    lbfgs_b = function(
+      par,
+      fn,
+      gr = NULL,
+      lower = NULL,
+      upper = NULL,
+      max_iter = 500L,
+      grad_tol = 1e-8
+    ) {
+      so_lbfgs_b(par, fn, gr = gr, lower = lower, upper = upper, max_iter = max_iter, grad_tol = grad_tol)
+    },
+    nelder_mead = function(
+      par,
+      fn,
+      max_iter = NULL,
+      f_tol = 1e-12,
+      x_tol = 1e-12,
+      adaptive = TRUE
+    ) {
+      so_nelder_mead(par, fn, max_iter = max_iter, f_tol = f_tol, x_tol = x_tol, adaptive = adaptive)
+    },
+    solve_qp = function(H, c, A = NULL, b = NULL, G = NULL, h = NULL, max_iter = 200L, tol = 1e-10) {
+      so_solve_qp(H, c, A = A, b = b, G = G, h = h, max_iter = max_iter, tol = tol)
+    },
+    qp = function(H, c, A = NULL, b = NULL, G = NULL, h = NULL, max_iter = 200L, tol = 1e-10) {
+      so_solve_qp(H, c, A = A, b = b, G = G, h = h, max_iter = max_iter, tol = tol)
+    },
+    solve_lp = function(c, A, b, max_iter = 200L, tol = 1e-10) {
+      so_solve_lp(c, A, b, max_iter = max_iter, tol = tol)
+    },
+    nnls = function(x, y, max_iter = 10000L, tol = 1e-10) {
+      so_nnls(x, y, max_iter = max_iter, tol = tol)
+    },
+    elastic_net_cd = function(
+      x,
+      y,
+      lambda = 0.1,
+      alpha = 1.0,
+      fit_intercept = TRUE,
+      non_negative = FALSE,
+      weights = NULL,
+      max_iter = 10000L,
+      tol = 1e-10
+    ) {
+      so_elastic_net_cd(
+        x, y, lambda = lambda, alpha = alpha, fit_intercept = fit_intercept,
+        non_negative = non_negative, weights = weights, max_iter = max_iter, tol = tol
+      )
+    },
+    project_simplex = function(v, radius = 1.0) so_project_simplex(v, radius = radius),
+    solve_quantile_lp = function(x, y, tau = 0.5, max_iter = 200L, tol = 1e-10) {
+      so_solve_quantile_lp(x, y, tau = tau, max_iter = max_iter, tol = tol)
+    }
+  )),
+
   stats = make_locked_env(list(
     t_test_one_sample = function(x, mu = 0, alternative = c("two.sided", "less", "greater")) {
       so_t_test(x, mu = mu, alternative = match.arg(alternative))
@@ -210,13 +262,8 @@ so <- make_locked_env(list(
       missing = c("omit", "raise", "propagate")
     ) {
       so_feols(
-        formula,
-        data,
-        vcov = vcov,
-        cluster = cluster,
-        lags = lags,
-        drop_singletons = drop_singletons,
-        missing = match.arg(missing)
+        formula, data, vcov = vcov, cluster = cluster, lags = lags,
+        drop_singletons = drop_singletons, missing = match.arg(missing)
       )
     },
     feols_fit = function(
@@ -230,16 +277,15 @@ so <- make_locked_env(list(
       col_names = NULL
     ) {
       so_feols_fit(
-        y,
-        x,
-        fe_groups,
-        vcov = vcov,
-        cluster = cluster,
-        lags = lags,
-        drop_singletons = drop_singletons,
-        col_names = col_names
+        y, x, fe_groups, vcov = vcov, cluster = cluster, lags = lags,
+        drop_singletons = drop_singletons, col_names = col_names
       )
-    }
+    },
+    iv_2sls = function(...) so_iv_2sls(...),
+    did_twfe = function(...) so_did_twfe(...),
+    did_cs = function(...) so_did_cs(...),
+    rd_sharp = function(...) so_rd_sharp(...),
+    synth_control = function(...) so_synth_control(...)
   )),
 
   tsa = make_locked_env(list(
@@ -251,10 +297,7 @@ so <- make_locked_env(list(
       enforce_stationarity = TRUE
     ) {
       so_arima(
-        y,
-        order = order,
-        seasonal = seasonal,
-        include_constant = include_constant,
+        y, order = order, seasonal = seasonal, include_constant = include_constant,
         enforce_stationarity = enforce_stationarity
       )
     },
@@ -266,23 +309,85 @@ so <- make_locked_env(list(
       max_lags = NULL,
       lags = NULL
     ) {
-      so_adf_test(
-        x,
-        trend = match.arg(trend),
-        lag_rule = match.arg(lag_rule),
-        max_lags = max_lags,
-        lags = lags
-      )
+      so_adf_test(x, trend = match.arg(trend), lag_rule = match.arg(lag_rule), max_lags = max_lags, lags = lags)
     },
     acf = function(x, nlags = NULL, adjusted = FALSE) so_acf(x, nlags = nlags, adjusted = adjusted),
     pacf = function(x, nlags = NULL) so_pacf(x, nlags = nlags)
   )),
 
-  # Planned Waves 2-5 discovery placeholders (honest status, never fake stubs)
-  optim = make_planned_module("so-optim", "Waves 2-5"),
-  learners = make_planned_module("so-learners", "Waves 2-5"),
-  causal = make_planned_module("so-causal", "Waves 2-5"),
-  survival = make_planned_module("so-survival", "Waves 2-5"),
-  multivar = make_planned_module("so-multivar", "Waves 2-5"),
-  bayes = make_planned_module("so-bayes", "Waves 2-5")
+  learners = make_locked_env(list(
+    decision_tree_reg = function(...) so_decision_tree_reg(...),
+    decision_tree_clf = function(...) so_decision_tree_clf(...),
+    random_forest_reg = function(...) so_random_forest_reg(...),
+    random_forest_clf = function(...) so_random_forest_clf(...),
+    hist_gbdt_reg = function(...) so_hist_gbdt_reg(...),
+    hist_gbdt_clf = function(...) so_hist_gbdt_clf(...),
+    causal_forest = function(...) so_causal_forest(...)
+  )),
+
+  causal = make_locked_env(list(
+    dml_plr = function(...) so_dml_plr(...),
+    dml_irm = function(...) so_dml_irm(...),
+    ipw = function(...) so_ipw(...),
+    aipw = function(...) so_aipw(...),
+    psm = function(...) so_psm(...),
+    iv_2sls = function(...) so_iv_2sls(...),
+    did_twfe = function(...) so_did_twfe(...),
+    did_cs = function(...) so_did_cs(...),
+    rd_sharp = function(...) so_rd_sharp(...),
+    synth_control = function(...) so_synth_control(...),
+    linear_dml = function(...) so_linear_dml(...),
+    causal_graph = function(...) so_causal_graph(...)
+  )),
+
+  survival = make_locked_env(list(
+    kaplan_meier = function(...) so_kaplan_meier(...),
+    nelson_aalen = function(...) so_nelson_aalen(...),
+    logrank_test = function(...) so_logrank_test(...),
+    cox_ph = function(...) so_cox_ph(...),
+    cox_ph_fit = function(...) so_cox_ph_fit(...),
+    cox_zph = function(...) so_cox_zph(...),
+    aft = function(...) so_aft(...),
+    concordance_index = function(...) so_concordance_index(...),
+    uno_c_index = function(...) so_uno_c_index(...),
+    aalen_johansen = function(...) so_aalen_johansen(...),
+    fine_gray = function(...) so_fine_gray(...)
+  )),
+
+  multivar = make_locked_env(list(
+    pca = function(...) so_pca(...),
+    fa = function(...) so_fa(...),
+    cca = function(...) so_cca(...),
+    gmm = function(...) so_gmm(...),
+    lda = function(...) so_lda(...),
+    qda = function(...) so_qda(...),
+    manova = function(...) so_manova(...),
+    hotelling_t2 = function(...) so_hotelling_t2(...),
+    pls = function(...) so_pls(...),
+    fast_ica = function(...) so_fast_ica(...),
+    ledoit_wolf = function(...) so_ledoit_wolf(...),
+    graphical_lasso = function(...) so_graphical_lasso(...),
+    mardia_test = function(...) so_mardia_test(...),
+    box_m = function(...) so_box_m(...),
+    sem = function(...) so_sem(...)
+  )),
+
+  bayes = make_locked_env(list(
+    model = function() so_bayes_model(),
+    sample_nuts = function(...) so_sample_nuts(...),
+    sample_hmc = function(...) so_sample_hmc(...),
+    fit_advi = function(...) so_fit_advi(...),
+    fit_laplace = function(...) so_fit_laplace(...),
+    fit_pathfinder = function(...) so_fit_pathfinder(...),
+    sample_smc = function(...) so_sample_smc(...),
+    rhat = function(...) so_rhat(...),
+    ess_bulk = function(...) so_ess_bulk(...),
+    ess_tail = function(...) so_ess_tail(...),
+    psis_loo = function(...) so_psis_loo(...),
+    waic = function(...) so_waic(...),
+    summary = function(...) so_bayes_summary(...),
+    draws = function(...) so_bayes_draws(...),
+    lm = function(...) so_bayes_lm(...),
+    logit = function(...) so_bayes_logit(...)
+  ))
 ))

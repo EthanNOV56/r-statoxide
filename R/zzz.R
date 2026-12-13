@@ -36,6 +36,9 @@ register_s3_method <- function(pkg, generic, class, fun = NULL) {
     register_s3_method(target_pkg, "glance", "so_fit", glance.so_fit)
     register_s3_method(target_pkg, "tidy", "so_htest", tidy.so_htest)
     register_s3_method(target_pkg, "glance", "so_htest", glance.so_htest)
+    register_s3_method(target_pkg, "tidy", "so_survival", tidy.so_survival)
+    register_s3_method(target_pkg, "tidy", "so_multivar", tidy.so_multivar)
+    register_s3_method(target_pkg, "tidy", "so_bayes_idata", tidy.so_bayes_idata)
   }
 
   invisible(NULL)

@@ -35,16 +35,22 @@ fn rs_so_info() -> savvy::Result<Sexp> {
         "so-special",
         "so-dist",
         "so-linalg",
+        "so-autodiff",
         "so-optim",
         "so-formula",
         "so-stats",
         "so-reg",
         "so-panel",
         "so-tsa",
+        "so-learners",
+        "so-causal",
+        "so-survival",
+        "so-multivar",
+        "so-bayes",
     ];
     let info_json = serde_json::json!({
         "version": so_core::VERSION,
-        "wave": "Wave 1",
+        "wave": "Waves 1-5",
         "build_mode": build_mode,
         "binding": "savvy",
         "crates": crates,
@@ -57,7 +63,7 @@ fn rs_so_info() -> savvy::Result<Sexp> {
         "version",
         OwnedStringSexp::try_from_scalar(so_core::VERSION)?,
     )?;
-    out.set_name_and_value(1, "wave", OwnedStringSexp::try_from_scalar("Wave 1")?)?;
+    out.set_name_and_value(1, "wave", OwnedStringSexp::try_from_scalar("Waves 1-5")?)?;
     out.set_name_and_value(
         2,
         "build_mode",

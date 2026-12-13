@@ -11,17 +11,16 @@ A locked R environment.
 so
 }
 \description{
-A locked environment providing structured access to StatOxide's Rust kernel
+A locked environment providing structured access to all 14 StatOxide kernel
 and modeling domains with 1:1 naming parity across Rust (\code{statoxide}),
 Python (\code{so-py}), and R (\code{statoxide}):
 }
 \details{
 \itemize{
-\item \strong{Wave 1 (active):} \code{so$special}, \code{so$dist}, \code{so$linalg}, \code{so$formula},
-\code{so$stats}, \code{so$reg}, \code{so$panel}, \code{so$tsa}, plus \code{so$version()},
-\code{so$info()}, and \code{so$ingest_table_summary()}.
-\item \strong{Waves 2-5 (planned discovery placeholders):} \code{so$optim}, \code{so$learners},
-\code{so$causal}, \code{so$survival}, \code{so$multivar}, \code{so$bayes}.
+\item \strong{Kernel:} \code{so$special}, \code{so$dist}, \code{so$linalg}, \code{so$formula}, \code{so$optim}
+\item \strong{Domains:} \code{so$stats}, \code{so$reg}, \code{so$panel}, \code{so$tsa}, \code{so$learners},
+\code{so$causal}, \code{so$survival}, \code{so$multivar}, \code{so$bayes}
+\item \strong{Core helpers:} \code{so$version()}, \code{so$info()}, \code{so$ingest_table_summary()}
 }
 }
 \keyword{datasets}

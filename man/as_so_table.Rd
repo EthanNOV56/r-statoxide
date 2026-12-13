@@ -2,13 +2,30 @@
 % Please edit documentation in R/utils.R
 \name{as_so_table}
 \alias{as_so_table}
+\alias{as_so_table.data.frame}
+\alias{as_so_table.matrix}
+\alias{as_so_table.nanoarrow_array}
+\alias{as_so_table.nanoarrow_array_stream}
+\alias{as_so_table.default}
 \title{Normalize Tabular Objects for StatOxide Ingestion}
 \usage{
-as_so_table(data)
+as_so_table(data, ...)
+
+\method{as_so_table}{data.frame}(data, ...)
+
+\method{as_so_table}{matrix}(data, ...)
+
+\method{as_so_table}{nanoarrow_array}(data, ...)
+
+\method{as_so_table}{nanoarrow_array_stream}(data, ...)
+
+\method{as_so_table}{default}(data, ...)
 }
 \arguments{
-\item{data}{A \code{data.frame}, \code{tibble}, \code{data.table}, named \code{list} of
-equal-length atomic/factor columns, or \code{{nanoarrow}} array/stream.}
+\item{data}{A \code{data.frame}, \code{tibble}, \code{data.table}, \code{matrix}, named \code{list}
+of equal-length atomic/factor columns, or \code{{nanoarrow}} array/stream.}
+
+\item{...}{Additional arguments passed to S3 methods.}
 }
 \value{
 A \code{data.frame} or named \code{list} ready for zero-copy StatOxide
@@ -16,8 +33,8 @@ ingestion. Base \code{data.frame}, \code{tibble}, and \code{data.table} inputs a
 returned without copying numeric columns.
 }
 \description{
-Accepts base R \code{data.frame}, \code{{tibble}}, \code{{data.table}}, named column lists,
-and optional \code{{nanoarrow}} \code{nanoarrow_array} / \code{nanoarrow_array_stream}
-objects, returning a column-list representation suitable for zero-copy
-ingestion by StatOxide's Rust core.
+S3 generic accepting base R \code{data.frame}, \code{{tibble}}, \code{{data.table}},
+numeric \code{matrix}, named column \code{list}, and \code{{nanoarrow}} \code{nanoarrow_array} /
+\code{nanoarrow_array_stream} objects, returning a column-list representation
+suitable for zero-copy ingestion by StatOxide's Rust core.
 }

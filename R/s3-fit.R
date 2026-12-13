@@ -48,6 +48,12 @@ summary.so_fit <- function(object, vcov = NULL, cluster = NULL, lags = NULL, lev
     diag <- object$.handle$diagnostics()
     stat_col <- "z value"
     p_col <- "Pr(>|z|)"
+  } else if (inherits(object, c("so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+    ct <- object$.handle$coef_table(level)
+    txt <- object$.handle$summary_text()
+    diag <- object$.handle$diagnostics()
+    stat_col <- "z value"
+    p_col <- "Pr(>|z|)"
   } else if (inherits(object, "so_penalized")) {
     b <- object$.handle$coef()
     diag <- object$.handle$diagnostics()
@@ -109,7 +115,7 @@ vcov.so_fit <- function(object, type = NULL, cluster = NULL, lags = NULL, ...) {
   if (inherits(object, "so_ols")) {
     return(object$.handle$vcov_matrix(type, as_opt_int(lags, "lags"), cluster))
   }
-  if (inherits(object, c("so_glm", "so_feols", "so_arima"))) {
+  if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     return(object$.handle$vcov_matrix())
   }
   stop("`vcov()` is not defined for penalized regression models.", call. = FALSE)
@@ -125,7 +131,7 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
       as_opt_int(dots$lags, "lags"),
       dots$cluster
     )
-  } else if (inherits(object, c("so_glm", "so_feols", "so_arima"))) {
+  } else if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     object$.handle$confint(level)
   } else {
     stop("`confint()` is not defined for penalized regression models.", call. = FALSE)
@@ -152,6 +158,13 @@ fitted.so_fit <- function(object, ...) {
 residuals.so_fit <- function(object, type = "response", ...) {
   if (inherits(object, "so_glm")) {
     type <- match.arg(type, c("response", "deviance", "pearson", "working"))
+    return(object$.handle$residuals(type))
+  }
+  if (inherits(object, "so_cox")) {
+    if (identical(type, "response")) {
+      type <- "martingale"
+    }
+    type <- match.arg(type, c("martingale", "deviance", "score", "schoenfeld", "scaled_schoenfeld"))
     return(object$.handle$residuals(type))
   }
   if (inherits(object, c("so_ols", "so_feols", "so_arima", "so_penalized"))) {
@@ -196,20 +209,61 @@ logLik.so_fit <- function(object, ...) {
 predict.so_fit <- function(
   object,
   newdata = NULL,
-  type = c("response", "link"),
+  type = "response",
   interval = c("none", "confidence", "prediction"),
   level = 0.95,
   ...
 ) {
+  dots <- list(...)
   if (inherits(object, "so_arima")) {
-    dots <- list(...)
     h <- if (!is.null(dots$n.ahead)) dots$n.ahead else if (!is.null(dots$h)) dots$h else 1L
     return(so_forecast(object, h = as.integer(h), level = level))
   }
 
+  if (inherits(object, "so_linear_dml")) {
+    if (is.null(newdata)) {
+      stop("`newdata` matrix is required for `predict()` on `so_linear_dml`.", call. = FALSE)
+    }
+    se_fit <- isTRUE(dots$se.fit)
+    res <- object$.handle$predict_effect(ensure_real_matrix(newdata, "newdata"), se_fit, as.double(level)[1L])
+    return(if (se_fit) as.data.frame(res) else res)
+  }
+
+  if (inherits(object, "so_cox")) {
+    if (is.null(newdata)) {
+      stop("`newdata` is required for `predict()` on `so_cox`.", call. = FALSE)
+    }
+    pred_type <- if (identical(type, "response")) "risk" else match.arg(type, c("risk", "lp", "survival"))
+    ts <- if (is.null(dots$times)) NULL else ensure_real_vec(dots$times, "times")
+    if (is.matrix(newdata)) {
+      return(object$.handle$predict_matrix(ensure_real_matrix(newdata, "newdata"), pred_type, ts))
+    }
+    return(object$.handle$predict_df(as_so_table(newdata), pred_type, ts))
+  }
+
+  if (inherits(object, "so_aft")) {
+    if (is.null(newdata)) {
+      stop("`newdata` is required for `predict()` on `so_aft`.", call. = FALSE)
+    }
+    pred_type <- if (identical(type, "response")) "median" else match.arg(type, c("median", "expectation", "survival"))
+    ts <- if (is.null(dots$times)) NULL else ensure_real_vec(dots$times, "times")
+    if (is.matrix(newdata)) {
+      return(object$.handle$predict_matrix(ensure_real_matrix(newdata, "newdata"), pred_type, ts))
+    }
+    return(object$.handle$predict_df(as_so_table(newdata), pred_type, ts))
+  }
+
+  if (inherits(object, "so_fine_gray")) {
+    if (is.null(newdata)) {
+      stop("`newdata` matrix is required for `predict()` on `so_fine_gray`.", call. = FALSE)
+    }
+    ts <- if (is.null(dots$times)) NULL else ensure_real_vec(dots$times, "times")
+    return(object$.handle$predict_cif(ensure_real_matrix(newdata, "newdata"), ts))
+  }
+
   if (is.null(newdata)) {
     if (inherits(object, "so_glm")) {
-      type <- match.arg(type)
+      type <- match.arg(type, c("response", "link"))
       return(if (type == "link") object$.handle$linear_predictors() else object$.handle$fitted())
     }
     return(fitted(object))
@@ -224,7 +278,7 @@ predict.so_fit <- function(
   }
 
   if (inherits(object, "so_glm")) {
-    type <- match.arg(type)
+    type <- match.arg(type, c("response", "link"))
     if (is.matrix(newdata)) {
       return(object$.handle$predict_matrix(ensure_real_matrix(newdata, "newdata"), type))
     }

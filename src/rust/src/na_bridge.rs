@@ -741,6 +741,236 @@ pub(crate) fn extract_group_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<usi
     }
 }
 
+/// Validate a scalar `f64` from R, rejecting `NA_real_`, `NaN`, and `±Inf`.
+pub(crate) fn validate_scalar_f64(v: f64, name: &str) -> savvy::Result<f64> {
+    match classify_real(v) {
+        RealSentinel::Finite => Ok(v),
+        RealSentinel::NaReal => Err(savvy::Error::new(format!(
+            "`{name}` must be a finite numeric scalar (found NA_real_)"
+        ))),
+        RealSentinel::Nan => Err(savvy::Error::new(format!(
+            "`{name}` must be a finite numeric scalar (found NaN)"
+        ))),
+        RealSentinel::Infinite => Err(savvy::Error::new(format!(
+            "`{name}` must be a finite numeric scalar (found Inf/-Inf)"
+        ))),
+    }
+}
+
+/// Validate a positive integer scalar (`>= 1`) from R, rejecting `NA_integer_` first.
+pub(crate) fn validate_positive_usize(v: i32, name: &str) -> savvy::Result<usize> {
+    if is_r_na_int(v) {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a positive integer (found NA_integer_)"
+        )));
+    }
+    if v <= 0 {
+        return Err(savvy::Error::new(format!("`{name}` must be >= 1, got {v}")));
+    }
+    usize::try_from(v)
+        .map_err(|_| savvy::Error::new(format!("`{name}` is out of valid range: {v}")))
+}
+
+/// Validate a non-negative integer scalar (`>= 0`) from R, rejecting `NA_integer_` first.
+pub(crate) fn validate_nonneg_usize(v: i32, name: &str) -> savvy::Result<usize> {
+    if is_r_na_int(v) {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a non-negative integer (found NA_integer_)"
+        )));
+    }
+    if v < 0 {
+        return Err(savvy::Error::new(format!("`{name}` must be >= 0, got {v}")));
+    }
+    usize::try_from(v)
+        .map_err(|_| savvy::Error::new(format!("`{name}` is out of valid range: {v}")))
+}
+
+/// Validate a deterministic RNG seed scalar (`>= 0`) from R, rejecting `NA_integer_` first.
+pub(crate) fn validate_seed(v: i32) -> savvy::Result<u64> {
+    if is_r_na_int(v) {
+        return Err(savvy::Error::new(
+            "`seed` must be a non-negative integer (found NA_integer_)",
+        ));
+    }
+    if v < 0 {
+        return Err(savvy::Error::new(format!(
+            "`seed` must be non-negative, got {v}"
+        )));
+    }
+    u64::try_from(v).map_err(|_| savvy::Error::new(format!("invalid `seed`: {v}")))
+}
+
+/// Validate a binary event/treatment indicator vector (`logical`, `integer` 0/1, or `numeric` 0/1)
+/// into `Vec<bool>`, checking all R `NA` sentinels before conversion.
+pub(crate) fn validate_bool_event_sexp(sexp: Sexp, name: &str) -> savvy::Result<Vec<bool>> {
+    match sexp.into_typed() {
+        TypedSexp::Logical(lgl) => {
+            process_logical_slice(name, lgl.as_slice_raw(), MissingPolicy::Raise)
+        }
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                match v {
+                    0 => out.push(false),
+                    1 => out.push(true),
+                    other => {
+                        return Err(savvy::Error::new(format!(
+                            "`{name}` must contain binary 0/1 or logical values; found {other} at 1-based index {}",
+                            idx + 1
+                        )));
+                    }
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(real_s) => {
+            let slice = validate_finite_real_slice(name, real_s.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if v == 0.0 {
+                    out.push(false);
+                } else if v == 1.0 {
+                    out.push(true);
+                } else {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must contain binary 0/1 or logical values; found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be logical, integer (0/1), or numeric (0/1), got `{ty_name}`"
+            )))
+        }
+    }
+}
+
+/// Validate a binary indicator vector into `Vec<f64>` (`0.0` or `1.0`).
+pub(crate) fn validate_binary_f64_sexp(sexp: Sexp, name: &str) -> savvy::Result<Vec<f64>> {
+    let flags = validate_bool_event_sexp(sexp, name)?;
+    Ok(flags
+        .into_iter()
+        .map(|b| if b { 1.0 } else { 0.0 })
+        .collect())
+}
+
+/// Validate a non-negative integer vector (`integer` or exact integer-valued `numeric`) into `Vec<usize>`.
+pub(crate) fn validate_nonneg_usize_sexp(sexp: Sexp, name: &str) -> savvy::Result<Vec<usize>> {
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                if v < 0 {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must be non-negative; found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(usize::try_from(v).unwrap_or(0));
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(real_s) => {
+            let slice = validate_finite_real_slice(name, real_s.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if v < 0.0 || v.fract() != 0.0 || v > (i32::MAX as f64) {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must contain non-negative integer values; found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(v as usize);
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be an integer or integer-valued numeric vector, got `{ty_name}`"
+            )))
+        }
+    }
+}
+
+/// Validate a Callaway–Sant'Anna `first_treat` vector where `0` or `NA` means never-treated (`None`),
+/// and positive integers encode the first adoption period (`Some(g)`).
+pub(crate) fn validate_opt_first_treat_sexp(
+    sexp: Sexp,
+    name: &str,
+) -> savvy::Result<Vec<Option<usize>>> {
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) || v == 0 {
+                    out.push(None);
+                } else if v < 0 {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must be >= 0 (0 or NA for never-treated); found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                } else {
+                    out.push(Some(usize::try_from(v).unwrap_or(0)));
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(real_s) => {
+            let mut out = Vec::with_capacity(real_s.len());
+            for (idx, &v) in real_s.as_slice().iter().enumerate() {
+                match classify_real(v) {
+                    RealSentinel::Infinite => {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite Inf/-Inf in `{name}` at 1-based index {}",
+                            idx + 1
+                        )));
+                    }
+                    RealSentinel::NaReal | RealSentinel::Nan => out.push(None),
+                    RealSentinel::Finite => {
+                        if v == 0.0 {
+                            out.push(None);
+                        } else if v < 0.0 || v.fract() != 0.0 || v > (i32::MAX as f64) {
+                            return Err(savvy::Error::new(format!(
+                                "`{name}` must be non-negative integers (0/NA for never-treated); found {v} at 1-based index {}",
+                                idx + 1
+                            )));
+                        } else {
+                            out.push(Some(v as usize));
+                        }
+                    }
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be an integer or numeric vector, got `{ty_name}`"
+            )))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

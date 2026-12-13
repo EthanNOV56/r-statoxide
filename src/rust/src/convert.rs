@@ -3,11 +3,15 @@
 #![forbid(unsafe_code)]
 
 use savvy::{
-    NullSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, Sexp, StringSexp,
+    NullSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp,
+    StringSexp,
 };
 use so_core::{Alternative, ConfInt, HacKernel, HypothesisTest, SoError, VcovKind};
+use so_learners::{ClassifierFactory, LearnerSpec, RegressorFactory};
 use so_linalg::MatRef;
 use so_reg::{GlmFamily, GlmLink};
+
+use crate::na_bridge::validate_finite_real_slice;
 
 /// Convert a native [`SoError`] into a `savvy::Error` (surfaced cleanly via `Rf_errorcall`).
 pub(crate) fn so_err(err: SoError) -> savvy::Error {
@@ -256,4 +260,141 @@ pub(crate) fn level_to_alpha(level: f64) -> savvy::Result<f64> {
 /// Helper to create a scalar R logical SEXP.
 pub(crate) fn scalar_bool(v: bool) -> savvy::Result<Sexp> {
     Ok(OwnedLogicalSexp::try_from_scalar(v)?.into())
+}
+
+/// Saturating `usize -> i32` conversion for R integer counts.
+pub(crate) fn usize_to_i32(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+/// Extract an optional finite `Vec<f64>` from an `Option<RealSexp>`.
+pub(crate) fn opt_real_vec(sexp: Option<RealSexp>, name: &str) -> savvy::Result<Option<Vec<f64>>> {
+    match sexp {
+        None => Ok(None),
+        Some(r) => {
+            let s = validate_finite_real_slice(name, r.as_slice())?;
+            Ok(Some(s.to_vec()))
+        }
+    }
+}
+
+/// Parse a string nuisance regressor specification into a `so-learners` [`RegressorFactory`].
+pub(crate) fn parse_regressor_factory(
+    name: &str,
+    seed: u64,
+) -> savvy::Result<Box<dyn RegressorFactory>> {
+    let spec = match name.to_ascii_lowercase().as_str() {
+        "ridge" | "ridge_cv" => LearnerSpec::ridge_cv(),
+        "lasso" | "lasso_cv" => LearnerSpec::lasso_cv(),
+        "elastic_net" | "elastic_net_cv" | "enet" => LearnerSpec::elastic_net_cv(0.5),
+        "spline_gam" | "gam" => LearnerSpec::spline_gam(),
+        "tree" | "decision_tree" => LearnerSpec::decision_tree(6),
+        "rf" | "random_forest" => {
+            let mut cfg = so_learners::ForestConfig {
+                n_trees: 50,
+                seed,
+                ..so_learners::ForestConfig::default()
+            };
+            cfg.honesty = false;
+            LearnerSpec::RandomForest(cfg)
+        }
+        "honest_rf" | "honest_forest" => {
+            let mut cfg = so_learners::ForestConfig::honest(50);
+            cfg.seed = seed;
+            LearnerSpec::HonestForest(cfg)
+        }
+        "gbdt" | "hist_gbdt" => {
+            let cfg = so_learners::GbdtConfig {
+                n_estimators: 50,
+                seed,
+                ..so_learners::GbdtConfig::default()
+            };
+            LearnerSpec::HistGbdt(cfg)
+        }
+        other => {
+            return Err(savvy::Error::new(format!(
+                "invalid nuisance regressor `{other}` (expected 'ridge', 'lasso', 'elastic_net', 'spline_gam', 'tree', 'rf', 'honest_rf', or 'gbdt')"
+            )));
+        }
+    };
+    spec.into_regressor().map_err(so_err)
+}
+
+/// Parse a string nuisance classifier specification into a `so-learners` [`ClassifierFactory`].
+pub(crate) fn parse_classifier_factory(
+    name: &str,
+    seed: u64,
+) -> savvy::Result<Box<dyn ClassifierFactory>> {
+    let spec = match name.to_ascii_lowercase().as_str() {
+        "logit" | "logistic" | "penalized_logit" => LearnerSpec::penalized_logit(0.0),
+        "lasso_logit" => LearnerSpec::penalized_logit(1.0),
+        "spline_gam" | "gam" => LearnerSpec::spline_gam(),
+        "tree" | "decision_tree" => LearnerSpec::decision_tree(6),
+        "rf" | "random_forest" => {
+            let mut cfg = so_learners::ForestConfig {
+                n_trees: 50,
+                seed,
+                ..so_learners::ForestConfig::default()
+            };
+            cfg.honesty = false;
+            LearnerSpec::RandomForest(cfg)
+        }
+        "honest_rf" | "honest_forest" => {
+            let mut cfg = so_learners::ForestConfig::honest(50);
+            cfg.seed = seed;
+            LearnerSpec::HonestForest(cfg)
+        }
+        "gbdt" | "hist_gbdt" => {
+            let cfg = so_learners::GbdtConfig {
+                loss: so_learners::GbdtLoss::LogLoss,
+                n_estimators: 50,
+                seed,
+                ..so_learners::GbdtConfig::default()
+            };
+            LearnerSpec::HistGbdt(cfg)
+        }
+        other => {
+            return Err(savvy::Error::new(format!(
+                "invalid nuisance classifier `{other}` (expected 'logit', 'lasso_logit', 'spline_gam', 'tree', 'rf', 'honest_rf', or 'gbdt')"
+            )));
+        }
+    };
+    spec.into_classifier().map_err(so_err)
+}
+
+/// Convert a 3D nested `Vec<Vec<Vec<f64>>>` (`[d0][d1][d2]`) into an R column-major 3D array.
+pub(crate) fn vec3_to_r_array(data: &[Vec<Vec<f64>>]) -> savvy::Result<Sexp> {
+    let d0 = data.len();
+    let d1 = data.first().map_or(0, Vec::len);
+    let d2 = data.first().and_then(|c| c.first()).map_or(0, Vec::len);
+    let mut out = OwnedRealSexp::new(d0 * d1 * d2)?;
+    {
+        let buf = out.as_mut_slice();
+        for k in 0..d2 {
+            for j in 0..d1 {
+                for i in 0..d0 {
+                    buf[i + d0 * (j + d1 * k)] = data[i][j][k];
+                }
+            }
+        }
+    }
+    out.set_dim(&[d0, d1, d2])?;
+    Ok(out.into())
+}
+
+/// Convert a 2D nested `Vec<Vec<f64>>` (`[nrow][ncol]`) into an R column-major numeric matrix.
+pub(crate) fn rows_to_r_matrix(rows: &[Vec<f64>]) -> savvy::Result<Sexp> {
+    let nrow = rows.len();
+    let ncol = rows.first().map_or(0, Vec::len);
+    let mut out = OwnedRealSexp::new(nrow * ncol)?;
+    {
+        let buf = out.as_mut_slice();
+        for j in 0..ncol {
+            for i in 0..nrow {
+                buf[j * nrow + i] = rows[i][j];
+            }
+        }
+    }
+    out.set_dim(&[nrow, ncol])?;
+    Ok(out.into())
 }

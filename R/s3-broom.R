@@ -96,6 +96,51 @@ glance.so_fit <- function(x, ...) {
       stringsAsFactors = FALSE
     ))
   }
+  if (inherits(x, "so_cox")) {
+    return(data.frame(
+      nobs = diag$nobs,
+      nevent = diag$n_events,
+      logLik = diag$log_likelihood,
+      concordance = diag$concordance,
+      statistic.log = diag$lr_stat,
+      p.value.log = diag$lr_p_value,
+      statistic.wald = diag$wald_stat,
+      statistic.sc = diag$score_stat,
+      converged = diag$converged,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_aft")) {
+    return(data.frame(
+      family = diag$family,
+      scale = diag$scale,
+      logLik = diag$log_likelihood,
+      AIC = diag$aic,
+      BIC = diag$bic,
+      nobs = diag$nobs,
+      nevent = diag$n_events,
+      converged = diag$converged,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_fine_gray")) {
+    return(data.frame(
+      nobs = diag$nobs,
+      n.target = diag$n_target_events,
+      n.competing = diag$n_competing_events,
+      logLik = diag$log_likelihood,
+      statistic.log = diag$lr_stat,
+      converged = diag$converged,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_causal")) {
+    return(data.frame(
+      method = diag$method,
+      nobs = diag$nobs,
+      stringsAsFactors = FALSE
+    ))
+  }
   data.frame(
     lambda = diag$lambda,
     alpha = diag$alpha,
@@ -124,21 +169,73 @@ glance.so_htest <- function(x, ...) {
   tidy.so_htest(x, ...)
 }
 
-#' Tidy a StatOxide Model or Hypothesis Test
+tidy.so_survival <- function(x, ...) {
+  summary.so_survival(x, ...)
+}
+
+tidy.so_multivar <- function(x, ...) {
+  if (inherits(x, "so_pca")) {
+    return(summary.so_multivar(x))
+  }
+  if (inherits(x, "so_manova")) {
+    return(summary.so_multivar(x))
+  }
+  if (inherits(x, "so_hotelling")) {
+    return(data.frame(
+      t2.stat = x$t2_stat,
+      f.stat = x$f_stat,
+      df1 = x$df1,
+      df2 = x$df2,
+      p.value = x$p_value,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_cca")) {
+    return(data.frame(
+      dimension = seq_along(x$cor),
+      correlation = x$cor,
+      wilks.lambda = x$wilks_lambda[seq_along(x$cor)],
+      f.stat = x$wilks_f[seq_along(x$cor)],
+      p.value = x$wilks_p[seq_along(x$cor)],
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_sem")) {
+    return(x$params)
+  }
+  if (inherits(x, "so_gmm")) {
+    return(data.frame(
+      component = seq_len(x$n_components),
+      weight = x$weights,
+      stringsAsFactors = FALSE
+    ))
+  }
+  data.frame(kind = x$kind, stringsAsFactors = FALSE)
+}
+
+tidy.so_bayes_idata <- function(x, hdi_prob = 0.94, ...) {
+  df <- so_bayes_summary(x, hdi_prob = hdi_prob)
+  names(df)[names(df) == "param"] <- "term"
+  names(df)[names(df) == "mean"] <- "estimate"
+  names(df)[names(df) == "sd"] <- "std.error"
+  names(df)[names(df) == "hdi_low"] <- "conf.low"
+  names(df)[names(df) == "hdi_high"] <- "conf.high"
+  df
+}
+
+#' Tidy a StatOxide Model, Survival Curve, Multivariate Fit, or Bayesian Posterior
 #'
-#' Broom-compatible coefficient/result table helper that works even when
-#' `{broom}` is not installed. When `{broom}` is installed, `broom::tidy()`
-#' automatically dispatches to this implementation via lazy S3 registration.
+#' Broom-compatible result table helper that works even when `{broom}` is not
+#' installed. When `{broom}` is installed, `broom::tidy()` automatically
+#' dispatches to this implementation via lazy S3 registration.
 #'
-#' @param x A StatOxide model (`so_fit`) or hypothesis test (`so_htest`).
+#' @param x A StatOxide model (`so_fit`, `so_htest`, `so_survival`,
+#'   `so_multivar`, or `so_bayes_idata`).
 #' @param conf.int Logical; include confidence interval columns (`conf.low`,
-#'   `conf.high`)? Defaults to `FALSE`.
+#'   `conf.high`) for `so_fit` models? Defaults to `FALSE`.
 #' @param conf.level Confidence level for intervals (default `0.95`).
-#' @param ... Additional arguments (e.g., `vcov`, `cluster`, `lags` for
-#'   `so_ols`).
-#' @returns A `data.frame` with broom-standard columns (`term`, `estimate`,
-#'   `std.error`, `statistic`, `p.value`, and optionally `conf.low`,
-#'   `conf.high`).
+#' @param ... Additional arguments (e.g., `vcov`, `cluster`, `lags`, `hdi_prob`).
+#' @returns A `data.frame` with broom-standard columns.
 #' @export
 so_tidy <- function(x, conf.int = FALSE, conf.level = 0.95, ...) {
   if (inherits(x, "so_fit")) {
@@ -147,7 +244,19 @@ so_tidy <- function(x, conf.int = FALSE, conf.level = 0.95, ...) {
   if (inherits(x, "so_htest")) {
     return(tidy.so_htest(x, ...))
   }
-  stop("`x` must inherit from `so_fit` or `so_htest`.", call. = FALSE)
+  if (inherits(x, "so_survival")) {
+    return(tidy.so_survival(x, ...))
+  }
+  if (inherits(x, "so_multivar")) {
+    return(tidy.so_multivar(x, ...))
+  }
+  if (inherits(x, "so_bayes_idata")) {
+    return(tidy.so_bayes_idata(x, ...))
+  }
+  stop(
+    "`x` must inherit from `so_fit`, `so_htest`, `so_survival`, `so_multivar`, or `so_bayes_idata`.",
+    call. = FALSE
+  )
 }
 
 #' Glance One-Row Summary of a StatOxide Model or Hypothesis Test

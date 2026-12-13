@@ -12,32 +12,73 @@ canonicalize_formula <- function(formula) {
 
 #' Normalize Tabular Objects for StatOxide Ingestion
 #'
-#' Accepts base R `data.frame`, `{tibble}`, `{data.table}`, named column lists,
-#' and optional `{nanoarrow}` `nanoarrow_array` / `nanoarrow_array_stream`
-#' objects, returning a column-list representation suitable for zero-copy
-#' ingestion by StatOxide's Rust core.
+#' S3 generic accepting base R `data.frame`, `{tibble}`, `{data.table}`,
+#' numeric `matrix`, named column `list`, and `{nanoarrow}` `nanoarrow_array` /
+#' `nanoarrow_array_stream` objects, returning a column-list representation
+#' suitable for zero-copy ingestion by StatOxide's Rust core.
 #'
-#' @param data A `data.frame`, `tibble`, `data.table`, named `list` of
-#'   equal-length atomic/factor columns, or `{nanoarrow}` array/stream.
+#' @param data A `data.frame`, `tibble`, `data.table`, `matrix`, named `list`
+#'   of equal-length atomic/factor columns, or `{nanoarrow}` array/stream.
+#' @param ... Additional arguments passed to S3 methods.
 #' @returns A `data.frame` or named `list` ready for zero-copy StatOxide
 #'   ingestion. Base `data.frame`, `tibble`, and `data.table` inputs are
 #'   returned without copying numeric columns.
 #' @export
-as_so_table <- function(data) {
-  if (inherits(data, c("nanoarrow_array", "nanoarrow_array_stream"))) {
-    if (!requireNamespace("nanoarrow", quietly = TRUE)) {
-      stop(
-        "The `{nanoarrow}` package is required to ingest nanoarrow arrays/streams.",
-        call. = FALSE
-      )
-    }
+as_so_table <- function(data, ...) {
+  UseMethod("as_so_table")
+}
+
+#' @rdname as_so_table
+#' @export
+as_so_table.data.frame <- function(data, ...) {
+  data
+}
+
+#' @rdname as_so_table
+#' @export
+as_so_table.matrix <- function(data, ...) {
+  df <- as.data.frame(data, stringsAsFactors = FALSE)
+  if (is.null(colnames(data))) {
+    names(df) <- paste0("V", seq_len(ncol(data)))
+  }
+  df
+}
+
+#' @rdname as_so_table
+#' @export
+as_so_table.nanoarrow_array <- function(data, ...) {
+  if (requireNamespace("nanoarrow", quietly = TRUE)) {
     return(as.data.frame(data))
   }
-
-  if (is.data.frame(data)) {
-    return(data)
+  method <- utils::getS3method("as.data.frame", "nanoarrow_array", optional = TRUE)
+  if (is.function(method)) {
+    return(method(data))
   }
+  stop(
+    "The `{nanoarrow}` package is required to ingest nanoarrow arrays/streams.",
+    call. = FALSE
+  )
+}
 
+#' @rdname as_so_table
+#' @export
+as_so_table.nanoarrow_array_stream <- function(data, ...) {
+  if (requireNamespace("nanoarrow", quietly = TRUE)) {
+    return(as.data.frame(data))
+  }
+  method <- utils::getS3method("as.data.frame", "nanoarrow_array_stream", optional = TRUE)
+  if (is.function(method)) {
+    return(method(data))
+  }
+  stop(
+    "The `{nanoarrow}` package is required to ingest nanoarrow arrays/streams.",
+    call. = FALSE
+  )
+}
+
+#' @rdname as_so_table
+#' @export
+as_so_table.default <- function(data, ...) {
   if (is.list(data) && !is.null(names(data)) && all(nzchar(names(data)))) {
     return(data)
   }
@@ -54,7 +95,7 @@ as_so_table <- function(data) {
   }
 
   stop(
-    "`data` must be a data.frame, tibble, data.table, named list of columns, or nanoarrow array/stream.",
+    "`data` must be a data.frame, tibble, data.table, matrix, named list of columns, or nanoarrow array/stream.",
     call. = FALSE
   )
 }

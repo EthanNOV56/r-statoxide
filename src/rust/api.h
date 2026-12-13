@@ -1,3 +1,10 @@
+SEXP savvy_rs_bayes_ess_bulk__ffi(SEXP c_arg__chains);
+SEXP savvy_rs_bayes_ess_tail__ffi(SEXP c_arg__chains);
+SEXP savvy_rs_bayes_lm__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__fit_intercept, SEXP c_arg__beta_prior_sd, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__seed);
+SEXP savvy_rs_bayes_logit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__fit_intercept, SEXP c_arg__beta_prior_sd, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__seed);
+SEXP savvy_rs_bayes_psis_loo__ffi(SEXP c_arg__log_lik);
+SEXP savvy_rs_bayes_rhat__ffi(SEXP c_arg__chains);
+SEXP savvy_rs_bayes_waic__ffi(SEXP c_arg__log_lik);
 SEXP savvy_rs_dist_chisq_cdf__ffi(SEXP c_arg__q, SEXP c_arg__df, SEXP c_arg__lower_tail);
 SEXP savvy_rs_dist_chisq_pdf__ffi(SEXP c_arg__x, SEXP c_arg__df, SEXP c_arg__log_p);
 SEXP savvy_rs_dist_chisq_ppf__ffi(SEXP c_arg__p, SEXP c_arg__df, SEXP c_arg__lower_tail);
@@ -14,9 +21,28 @@ SEXP savvy_rs_formula_materialize__ffi(SEXP c_arg__formula, SEXP c_arg__data, SE
 SEXP savvy_rs_linalg_cholesky_solve__ffi(SEXP c_arg__a, SEXP c_arg__b);
 SEXP savvy_rs_linalg_col_piv_qr_ls__ffi(SEXP c_arg__x, SEXP c_arg__y);
 SEXP savvy_rs_linalg_svd__ffi(SEXP c_arg__x);
+SEXP savvy_rs_multivar_box_m__ffi(SEXP c_arg__groups_list);
+SEXP savvy_rs_multivar_fast_ica__ffi(SEXP c_arg__x, SEXP c_arg__algorithm, SEXP c_arg__fun, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__seed, SEXP c_arg__n_components);
+SEXP savvy_rs_multivar_graphical_lasso__ffi(SEXP c_arg__sample_cov, SEXP c_arg__alpha, SEXP c_arg__tol, SEXP c_arg__max_iter);
+SEXP savvy_rs_multivar_hotelling_t2_1samp__ffi(SEXP c_arg__x, SEXP c_arg__mu0);
+SEXP savvy_rs_multivar_hotelling_t2_2samp__ffi(SEXP c_arg__x1, SEXP c_arg__x2);
+SEXP savvy_rs_multivar_ledoit_wolf__ffi(SEXP c_arg__x);
+SEXP savvy_rs_multivar_manova__ffi(SEXP c_arg__y, SEXP c_arg__groups);
+SEXP savvy_rs_multivar_mardia_test__ffi(SEXP c_arg__x);
+SEXP savvy_rs_multivar_sem__ffi(SEXP c_arg__syntax, SEXP c_arg__data, SEXP c_arg__col_names, SEXP c_arg__std_lv);
 SEXP savvy_rs_na_validate_integer__ffi(SEXP c_arg__x, SEXP c_arg__missing);
 SEXP savvy_rs_na_validate_logical__ffi(SEXP c_arg__x, SEXP c_arg__missing);
 SEXP savvy_rs_na_validate_real__ffi(SEXP c_arg__x, SEXP c_arg__missing);
+SEXP savvy_rs_optim_brent_min__ffi(SEXP c_arg__func, SEXP c_arg__lower, SEXP c_arg__upper, SEXP c_arg__tol, SEXP c_arg__max_iter);
+SEXP savvy_rs_optim_brent_root__ffi(SEXP c_arg__func, SEXP c_arg__lower, SEXP c_arg__upper, SEXP c_arg__tol, SEXP c_arg__max_iter);
+SEXP savvy_rs_optim_elastic_net_cd__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__lambda, SEXP c_arg__alpha, SEXP c_arg__fit_intercept, SEXP c_arg__non_negative, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__weights);
+SEXP savvy_rs_optim_lbfgs_b__ffi(SEXP c_arg__par, SEXP c_arg__func, SEXP c_arg__max_iter, SEXP c_arg__grad_tol, SEXP c_arg__grad, SEXP c_arg__lower, SEXP c_arg__upper);
+SEXP savvy_rs_optim_nelder_mead__ffi(SEXP c_arg__par, SEXP c_arg__func, SEXP c_arg__f_tol, SEXP c_arg__x_tol, SEXP c_arg__adaptive, SEXP c_arg__max_iter);
+SEXP savvy_rs_optim_nnls__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__max_iter, SEXP c_arg__tol);
+SEXP savvy_rs_optim_project_simplex__ffi(SEXP c_arg__v, SEXP c_arg__radius);
+SEXP savvy_rs_optim_solve_lp__ffi(SEXP c_arg__c_vec, SEXP c_arg__a_mat, SEXP c_arg__b_vec, SEXP c_arg__max_iter, SEXP c_arg__tol);
+SEXP savvy_rs_optim_solve_qp__ffi(SEXP c_arg__h_mat, SEXP c_arg__c_vec, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__a_mat, SEXP c_arg__b_vec, SEXP c_arg__g_mat, SEXP c_arg__h_vec);
+SEXP savvy_rs_optim_solve_quantile_lp__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__tau, SEXP c_arg__max_iter, SEXP c_arg__tol);
 SEXP savvy_rs_so_info__ffi(void);
 SEXP savvy_rs_so_ingest_table_summary__ffi(SEXP c_arg__data, SEXP c_arg__missing);
 SEXP savvy_rs_so_version__ffi(void);
@@ -44,9 +70,29 @@ SEXP savvy_rs_stats_spearman_corr__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg_
 SEXP savvy_rs_stats_t_test_one_sample__ffi(SEXP c_arg__x, SEXP c_arg__mu, SEXP c_arg__alternative);
 SEXP savvy_rs_stats_t_test_paired__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__alternative);
 SEXP savvy_rs_stats_t_test_two_sample__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__var_equal, SEXP c_arg__alternative);
+SEXP savvy_rs_survival_concordance_index__ffi(SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__predicted_scores);
+SEXP savvy_rs_survival_logrank_test__ffi(SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__group, SEXP c_arg__weight, SEXP c_arg__strata);
+SEXP savvy_rs_survival_uno_c_index__ffi(SEXP c_arg__train_time, SEXP c_arg__train_event, SEXP c_arg__test_time, SEXP c_arg__test_event, SEXP c_arg__risk_scores, SEXP c_arg__tau);
 SEXP savvy_rs_tsa_acf__ffi(SEXP c_arg__x, SEXP c_arg__nlags, SEXP c_arg__adjusted);
 SEXP savvy_rs_tsa_adf_test__ffi(SEXP c_arg__x, SEXP c_arg__trend, SEXP c_arg__lag_rule, SEXP c_arg__max_lags, SEXP c_arg__fixed_lags);
 SEXP savvy_rs_tsa_pacf__ffi(SEXP c_arg__x, SEXP c_arg__nlags);
+
+// methods and associated functions for AalenJohansenHandle
+SEXP savvy_AalenJohansenHandle_cif_at__ffi(SEXP self__, SEXP c_arg__times);
+SEXP savvy_AalenJohansenHandle_fit__ffi(SEXP c_arg__time, SEXP c_arg__event_type, SEXP c_arg__target_cause, SEXP c_arg__level);
+SEXP savvy_AalenJohansenHandle_table__ffi(SEXP self__);
+
+// methods and associated functions for AftHandle
+SEXP savvy_AftHandle_coef__ffi(SEXP self__);
+SEXP savvy_AftHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_AftHandle_confint__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_AftHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_AftHandle_fit_formula__ffi(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__time_col, SEXP c_arg__event_col, SEXP c_arg__family, SEXP c_arg__ridge, SEXP c_arg__level, SEXP c_arg__missing, SEXP c_arg__weights);
+SEXP savvy_AftHandle_fit_matrix__ffi(SEXP c_arg__x, SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__family, SEXP c_arg__fit_intercept, SEXP c_arg__ridge, SEXP c_arg__level, SEXP c_arg__weights, SEXP c_arg__col_names);
+SEXP savvy_AftHandle_predict_df__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__pred_type, SEXP c_arg__times);
+SEXP savvy_AftHandle_predict_matrix__ffi(SEXP self__, SEXP c_arg__x_new, SEXP c_arg__pred_type, SEXP c_arg__times);
+SEXP savvy_AftHandle_summary_text__ffi(SEXP self__);
+SEXP savvy_AftHandle_vcov_matrix__ffi(SEXP self__);
 
 // methods and associated functions for ArimaHandle
 SEXP savvy_ArimaHandle_ar_coefs__ffi(SEXP self__);
@@ -61,6 +107,116 @@ SEXP savvy_ArimaHandle_residuals__ffi(SEXP self__);
 SEXP savvy_ArimaHandle_summary_text__ffi(SEXP self__);
 SEXP savvy_ArimaHandle_vcov_matrix__ffi(SEXP self__);
 
+// methods and associated functions for BayesIdataHandle
+SEXP savvy_BayesIdataHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_BayesIdataHandle_draws_matrix__ffi(SEXP self__, SEXP c_arg__param);
+SEXP savvy_BayesIdataHandle_log_likelihood__ffi(SEXP self__);
+SEXP savvy_BayesIdataHandle_param_names__ffi(SEXP self__);
+SEXP savvy_BayesIdataHandle_psis_loo__ffi(SEXP self__);
+SEXP savvy_BayesIdataHandle_summary__ffi(SEXP self__, SEXP c_arg__hdi_prob);
+SEXP savvy_BayesIdataHandle_waic__ffi(SEXP self__);
+
+// methods and associated functions for BayesModelHandle
+SEXP savvy_BayesModelHandle_beta__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__alpha, SEXP c_arg__beta);
+SEXP savvy_BayesModelHandle_cauchy__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__loc, SEXP c_arg__scale);
+SEXP savvy_BayesModelHandle_deterministic__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__op, SEXP c_arg__a, SEXP c_arg__b);
+SEXP savvy_BayesModelHandle_dirichlet__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__alpha);
+SEXP savvy_BayesModelHandle_exponential__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__rate);
+SEXP savvy_BayesModelHandle_fit_advi__ffi(SEXP self__, SEXP c_arg__mode, SEXP c_arg__max_iter, SEXP c_arg__learning_rate, SEXP c_arg__mc_samples, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_fit_laplace__ffi(SEXP self__, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_fit_pathfinder__ffi(SEXP self__, SEXP c_arg__n_paths, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_gamma__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__shape, SEXP c_arg__rate);
+SEXP savvy_BayesModelHandle_half_cauchy__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__scale);
+SEXP savvy_BayesModelHandle_half_normal__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__sigma);
+SEXP savvy_BayesModelHandle_half_normal_vec__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__dim, SEXP c_arg__sigma);
+SEXP savvy_BayesModelHandle_log_normal__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__mu, SEXP c_arg__sigma);
+SEXP savvy_BayesModelHandle_new__ffi(void);
+SEXP savvy_BayesModelHandle_normal__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__mu, SEXP c_arg__sigma);
+SEXP savvy_BayesModelHandle_normal_vec__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__dim, SEXP c_arg__mu, SEXP c_arg__sigma);
+SEXP savvy_BayesModelHandle_observe_bernoulli__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__p, SEXP c_arg__y);
+SEXP savvy_BayesModelHandle_observe_binomial__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__n_trials, SEXP c_arg__p, SEXP c_arg__k);
+SEXP savvy_BayesModelHandle_observe_linear_bernoulli_logit__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__x, SEXP c_arg__beta, SEXP c_arg__y, SEXP c_arg__intercept);
+SEXP savvy_BayesModelHandle_observe_linear_normal__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__x, SEXP c_arg__beta, SEXP c_arg__sigma, SEXP c_arg__y, SEXP c_arg__intercept);
+SEXP savvy_BayesModelHandle_observe_linear_poisson_log__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__x, SEXP c_arg__beta, SEXP c_arg__y, SEXP c_arg__intercept);
+SEXP savvy_BayesModelHandle_observe_normal__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__mu, SEXP c_arg__sigma, SEXP c_arg__y);
+SEXP savvy_BayesModelHandle_observe_poisson__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__rate, SEXP c_arg__y);
+SEXP savvy_BayesModelHandle_param_names__ffi(SEXP self__);
+SEXP savvy_BayesModelHandle_sample_hmc__ffi(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__n_leapfrog, SEXP c_arg__target_accept, SEXP c_arg__mass_matrix, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_sample_nuts__ffi(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__target_accept, SEXP c_arg__max_treedepth, SEXP c_arg__mass_matrix, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_sample_smc__ffi(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_particles, SEXP c_arg__ess_threshold, SEXP c_arg__n_rejuvenation_steps, SEXP c_arg__kernel, SEXP c_arg__compute_log_lik, SEXP c_arg__seed);
+SEXP savvy_BayesModelHandle_student_t__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__df, SEXP c_arg__loc, SEXP c_arg__scale);
+SEXP savvy_BayesModelHandle_uniform__ffi(SEXP self__, SEXP c_arg__name, SEXP c_arg__low, SEXP c_arg__high);
+
+// methods and associated functions for CausalFitHandle
+SEXP savvy_CausalFitHandle_coef__ffi(SEXP self__);
+SEXP savvy_CausalFitHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_CausalFitHandle_confint__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_CausalFitHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_CausalFitHandle_fit_aipw__ffi(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg__x, SEXP c_arg__estimand, SEXP c_arg__outcome, SEXP c_arg__propensity, SEXP c_arg__n_folds, SEXP c_arg__propensity_clip, SEXP c_arg__level, SEXP c_arg__seed);
+SEXP savvy_CausalFitHandle_fit_did_cs__ffi(SEXP c_arg__y, SEXP c_arg__unit_id, SEXP c_arg__time_id, SEXP c_arg__first_treat, SEXP c_arg__control_group, SEXP c_arg__method, SEXP c_arg__aggregation, SEXP c_arg__n_boot, SEXP c_arg__level, SEXP c_arg__seed, SEXP c_arg__covariates);
+SEXP savvy_CausalFitHandle_fit_did_twfe__ffi(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg__unit_id, SEXP c_arg__time_id, SEXP c_arg__vcov, SEXP c_arg__x_cov, SEXP c_arg__cluster);
+SEXP savvy_CausalFitHandle_fit_dml_irm__ffi(SEXP c_arg__y, SEXP c_arg__d, SEXP c_arg__x, SEXP c_arg__ml_g, SEXP c_arg__ml_m, SEXP c_arg__score, SEXP c_arg__n_folds, SEXP c_arg__n_rep, SEXP c_arg__propensity_clip, SEXP c_arg__level, SEXP c_arg__seed);
+SEXP savvy_CausalFitHandle_fit_dml_plr__ffi(SEXP c_arg__y, SEXP c_arg__d, SEXP c_arg__x, SEXP c_arg__ml_l, SEXP c_arg__ml_m, SEXP c_arg__score, SEXP c_arg__n_folds, SEXP c_arg__n_rep, SEXP c_arg__level, SEXP c_arg__seed);
+SEXP savvy_CausalFitHandle_fit_ipw__ffi(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg__x, SEXP c_arg__estimand, SEXP c_arg__propensity, SEXP c_arg__stabilized, SEXP c_arg__n_folds, SEXP c_arg__propensity_clip, SEXP c_arg__level, SEXP c_arg__seed);
+SEXP savvy_CausalFitHandle_fit_iv_2sls__ffi(SEXP c_arg__y, SEXP c_arg__x_endog, SEXP c_arg__z_excl, SEXP c_arg__estimator, SEXP c_arg__vcov, SEXP c_arg__level, SEXP c_arg__x_exog, SEXP c_arg__fe_groups, SEXP c_arg__cluster);
+SEXP savvy_CausalFitHandle_fit_psm__ffi(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg__x, SEXP c_arg__estimand, SEXP c_arg__metric, SEXP c_arg__n_neighbors, SEXP c_arg__bias_adjustment, SEXP c_arg__level, SEXP c_arg__caliper, SEXP c_arg__propensity_scores);
+SEXP savvy_CausalFitHandle_fit_rd_sharp__ffi(SEXP c_arg__y, SEXP c_arg__running_var, SEXP c_arg__cutoff, SEXP c_arg__kernel, SEXP c_arg__poly_order, SEXP c_arg__level, SEXP c_arg__bandwidth);
+SEXP savvy_CausalFitHandle_fit_synth_control__ffi(SEXP c_arg__y_panel, SEXP c_arg__treated_unit, SEXP c_arg__treat_time, SEXP c_arg__ridge, SEXP c_arg__run_placebo);
+SEXP savvy_CausalFitHandle_summary_text__ffi(SEXP self__);
+SEXP savvy_CausalFitHandle_vcov_matrix__ffi(SEXP self__);
+
+// methods and associated functions for CausalForestHandle
+SEXP savvy_CausalForestHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__w, SEXP c_arg__n_trees, SEXP c_arg__sample_fraction, SEXP c_arg__honesty, SEXP c_arg__min_node_size, SEXP c_arg__max_depth, SEXP c_arg__seed, SEXP c_arg__mtry);
+SEXP savvy_CausalForestHandle_info__ffi(SEXP self__);
+SEXP savvy_CausalForestHandle_predict__ffi(SEXP self__, SEXP c_arg__x);
+SEXP savvy_CausalForestHandle_predict_with_se__ffi(SEXP self__, SEXP c_arg__x, SEXP c_arg__level);
+SEXP savvy_CausalForestHandle_variable_importances__ffi(SEXP self__);
+
+// methods and associated functions for CausalGraphHandle
+SEXP savvy_CausalGraphHandle_find_backdoor_sets__ffi(SEXP self__, SEXP c_arg__treatment, SEXP c_arg__outcome);
+SEXP savvy_CausalGraphHandle_find_frontdoor_sets__ffi(SEXP self__, SEXP c_arg__treatment, SEXP c_arg__outcome);
+SEXP savvy_CausalGraphHandle_find_ivs__ffi(SEXP self__, SEXP c_arg__treatment, SEXP c_arg__outcome, SEXP c_arg__conditioning);
+SEXP savvy_CausalGraphHandle_from_edges__ffi(SEXP c_arg__dir_from, SEXP c_arg__dir_to, SEXP c_arg__bi_u, SEXP c_arg__bi_v, SEXP c_arg__dot);
+SEXP savvy_CausalGraphHandle_identify__ffi(SEXP self__, SEXP c_arg__treatment, SEXP c_arg__outcome);
+SEXP savvy_CausalGraphHandle_is_d_separated__ffi(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__z);
+SEXP savvy_CausalGraphHandle_nodes__ffi(SEXP self__);
+SEXP savvy_CausalGraphHandle_topological_order__ffi(SEXP self__);
+
+// methods and associated functions for CcaHandle
+SEXP savvy_CcaHandle_details__ffi(SEXP self__);
+SEXP savvy_CcaHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__reg_x, SEXP c_arg__reg_y, SEXP c_arg__n_components);
+
+// methods and associated functions for CoxPhHandle
+SEXP savvy_CoxPhHandle_coef__ffi(SEXP self__);
+SEXP savvy_CoxPhHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_CoxPhHandle_confint__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_CoxPhHandle_cox_zph__ffi(SEXP self__, SEXP c_arg__transform);
+SEXP savvy_CoxPhHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_CoxPhHandle_fit_formula__ffi(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__time_col, SEXP c_arg__event_col, SEXP c_arg__ties, SEXP c_arg__robust, SEXP c_arg__penalizer, SEXP c_arg__l1_ratio, SEXP c_arg__level, SEXP c_arg__missing, SEXP c_arg__strata, SEXP c_arg__weights, SEXP c_arg__cluster);
+SEXP savvy_CoxPhHandle_fit_matrix__ffi(SEXP c_arg__x, SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__ties, SEXP c_arg__robust, SEXP c_arg__penalizer, SEXP c_arg__l1_ratio, SEXP c_arg__level, SEXP c_arg__strata, SEXP c_arg__weights, SEXP c_arg__cluster, SEXP c_arg__col_names);
+SEXP savvy_CoxPhHandle_predict_df__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__pred_type, SEXP c_arg__times);
+SEXP savvy_CoxPhHandle_predict_matrix__ffi(SEXP self__, SEXP c_arg__x_new, SEXP c_arg__pred_type, SEXP c_arg__times);
+SEXP savvy_CoxPhHandle_residuals__ffi(SEXP self__, SEXP c_arg__res_type);
+SEXP savvy_CoxPhHandle_summary_text__ffi(SEXP self__);
+SEXP savvy_CoxPhHandle_vcov_matrix__ffi(SEXP self__);
+
+// methods and associated functions for DecisionTreeClfHandle
+SEXP savvy_DecisionTreeClfHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_DecisionTreeClfHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__max_depth, SEXP c_arg__min_samples_split, SEXP c_arg__min_samples_leaf, SEXP c_arg__seed, SEXP c_arg__max_features, SEXP c_arg__weights);
+SEXP savvy_DecisionTreeClfHandle_info__ffi(SEXP self__);
+SEXP savvy_DecisionTreeClfHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x);
+
+// methods and associated functions for DecisionTreeRegHandle
+SEXP savvy_DecisionTreeRegHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_DecisionTreeRegHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__max_depth, SEXP c_arg__min_samples_split, SEXP c_arg__min_samples_leaf, SEXP c_arg__seed, SEXP c_arg__max_features, SEXP c_arg__weights);
+SEXP savvy_DecisionTreeRegHandle_info__ffi(SEXP self__);
+SEXP savvy_DecisionTreeRegHandle_predict__ffi(SEXP self__, SEXP c_arg__x);
+
+// methods and associated functions for FaHandle
+SEXP savvy_FaHandle_details__ffi(SEXP self__);
+SEXP savvy_FaHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__n_factors, SEXP c_arg__method, SEXP c_arg__rotation, SEXP c_arg__max_iter, SEXP c_arg__tol);
+SEXP savvy_FaHandle_scores__ffi(SEXP self__, SEXP c_arg__x_new, SEXP c_arg__method);
+
 // methods and associated functions for FeolsHandle
 SEXP savvy_FeolsHandle_coef__ffi(SEXP self__);
 SEXP savvy_FeolsHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
@@ -72,6 +228,16 @@ SEXP savvy_FeolsHandle_fit_matrix__ffi(SEXP c_arg__y, SEXP c_arg__x, SEXP c_arg_
 SEXP savvy_FeolsHandle_residuals__ffi(SEXP self__);
 SEXP savvy_FeolsHandle_summary_text__ffi(SEXP self__);
 SEXP savvy_FeolsHandle_vcov_matrix__ffi(SEXP self__);
+
+// methods and associated functions for FineGrayHandle
+SEXP savvy_FineGrayHandle_coef__ffi(SEXP self__);
+SEXP savvy_FineGrayHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_FineGrayHandle_confint__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_FineGrayHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_FineGrayHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__time, SEXP c_arg__event_type, SEXP c_arg__target_cause, SEXP c_arg__penalizer, SEXP c_arg__level, SEXP c_arg__col_names);
+SEXP savvy_FineGrayHandle_predict_cif__ffi(SEXP self__, SEXP c_arg__x_new, SEXP c_arg__times);
+SEXP savvy_FineGrayHandle_summary_text__ffi(SEXP self__);
+SEXP savvy_FineGrayHandle_vcov_matrix__ffi(SEXP self__);
 
 // methods and associated functions for GlmHandle
 SEXP savvy_GlmHandle_coef__ffi(SEXP self__);
@@ -89,6 +255,53 @@ SEXP savvy_GlmHandle_residuals__ffi(SEXP self__, SEXP c_arg__resid_type);
 SEXP savvy_GlmHandle_summary_text__ffi(SEXP self__);
 SEXP savvy_GlmHandle_vcov_matrix__ffi(SEXP self__);
 
+// methods and associated functions for GmmHandle
+SEXP savvy_GmmHandle_details__ffi(SEXP self__);
+SEXP savvy_GmmHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__n_components, SEXP c_arg__cov_type, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__reg_covar, SEXP c_arg__n_init, SEXP c_arg__seed);
+SEXP savvy_GmmHandle_predict__ffi(SEXP self__, SEXP c_arg__x_new);
+SEXP savvy_GmmHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x_new);
+
+// methods and associated functions for HistGbdtClfHandle
+SEXP savvy_HistGbdtClfHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_HistGbdtClfHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__n_estimators, SEXP c_arg__learning_rate, SEXP c_arg__max_depth, SEXP c_arg__max_leaves, SEXP c_arg__min_child_samples, SEXP c_arg__reg_lambda, SEXP c_arg__reg_alpha, SEXP c_arg__seed, SEXP c_arg__weights);
+SEXP savvy_HistGbdtClfHandle_info__ffi(SEXP self__);
+SEXP savvy_HistGbdtClfHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x);
+SEXP savvy_HistGbdtClfHandle_predict_raw__ffi(SEXP self__, SEXP c_arg__x);
+
+// methods and associated functions for HistGbdtRegHandle
+SEXP savvy_HistGbdtRegHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_HistGbdtRegHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__n_estimators, SEXP c_arg__learning_rate, SEXP c_arg__max_depth, SEXP c_arg__max_leaves, SEXP c_arg__min_child_samples, SEXP c_arg__reg_lambda, SEXP c_arg__reg_alpha, SEXP c_arg__seed, SEXP c_arg__weights);
+SEXP savvy_HistGbdtRegHandle_info__ffi(SEXP self__);
+SEXP savvy_HistGbdtRegHandle_predict__ffi(SEXP self__, SEXP c_arg__x);
+
+// methods and associated functions for KmHandle
+SEXP savvy_KmHandle_fit__ffi(SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__level, SEXP c_arg__ci_method, SEXP c_arg__weights);
+SEXP savvy_KmHandle_median_survival__ffi(SEXP self__);
+SEXP savvy_KmHandle_rmst__ffi(SEXP self__, SEXP c_arg__tau);
+SEXP savvy_KmHandle_survival_at__ffi(SEXP self__, SEXP c_arg__times);
+SEXP savvy_KmHandle_table__ffi(SEXP self__);
+
+// methods and associated functions for LdaHandle
+SEXP savvy_LdaHandle_details__ffi(SEXP self__);
+SEXP savvy_LdaHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__class_labels, SEXP c_arg__shrinkage);
+SEXP savvy_LdaHandle_predict__ffi(SEXP self__, SEXP c_arg__x_new);
+SEXP savvy_LdaHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x_new);
+
+// methods and associated functions for LinearDmlHandle
+SEXP savvy_LinearDmlHandle_coef__ffi(SEXP self__);
+SEXP savvy_LinearDmlHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_LinearDmlHandle_confint__ffi(SEXP self__, SEXP c_arg__level);
+SEXP savvy_LinearDmlHandle_diagnostics__ffi(SEXP self__);
+SEXP savvy_LinearDmlHandle_fit__ffi(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg__x_het, SEXP c_arg__model_y, SEXP c_arg__model_t, SEXP c_arg__n_folds, SEXP c_arg__fit_intercept, SEXP c_arg__level, SEXP c_arg__seed, SEXP c_arg__w_controls);
+SEXP savvy_LinearDmlHandle_predict_effect__ffi(SEXP self__, SEXP c_arg__x_new, SEXP c_arg__se_fit, SEXP c_arg__level);
+SEXP savvy_LinearDmlHandle_summary_text__ffi(SEXP self__);
+SEXP savvy_LinearDmlHandle_vcov_matrix__ffi(SEXP self__);
+
+// methods and associated functions for NelsonAalenHandle
+SEXP savvy_NelsonAalenHandle_cumhaz_at__ffi(SEXP self__, SEXP c_arg__times);
+SEXP savvy_NelsonAalenHandle_fit__ffi(SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__level, SEXP c_arg__weights);
+SEXP savvy_NelsonAalenHandle_table__ffi(SEXP self__);
+
 // methods and associated functions for OlsHandle
 SEXP savvy_OlsHandle_coef__ffi(SEXP self__);
 SEXP savvy_OlsHandle_coef_table__ffi(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster);
@@ -104,6 +317,11 @@ SEXP savvy_OlsHandle_residuals__ffi(SEXP self__);
 SEXP savvy_OlsHandle_summary_text__ffi(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster);
 SEXP savvy_OlsHandle_vcov_matrix__ffi(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster);
 
+// methods and associated functions for PcaHandle
+SEXP savvy_PcaHandle_details__ffi(SEXP self__);
+SEXP savvy_PcaHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__standardize, SEXP c_arg__n_components);
+SEXP savvy_PcaHandle_transform__ffi(SEXP self__, SEXP c_arg__x_new);
+
 // methods and associated functions for PenalizedHandle
 SEXP savvy_PenalizedHandle_coef__ffi(SEXP self__);
 SEXP savvy_PenalizedHandle_diagnostics__ffi(SEXP self__);
@@ -112,3 +330,29 @@ SEXP savvy_PenalizedHandle_fit_ridge__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_a
 SEXP savvy_PenalizedHandle_fitted__ffi(SEXP self__);
 SEXP savvy_PenalizedHandle_predict_matrix__ffi(SEXP self__, SEXP c_arg__x_new);
 SEXP savvy_PenalizedHandle_residuals__ffi(SEXP self__);
+
+// methods and associated functions for PlsHandle
+SEXP savvy_PlsHandle_details__ffi(SEXP self__);
+SEXP savvy_PlsHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__n_components, SEXP c_arg__scale, SEXP c_arg__max_iter, SEXP c_arg__tol);
+SEXP savvy_PlsHandle_predict__ffi(SEXP self__, SEXP c_arg__x_new);
+SEXP savvy_PlsHandle_transform__ffi(SEXP self__, SEXP c_arg__x_new);
+
+// methods and associated functions for QdaHandle
+SEXP savvy_QdaHandle_details__ffi(SEXP self__);
+SEXP savvy_QdaHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__class_labels, SEXP c_arg__reg_param);
+SEXP savvy_QdaHandle_predict__ffi(SEXP self__, SEXP c_arg__x_new);
+SEXP savvy_QdaHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x_new);
+
+// methods and associated functions for RandomForestClfHandle
+SEXP savvy_RandomForestClfHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_RandomForestClfHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__n_trees, SEXP c_arg__max_depth, SEXP c_arg__min_samples_leaf, SEXP c_arg__sample_fraction, SEXP c_arg__honesty, SEXP c_arg__seed, SEXP c_arg__max_features, SEXP c_arg__weights);
+SEXP savvy_RandomForestClfHandle_info__ffi(SEXP self__);
+SEXP savvy_RandomForestClfHandle_oob_predictions__ffi(SEXP self__);
+SEXP savvy_RandomForestClfHandle_predict_proba__ffi(SEXP self__, SEXP c_arg__x);
+
+// methods and associated functions for RandomForestRegHandle
+SEXP savvy_RandomForestRegHandle_feature_importances__ffi(SEXP self__);
+SEXP savvy_RandomForestRegHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__n_trees, SEXP c_arg__max_depth, SEXP c_arg__min_samples_leaf, SEXP c_arg__sample_fraction, SEXP c_arg__honesty, SEXP c_arg__seed, SEXP c_arg__max_features, SEXP c_arg__weights);
+SEXP savvy_RandomForestRegHandle_info__ffi(SEXP self__);
+SEXP savvy_RandomForestRegHandle_oob_predictions__ffi(SEXP self__);
+SEXP savvy_RandomForestRegHandle_predict__ffi(SEXP self__, SEXP c_arg__x);

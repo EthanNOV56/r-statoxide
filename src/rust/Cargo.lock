@@ -1119,6 +1119,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "so-bayes"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "766e8fc8dcf0daef8a6bd22569f067864cdc277fecc208ddf62395bccad29f4a"
+dependencies = [
+ "rayon",
+ "serde",
+ "so-autodiff",
+ "so-core",
+ "so-dist",
+ "so-linalg",
+ "so-optim",
+ "so-special",
+]
+
+[[package]]
+name = "so-causal"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8d525f88a92633032b9486a6625fdc6f14a57ff95be4ba3c2fce17998ae5e2c"
+dependencies = [
+ "indexmap",
+ "rayon",
+ "serde",
+ "so-core",
+ "so-dist",
+ "so-learners",
+ "so-linalg",
+ "so-reg",
+]
+
+[[package]]
 name = "so-core"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1157,6 +1189,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "so-learners"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31f0648c707652a5a76158cfe0eb4eeea16dc1532b06be9d284446d89bd67810"
+dependencies = [
+ "rayon",
+ "serde",
+ "so-core",
+ "so-formula",
+ "so-linalg",
+ "so-optim",
+ "so-reg",
+ "so-special",
+]
+
+[[package]]
 name = "so-linalg"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1164,6 +1212,23 @@ checksum = "a2080cbe0f30866329ecdec122d694174792c0c9fa655e6f5b103592044c6037"
 dependencies = [
  "faer",
  "so-core",
+]
+
+[[package]]
+name = "so-multivar"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a3b965514ec69b25a8b120730101c543202fbd8d51c656921125195ea609f4"
+dependencies = [
+ "indexmap",
+ "rayon",
+ "serde",
+ "so-core",
+ "so-dist",
+ "so-linalg",
+ "so-optim",
+ "so-special",
+ "so-stats",
 ]
 
 [[package]]
@@ -1234,6 +1299,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "so-survival"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "463e8a212df8015ca5497282abcfbbdcf6d4df0cf24c71e08460a44856a8bd09"
+dependencies = [
+ "serde",
+ "so-core",
+ "so-dist",
+ "so-formula",
+ "so-linalg",
+ "so-optim",
+ "so-special",
+]
+
+[[package]]
 name = "so-tsa"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1281,15 +1361,21 @@ version = "0.4.0"
 dependencies = [
  "savvy",
  "serde_json",
+ "so-autodiff",
+ "so-bayes",
+ "so-causal",
  "so-core",
  "so-dist",
  "so-formula",
+ "so-learners",
  "so-linalg",
+ "so-multivar",
  "so-optim",
  "so-panel",
  "so-reg",
  "so-special",
  "so-stats",
+ "so-survival",
  "so-tsa",
 ]
 
