@@ -9,7 +9,7 @@ RUSTFLAGS =
 TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(CURDIR)/@LIBDIR_REL@
 STATLIB = $(LIBDIR)/libstatoxide_r.a
-PKG_LIBS = -L$(LIBDIR) -lstatoxide_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll
+PKG_LIBS = -L$(LIBDIR) -lstatoxide_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization
 
 CARGO_LINKER = x86_64-w64-mingw32.static.posix-gcc.exe
 

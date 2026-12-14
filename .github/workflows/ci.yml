@@ -79,3 +79,14 @@ jobs:
         run: |
           R CMD build --no-manual .
           R CMD check --no-manual statoxide_*.tar.gz
+
+      - name: Dump R CMD check logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          for f in statoxide.Rcheck/00install.out statoxide.Rcheck/00check.log statoxide.Rcheck/tests/testthat.Rout.fail; do
+            if [ -f "$f" ]; then
+              echo "=== $f ==="
+              cat "$f"
+            fi
+          done
