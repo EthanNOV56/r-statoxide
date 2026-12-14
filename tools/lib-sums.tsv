@@ -1,9 +1,7 @@
 # StatOxide prebuilt static library SHA-256 manifest
-# Populated atomically by .github/workflows/release-binaries.yml on tagged releases (v0.4.0+).
-# Targets:
-#   - x86_64-unknown-linux-gnu
-#   - aarch64-unknown-linux-gnu
-#   - x86_64-apple-darwin
-#   - aarch64-apple-darwin
-#   - x86_64-pc-windows-gnu
 version	target	filename	sha256	url
+0.4.0	x86_64-unknown-linux-gnu	libstatoxide_r-0.4.0-x86_64-unknown-linux-gnu.tar.xz	e315b63b16e650dae4200cd3c0fbe561c4a8d0dda08f8497fa5876ce772d65e8	https://github.com/EthanNOV56/r-statoxide/releases/download/v0.4.0/libstatoxide_r-0.4.0-x86_64-unknown-linux-gnu.tar.xz
+0.4.0	aarch64-unknown-linux-gnu	libstatoxide_r-0.4.0-aarch64-unknown-linux-gnu.tar.xz	e73b97abb23afe93c7d75076c90f071a306cc4a07454affd39322dd0a0cf4e4a	https://github.com/EthanNOV56/r-statoxide/releases/download/v0.4.0/libstatoxide_r-0.4.0-aarch64-unknown-linux-gnu.tar.xz
+0.4.0	x86_64-apple-darwin	libstatoxide_r-0.4.0-x86_64-apple-darwin.tar.xz	210e91d614e344712df9dd5d5fa57ed1b154c46ae9b1a94708573a089a486223	https://github.com/EthanNOV56/r-statoxide/releases/download/v0.4.0/libstatoxide_r-0.4.0-x86_64-apple-darwin.tar.xz
+0.4.0	aarch64-apple-darwin	libstatoxide_r-0.4.0-aarch64-apple-darwin.tar.xz	a8227e09e0e088bca856bc32cce3ea2f5636120b64ae33547eb0b620393f5ab4	https://github.com/EthanNOV56/r-statoxide/releases/download/v0.4.0/libstatoxide_r-0.4.0-aarch64-apple-darwin.tar.xz
+0.4.0	x86_64-pc-windows-gnu	libstatoxide_r-0.4.0-x86_64-pc-windows-gnu.tar.xz	3b3d5a4b6e3f6b54f94f9342e26ea4af45a8e8d3748e55b2c0d17af743f1df31	https://github.com/EthanNOV56/r-statoxide/releases/download/v0.4.0/libstatoxide_r-0.4.0-x86_64-pc-windows-gnu.tar.xz
