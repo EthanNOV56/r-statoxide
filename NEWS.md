@@ -1,0 +1,29 @@
+# statoxide 0.4.0
+
+Inaugural `0.4.0` public release of **statoxide** (`r-statoxide`), bringing all **14/14 StatOxide pure-Rust statistical computing domains** to R with zero statistical algorithms re-implemented in R or C.
+
+## Complete 14/14 Domain Coverage
+
+* **Kernel (`so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`):** Special functions (16 functions), probability distributions (`norm`, `t`, `chisq`, `f` PDF/CDF/PPF), rank-revealing column-pivoted QR / SVD / Cholesky linear algebra, Wilkinson-Rogers formula compilation (`so_materialize_formula()`), and numerical optimization (Brent root/minimization, L-BFGS-B, Nelder-Mead, QP, LP, NNLS, Elastic Net coordinate descent, simplex projection, quantile LP).
+* **Classical Statistics, Regression, Panel HDFE & Time Series (`so$stats`, `so$reg`, `so$panel`, `so$tsa`):** One-/two-sample/paired t-tests, two-sample KS, Pearson/Spearman correlation, Shapiro-Wilk, descriptive statistics; OLS/GLM with classical, HC0-HC4, HAC (Newey-West), and cluster-robust SEs plus Ridge/Lasso; `fixest`-style high-dimensional fixed-effects (`so_feols()`, `so_feols_fit()`); exact Kalman-filter ARIMA, forecasting, ADF unit-root test, ACF, and PACF.
+* **Pure-Rust ML Learners & Causal Inference (`so$learners`, `so$causal`):** Decision trees, Random Forests, Histogram GBDT, and GRF Causal Forests; DoubleML (PLR, IRM, LinearDML), IPW, Doubly Robust AIPW, Propensity Score Matching, 2SLS/LIML/GMM IV, TWFE & Callaway-Sant'Anna staggered DiD, Sharp RDD, Synthetic Control, and ADMG graphical causal identification (`so_causal_graph()`).
+* **Survival Analysis & Multivariate Statistics (`so$survival`, `so$multivar`):** Kaplan-Meier, Nelson-Aalen, weighted K-sample Log-Rank, Cox PH (`Surv(time, event) ~ ...` & matrix) with Schoenfeld PH diagnostics (`so_cox_zph()`), parametric AFT (Weibull, Log-Normal, Log-Logistic), Harrell & Uno C-index, Aalen-Johansen CIF, and Fine-Gray competing risks; PCA, EFA, CCA, GMM, LDA/QDA, MANOVA, Hotelling's T-squared, PLS, FastICA, Ledoit-Wolf shrinkage, Graphical Lasso, Mardia's test, Box's M, and SEM.
+* **Native Rust Bayesian PPL (`so$bayes`):** Compiled reverse-mode AD (`so-autodiff`) probabilistic model builder (`so_bayes_model()`), NUTS, HMC, ADVI, exact-Hessian Laplace, Pathfinder, SMC, ArviZ-grade diagnostics (`so_rhat()`, `so_ess_bulk()`, `so_ess_tail()`, `so_psis_loo()`, `so_waic()`), and high-level `so_bayes_lm()` / `so_bayes_logit()`.
+
+## Dual-Layer S3 & `so$` Namespace API
+
+* **98 exported symbols** (`96` top-level `so_*()` functions, `as_so_table()` S3 generic, and locked `so` environment containing `130` domain bindings across all 14 domains plus `3` core helpers).
+* **11 S3 generics (31 user-facing S3 methods):** `print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, and `as_so_table()`.
+* Standalone `so_tidy()` and `so_glance()` helpers plus lazy S3 registration for `{broom}` and `{generics}` when installed.
+
+## Zero-Copy `savvy` + `{nanoarrow}` Bridge & Explicit `NA` Sentinel Safety
+
+* Zero-copy borrowing of base R numeric vectors, column-major R matrices (`faer::MatRef`), and `data.frame` / `{tibble}` / `{data.table}` columns into StatOxide's pure-Rust kernels via `savvy` `0.11`.
+* `{nanoarrow}` S3 interoperability via `as_so_table.nanoarrow_array()`, `as_so_table.nanoarrow_array_stream()`, and Arrow C Data Interface duck-typing.
+* `#![forbid(unsafe_code)]` R sentinel validator (`na_bridge`) checking `NA_integer_` / `NA_logical_` (`i32::MIN`) before any cast, distinguishing `NA_real_` (payload `1954`) from `NaN`, enforcing explicit `missing = c("omit", "raise", "propagate")` policies, and rejecting non-finite `Inf` / `-Inf`.
+
+## Distribution, Licensing & Verification
+
+* Polars-style `configure` / `configure.win` prebuilt static library resolution with SHA-256 verification against `tools/lib-sums.tsv` and a 5-target GitHub Actions release pipeline (Linux `x86_64`/`aarch64`, macOS `x86_64`/`arm64`, Windows `x86_64-pc-windows-gnu`).
+* Dual-licensed under **MIT OR Apache-2.0**.
+* Verified across **545/545** passing `testthat` assertions, including live CRAN reference oracle comparisons against `stats`, `MASS`, and `survival`.

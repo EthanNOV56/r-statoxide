@@ -1,22 +1,26 @@
 Package: statoxide
-Title: First-Principles Statistical Computing Powered by Rust
+Title: High-Performance Statistical Computing Engine Powered by Rust
 Version: 0.4.0
 Authors@R:
     person("EthanNOV56", role = c("aut", "cre"),
            email = "EthanNOV56@users.noreply.github.com")
-Description: First-principles statistical computing in R powered by StatOxide's
-    pure-Rust numerical core across all 14 domains. Provides zero-copy numeric,
-    matrix, tabular, and Arrow data ingestion, Wilkinson-Rogers formula
-    compilation, numerical optimization, statistical tests, regression (OLS,
-    GLM, Ridge, Lasso), panel econometrics, time series (ARIMA, ADF, ACF/PACF),
-    pure-Rust ML learners (GBDT, Random Forests, GRF Causal Forests), causal
-    inference (DoubleML, IPW/AIPW, IV, DiD, RDD, Synthetic Control, ADMG ID),
-    survival analysis (Kaplan-Meier, Cox PH, AFT, competing risks), multivariate
-    statistics (PCA, EFA, CCA, GMM, LDA/QDA, MANOVA, PLS, SEM), and native
-    Bayesian probabilistic programming (NUTS, HMC, ADVI, Laplace, Pathfinder,
-    SMC, PSIS-LOO, WAIC).
+Description: First-principles statistical computing engine for R powered by the
+    pure 'Rust' 'StatOxide' numerical core across all 14 domains with zero-copy
+    numeric, column-major matrix, tabular, and 'nanoarrow' data ingestion.
+    Provides special functions, probability distributions, rank-revealing linear
+    algebra, Wilkinson-Rogers formula compilation, numerical optimization,
+    statistical hypothesis tests, regression (OLS, GLM, Ridge, Lasso),
+    high-dimensional fixed-effects (HDFE) panel econometrics, time series
+    (ARIMA, ADF, ACF/PACF), tree and forest learners (GBDT, Random Forests, GRF
+    Causal Forests), causal inference (DoubleML, IPW/AIPW, IV, DiD, RDD,
+    Synthetic Control, ADMG identification), survival analysis (Kaplan-Meier,
+    Cox PH, AFT, competing risks), multivariate analysis (PCA, EFA, CCA, GMM,
+    LDA/QDA, MANOVA, PLS, SEM), and native Bayesian inference (MCMC via
+    NUTS/HMC, variational inference via ADVI/Laplace/Pathfinder, SMC, PSIS-LOO,
+    and WAIC).
 License: MIT + file LICENSE | Apache License 2.0
 URL: https://github.com/EthanNOV56/r-statoxide,
+    https://ethannov56.r-universe.dev/statoxide,
     https://github.com/EthanNOV56/StatOxide
 BugReports: https://github.com/EthanNOV56/r-statoxide/issues
 Encoding: UTF-8
