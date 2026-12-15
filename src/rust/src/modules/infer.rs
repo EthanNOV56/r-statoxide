@@ -1,0 +1,1249 @@
+//! Native R bindings (`so$infer`) for `so-infer`, `so-stats::mean_estimate`,
+//! and `so-reg::OlsModel::{estimate, estimate_formula}` via `savvy`.
+//!
+//! Zero statistical arithmetic lives here: Rust owns all root sample identity,
+//! signed contribution buffers, scalar arithmetic, denominator tracking, and
+//! HC0/CR0 reductions. Table-backed producers re-verify selected unit IDs via
+//! `Rows::verify_table_ids` before every fit; extracted `InferEstimateHandle`
+//! objects retain purely Rust-owned state independent of R table lifetimes.
+
+#![forbid(unsafe_code)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use savvy::{
+    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
+};
+use so_core::{ColumnView, MissingPolicy, OwnedColumn, Table, TableView};
+use so_formula::{Factor, Formula};
+use so_infer::{
+    Cr0RestrictionKind, DenominatorCheck, Estimate, Explanation, Inference, InferenceRequest,
+    InferenceStatus, InferenceVcov, LeafInfo, Rows, Sample,
+};
+use so_reg::OlsModel;
+use so_stats::mean_estimate;
+
+use crate::convert::{scalar_bool, so_err, usize_to_i32};
+use crate::na_bridge::{
+    classify_real, is_r_na_int, is_r_na_logical, process_logical_slice, real_matrix_as_mat_ref,
+    validate_finite_real_slice, RealSentinel,
+};
+
+const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 2^53
+
+// ============================================================================
+// Strict R boundary extraction & verification helpers
+// ============================================================================
+
+fn parse_infer_vcov(name: &str) -> savvy::Result<InferenceVcov> {
+    match name.to_ascii_lowercase().as_str() {
+        "hc0" => Ok(InferenceVcov::Hc0),
+        "cr0" => Ok(InferenceVcov::Cr0),
+        other => Err(savvy::Error::new(format!(
+            "UnsupportedOperation: so-infer supports only raw 'hc0' and uncorrected one-way 'cr0'; got '{other}'"
+        ))),
+    }
+}
+
+fn vcov_str(vcov: InferenceVcov) -> &'static str {
+    match vcov {
+        InferenceVcov::Hc0 => "hc0",
+        InferenceVcov::Cr0 => "cr0",
+    }
+}
+
+fn status_str(status: InferenceStatus) -> &'static str {
+    match status {
+        InferenceStatus::Ok => "ok",
+        InferenceStatus::Degenerate => "degenerate",
+        InferenceStatus::UnstableDenominator => "unstable_denominator",
+    }
+}
+
+/// Strictly extract lossless non-missing integer IDs (`Vec<i64>`) from an R `integer`
+/// (rejecting factors and `NA_integer_`) or exact integer-valued `double` within `±2^53`
+/// (rejecting `NA_real_`, `NaN`, `±Inf`, and fractional values).
+fn extract_strict_i64_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_sexp) => {
+            if int_sexp
+                .get_attrib("levels")?
+                .and_then(|lv| StringSexp::try_from(lv).ok())
+                .is_some()
+            {
+                return Err(savvy::Error::new(format!(
+                    "`{name}` must contain non-missing integers, not a factor"
+                )));
+            }
+            let raw = int_sexp.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing value in integer `{name}` at 1-based index {}: found NA_integer_",
+                        idx + 1
+                    )));
+                }
+                out.push(i64::from(v));
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(real_sexp) => {
+            let slice = validate_finite_real_slice(name, real_sexp.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if v.fract() != 0.0 {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must contain exact non-missing integers; found non-integer {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                if v.abs() > MAX_EXACT_F64_INT {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` value {v} at 1-based index {} exceeds lossless integer range ±2^53",
+                        idx + 1
+                    )));
+                }
+                out.push(v as i64);
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be a non-missing integer vector, got `{ty_name}`"
+            )))
+        }
+    }
+}
+
+/// Strictly extract a non-missing logical mask (`Vec<bool>`) rejecting `NA_logical_` and
+/// any non-logical R vector type.
+fn extract_strict_logical_mask(sexp: Sexp, name: &str) -> savvy::Result<Vec<bool>> {
+    match sexp.into_typed() {
+        TypedSexp::Logical(lgl) => {
+            process_logical_slice(name, lgl.as_slice_raw(), MissingPolicy::Raise)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be a non-missing logical vector, got `{ty_name}`"
+            )))
+        }
+    }
+}
+
+fn find_column_sexp(df: &ListSexp, col_name: &str) -> savvy::Result<Sexp> {
+    for (name, sexp) in df.iter() {
+        if name == col_name {
+            return Ok(sexp);
+        }
+    }
+    Err(savvy::Error::new(format!(
+        "column `{col_name}` not found in data table"
+    )))
+}
+
+/// Return the vector length of an R column `Sexp`, rejecting non-vector objects with a
+/// catchable error naming the offending column.
+fn r_column_len(sexp: Sexp, col_name: &str) -> savvy::Result<usize> {
+    match sexp.into_typed() {
+        TypedSexp::Real(x) => Ok(x.len()),
+        TypedSexp::Integer(x) => Ok(x.len()),
+        TypedSexp::Logical(x) => Ok(x.len()),
+        TypedSexp::String(x) => Ok(x.len()),
+        TypedSexp::Raw(x) => Ok(x.len()),
+        TypedSexp::List(x) => Ok(x.len()),
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "InvalidInput: column `{col_name}` has unsupported non-vector type `{ty_name}`"
+            )))
+        }
+    }
+}
+
+/// Validate that every column in an R tabular object (`data.frame` / named `list`) is
+/// named, unique, and has exact length `expected_len` BEFORE any row indexing occurs.
+fn validate_r_table_shape(df: &ListSexp, expected_len: usize) -> savvy::Result<()> {
+    if df.is_empty() {
+        return Err(savvy::Error::new(
+            "InvalidInput: data table must have at least one column",
+        ));
+    }
+    let mut seen_names: BTreeSet<&str> = BTreeSet::new();
+    for (col_idx, (raw_name, col_sexp)) in df.iter().enumerate() {
+        if raw_name.is_empty() {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: column {} in data table is unnamed",
+                col_idx + 1
+            )));
+        }
+        if !seen_names.insert(raw_name) {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: duplicate column name `{raw_name}` in data table"
+            )));
+        }
+        let col_len = r_column_len(col_sexp, raw_name)?;
+        if col_len != expected_len {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: column `{raw_name}` has length {col_len}, expected {expected_len}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate full table shape (`rows.len()` for every column) and verify that `df[[unit_col]]`
+/// matches `rows` in exact length, identity, and order via `so_infer::Rows::verify_table_ids`.
+fn verify_r_table_ids(rows: &Rows, df: &ListSexp, unit_col: &str) -> savvy::Result<Vec<i64>> {
+    validate_r_table_shape(df, rows.len())?;
+    let id_sexp = find_column_sexp(df, unit_col)?;
+    let unit_ids = extract_strict_i64_ids(id_sexp, unit_col)?;
+    let mut id_view = TableView::new();
+    id_view
+        .insert(unit_col, ColumnView::I64(&unit_ids))
+        .map_err(so_err)?;
+    rows.verify_table_ids(&id_view, unit_col).map_err(so_err)?;
+    Ok(unit_ids)
+}
+
+/// Resolve and length-check an optional `where` selector (`where_col` column name OR
+/// `where_mask` logical vector) against the full selection length `expected_len`.
+fn resolve_where_mask(
+    df: &ListSexp,
+    expected_len: usize,
+    where_col: Option<&str>,
+    where_mask: Option<Sexp>,
+) -> savvy::Result<Option<Vec<bool>>> {
+    if let Some(col) = where_col {
+        let sexp = find_column_sexp(df, col)?;
+        let mask = extract_strict_logical_mask(sexp, col)?;
+        if mask.len() != expected_len {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: column `{col}` has length {}, expected {expected_len}",
+                mask.len()
+            )));
+        }
+        return Ok(Some(mask));
+    }
+    if let Some(sexp) = where_mask {
+        if !sexp.is_null() {
+            let mask = extract_strict_logical_mask(sexp, "where")?;
+            if mask.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: `where` mask has length {}, expected {expected_len}",
+                    mask.len()
+                )));
+            }
+            return Ok(Some(mask));
+        }
+    }
+    Ok(None)
+}
+
+/// Apply an optional `where` mask to `rows` and `unit_ids`, returning `(active_rows, kept_local)`
+/// after re-verifying unit ID alignment on the filtered subset.
+fn apply_verified_where(
+    rows: &Rows,
+    unit_col: &str,
+    unit_ids: &[i64],
+    mask_opt: Option<Vec<bool>>,
+) -> savvy::Result<(Rows, Option<Vec<usize>>)> {
+    let Some(mask) = mask_opt else {
+        return Ok((rows.clone(), None));
+    };
+    let active_rows = rows.filter(&mask).map_err(so_err)?;
+    let kept_local: Vec<usize> = mask
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &keep)| keep.then_some(i))
+        .collect();
+    let mut active_ids = Vec::with_capacity(kept_local.len());
+    for &idx in &kept_local {
+        let &id = unit_ids.get(idx).ok_or_else(|| {
+            savvy::Error::new(format!(
+                "InvalidInput: selection index {} out of bounds for `{unit_col}` of length {}",
+                idx + 1,
+                unit_ids.len()
+            ))
+        })?;
+        active_ids.push(id);
+    }
+    let mut id_view = TableView::new();
+    id_view
+        .insert(unit_col, ColumnView::I64(&active_ids))
+        .map_err(so_err)?;
+    active_rows
+        .verify_table_ids(&id_view, unit_col)
+        .map_err(so_err)?;
+    Ok((active_rows, Some(kept_local)))
+}
+
+/// Extract a strictly numeric finite vector from `sexp` (`REALSXP` or non-factor `INTSXP`),
+/// verifying exact full length `expected_len` first and then applying `MissingPolicy::Raise`
+/// ONLY to `kept_local` (or all rows when `kept_local` is `None`).
+fn extract_projected_numeric_raise(
+    sexp: Sexp,
+    column: &str,
+    expected_len: usize,
+    kept_local: Option<&[usize]>,
+) -> savvy::Result<Vec<f64>> {
+    match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            let raw = r.as_slice();
+            if raw.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{column}` has length {}, expected {expected_len}",
+                    raw.len()
+                )));
+            }
+            if let Some(indices) = kept_local {
+                let mut out = Vec::with_capacity(indices.len());
+                for &orig_idx in indices {
+                    let &v = raw.get(orig_idx).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: column `{column}` has length {}, index {} out of bounds",
+                            raw.len(),
+                            orig_idx + 1
+                        ))
+                    })?;
+                    match classify_real(v) {
+                        RealSentinel::Finite => out.push(v),
+                        RealSentinel::NaReal => {
+                            return Err(savvy::Error::new(format!(
+                                "non-finite input in `{column}` at 1-based index {}: found NA_real_",
+                                orig_idx + 1
+                            )));
+                        }
+                        RealSentinel::Nan => {
+                            return Err(savvy::Error::new(format!(
+                                "non-finite input in `{column}` at 1-based index {}: found NaN",
+                                orig_idx + 1
+                            )));
+                        }
+                        RealSentinel::Infinite => {
+                            return Err(savvy::Error::new(format!(
+                                "non-finite input in `{column}` at 1-based index {}: found Inf/-Inf",
+                                orig_idx + 1
+                            )));
+                        }
+                    }
+                }
+                Ok(out)
+            } else {
+                Ok(validate_finite_real_slice(column, raw)?.to_vec())
+            }
+        }
+        TypedSexp::Integer(int_sexp) => {
+            if int_sexp
+                .get_attrib("levels")?
+                .and_then(|lv| StringSexp::try_from(lv).ok())
+                .is_some()
+            {
+                return Err(savvy::Error::new(format!(
+                    "column `{column}` must be numeric, not a factor"
+                )));
+            }
+            let raw = int_sexp.as_slice();
+            if raw.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{column}` has length {}, expected {expected_len}",
+                    raw.len()
+                )));
+            }
+            let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
+            let mut out = Vec::with_capacity(n_out);
+            if let Some(indices) = kept_local {
+                for &orig_idx in indices {
+                    let &v = raw.get(orig_idx).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: column `{column}` has length {}, index {} out of bounds",
+                            raw.len(),
+                            orig_idx + 1
+                        ))
+                    })?;
+                    if is_r_na_int(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in integer column `{column}` at 1-based row {}: found NA_integer_",
+                            orig_idx + 1
+                        )));
+                    }
+                    out.push(f64::from(v));
+                }
+            } else {
+                for (idx, &v) in raw.iter().enumerate() {
+                    if is_r_na_int(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in integer column `{column}` at 1-based row {}: found NA_integer_",
+                            idx + 1
+                        )));
+                    }
+                    out.push(f64::from(v));
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "column `{column}` must be numeric (double or integer), got `{ty_name}`"
+            )))
+        }
+    }
+}
+
+/// Extract a single projected R column into an `OwnedColumn` under `MissingPolicy::Raise`,
+/// validating full length `expected_len` first and inspecting ONLY selected rows.
+fn extract_projected_column_raise(
+    sexp: Sexp,
+    col_name: &str,
+    expected_len: usize,
+    kept_local: Option<&[usize]>,
+) -> savvy::Result<OwnedColumn> {
+    match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            let raw = r.as_slice();
+            if raw.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{col_name}` has length {}, expected {expected_len}",
+                    raw.len()
+                )));
+            }
+            let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
+            let mut vals = Vec::with_capacity(n_out);
+            let check_val = |orig_idx: usize, v: f64| -> savvy::Result<f64> {
+                match classify_real(v) {
+                    RealSentinel::Finite => Ok(v),
+                    RealSentinel::NaReal => Err(savvy::Error::new(format!(
+                        "non-finite input in column `{col_name}` at 1-based row {}: found NA_real_",
+                        orig_idx + 1
+                    ))),
+                    RealSentinel::Nan => Err(savvy::Error::new(format!(
+                        "non-finite input in column `{col_name}` at 1-based row {}: found NaN",
+                        orig_idx + 1
+                    ))),
+                    RealSentinel::Infinite => Err(savvy::Error::new(format!(
+                        "non-finite input in column `{col_name}` at 1-based row {}: found Inf/-Inf",
+                        orig_idx + 1
+                    ))),
+                }
+            };
+            if let Some(indices) = kept_local {
+                for &orig_idx in indices {
+                    let &v = raw.get(orig_idx).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: column `{col_name}` has length {}, index {} out of bounds",
+                            raw.len(),
+                            orig_idx + 1
+                        ))
+                    })?;
+                    vals.push(check_val(orig_idx, v)?);
+                }
+            } else {
+                for (orig_idx, &v) in raw.iter().enumerate() {
+                    vals.push(check_val(orig_idx, v)?);
+                }
+            }
+            Ok(OwnedColumn::F64(vals))
+        }
+        TypedSexp::Integer(int_sexp) => {
+            let raw = int_sexp.as_slice();
+            if raw.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{col_name}` has length {}, expected {expected_len}",
+                    raw.len()
+                )));
+            }
+            let levels_opt = int_sexp
+                .get_attrib("levels")?
+                .and_then(|lv| StringSexp::try_from(lv).ok());
+            if let Some(levels_sexp) = levels_opt {
+                let mut levels = Vec::with_capacity(levels_sexp.len());
+                for (idx, lv) in levels_sexp.iter().enumerate() {
+                    if lv.is_na() {
+                        return Err(savvy::Error::new(format!(
+                            "factor `{col_name}` contains NA level label at 1-based level index {}",
+                            idx + 1
+                        )));
+                    }
+                    levels.push(lv.to_owned());
+                }
+                let n_levels = levels.len();
+                let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
+                let mut codes = Vec::with_capacity(n_out);
+                let check_code = |orig_idx: usize, v: i32| -> savvy::Result<i32> {
+                    if is_r_na_int(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in factor `{col_name}` at 1-based row {}: found NA",
+                            orig_idx + 1
+                        )));
+                    }
+                    let valid = v >= 1 && usize::try_from(v - 1).is_ok_and(|u| u < n_levels);
+                    if !valid {
+                        return Err(savvy::Error::new(format!(
+                            "factor `{col_name}` has out-of-range code {v} at 1-based row {} for {n_levels} level(s)",
+                            orig_idx + 1
+                        )));
+                    }
+                    Ok(v - 1)
+                };
+                if let Some(indices) = kept_local {
+                    for &orig_idx in indices {
+                        let &v = raw.get(orig_idx).ok_or_else(|| {
+                            savvy::Error::new(format!(
+                                "InvalidInput: column `{col_name}` has length {}, index {} out of bounds",
+                                raw.len(),
+                                orig_idx + 1
+                            ))
+                        })?;
+                        codes.push(check_code(orig_idx, v)?);
+                    }
+                } else {
+                    for (orig_idx, &v) in raw.iter().enumerate() {
+                        codes.push(check_code(orig_idx, v)?);
+                    }
+                }
+                Ok(OwnedColumn::Categorical { codes, levels })
+            } else {
+                let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
+                let mut vals = Vec::with_capacity(n_out);
+                if let Some(indices) = kept_local {
+                    for &orig_idx in indices {
+                        let &v = raw.get(orig_idx).ok_or_else(|| {
+                            savvy::Error::new(format!(
+                                "InvalidInput: column `{col_name}` has length {}, index {} out of bounds",
+                                raw.len(),
+                                orig_idx + 1
+                            ))
+                        })?;
+                        if is_r_na_int(v) {
+                            return Err(savvy::Error::new(format!(
+                                "missing value in integer column `{col_name}` at 1-based row {}: found NA_integer_",
+                                orig_idx + 1
+                            )));
+                        }
+                        vals.push(i64::from(v));
+                    }
+                } else {
+                    for (orig_idx, &v) in raw.iter().enumerate() {
+                        if is_r_na_int(v) {
+                            return Err(savvy::Error::new(format!(
+                                "missing value in integer column `{col_name}` at 1-based row {}: found NA_integer_",
+                                orig_idx + 1
+                            )));
+                        }
+                        vals.push(i64::from(v));
+                    }
+                }
+                Ok(OwnedColumn::I64(vals))
+            }
+        }
+        TypedSexp::Logical(lgl_sexp) => {
+            let raw = lgl_sexp.as_slice_raw();
+            if raw.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{col_name}` has length {}, expected {expected_len}",
+                    raw.len()
+                )));
+            }
+            let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
+            let mut vals = Vec::with_capacity(n_out);
+            if let Some(indices) = kept_local {
+                for &orig_idx in indices {
+                    let &v = raw.get(orig_idx).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: column `{col_name}` has length {}, index {} out of bounds",
+                            raw.len(),
+                            orig_idx + 1
+                        ))
+                    })?;
+                    if is_r_na_logical(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in logical column `{col_name}` at 1-based row {}: found NA_logical_",
+                            orig_idx + 1
+                        )));
+                    }
+                    vals.push(v != 0);
+                }
+            } else {
+                for (orig_idx, &v) in raw.iter().enumerate() {
+                    if is_r_na_logical(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in logical column `{col_name}` at 1-based row {}: found NA_logical_",
+                            orig_idx + 1
+                        )));
+                    }
+                    vals.push(v != 0);
+                }
+            }
+            Ok(OwnedColumn::Bool(vals))
+        }
+        TypedSexp::String(str_sexp) => {
+            if str_sexp.len() != expected_len {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: column `{col_name}` has length {}, expected {expected_len}",
+                    str_sexp.len()
+                )));
+            }
+            let all_strs: Vec<&str> = str_sexp.iter().collect();
+            let mut unique: BTreeSet<&str> = BTreeSet::new();
+            let mut selected: Vec<&str> =
+                Vec::with_capacity(kept_local.map_or(all_strs.len(), <[usize]>::len));
+            if let Some(indices) = kept_local {
+                for &orig_idx in indices {
+                    let &s = all_strs.get(orig_idx).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: column `{col_name}` has length {}, index {} out of bounds",
+                            all_strs.len(),
+                            orig_idx + 1
+                        ))
+                    })?;
+                    if s.is_na() {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in character column `{col_name}` at 1-based row {}: found NA_character_",
+                            orig_idx + 1
+                        )));
+                    }
+                    unique.insert(s);
+                    selected.push(s);
+                }
+            } else {
+                for (orig_idx, &s) in all_strs.iter().enumerate() {
+                    if s.is_na() {
+                        return Err(savvy::Error::new(format!(
+                            "missing value in character column `{col_name}` at 1-based row {}: found NA_character_",
+                            orig_idx + 1
+                        )));
+                    }
+                    unique.insert(s);
+                    selected.push(s);
+                }
+            }
+            let levels: Vec<String> = unique.iter().map(|&s| s.to_owned()).collect();
+            let code_map: BTreeMap<&str, i32> = unique
+                .into_iter()
+                .enumerate()
+                .map(|(idx, s)| (s, idx as i32))
+                .collect();
+            let codes: Vec<i32> = selected
+                .into_iter()
+                .map(|s| code_map.get(s).copied().unwrap_or(-1))
+                .collect();
+            Ok(OwnedColumn::Categorical { codes, levels })
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "unsupported column type `{ty_name}` in column `{col_name}` (expected numeric, integer, logical, factor, or character)"
+            )))
+        }
+    }
+}
+
+/// Collect direct column names referenced in a parsed first-subset formula (`lhs` and `terms`).
+fn collect_formula_var_names(parsed: &Formula) -> Vec<String> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut ordered = Vec::new();
+    let mut push_var = |name: &str| {
+        if seen.insert(name.to_owned()) {
+            ordered.push(name.to_owned());
+        }
+    };
+    if let Some(Factor::Var(name)) = &parsed.lhs {
+        push_var(name);
+    }
+    for term in &parsed.terms {
+        for factor in &term.factors {
+            if let Factor::Var(name) = factor {
+                push_var(name);
+            }
+        }
+    }
+    ordered
+}
+
+fn validate_not_na_real(v: f64, name: &str) -> savvy::Result<f64> {
+    match classify_real(v) {
+        RealSentinel::NaReal => Err(savvy::Error::new(format!(
+            "non-finite input in `{name}`: found NA_real_"
+        ))),
+        _ => Ok(v),
+    }
+}
+
+// ============================================================================
+// Result conversion helpers (verbatim fields; `NULL` for absent `Option::None`)
+// ============================================================================
+
+fn denom_checks_to_r(checks: &[DenominatorCheck]) -> savvy::Result<Sexp> {
+    let mut list = OwnedListSexp::new(checks.len(), false)?;
+    for (idx, chk) in checks.iter().enumerate() {
+        let mut item = OwnedListSexp::new(5, true)?;
+        item.set_name_and_value(0, "label", OwnedStringSexp::try_from_scalar(&chk.label)?)?;
+        item.set_name_and_value(1, "value", OwnedRealSexp::try_from_scalar(chk.value)?)?;
+        item.set_name_and_value(
+            2,
+            "std_error",
+            OwnedRealSexp::try_from_scalar(chk.std_error)?,
+        )?;
+        item.set_name_and_value(
+            3,
+            "threshold",
+            OwnedRealSexp::try_from_scalar(chk.threshold)?,
+        )?;
+        item.set_name_and_value(4, "stable", OwnedLogicalSexp::try_from_scalar(chk.stable)?)?;
+        list.set_value(idx, item)?;
+    }
+    Ok(list.into())
+}
+
+fn leaves_to_r(leaves: &[LeafInfo]) -> savvy::Result<Sexp> {
+    let mut list = OwnedListSexp::new(leaves.len(), false)?;
+    for (idx, leaf) in leaves.iter().enumerate() {
+        let mut item = OwnedListSexp::new(9, true)?;
+        item.set_name_and_value(0, "label", OwnedStringSexp::try_from_scalar(&leaf.label)?)?;
+        item.set_name_and_value(
+            1,
+            "selected_count",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(leaf.selected_count))?,
+        )?;
+        item.set_name_and_value(
+            2,
+            "centering_residual",
+            OwnedRealSexp::try_from_scalar(leaf.centering_residual)?,
+        )?;
+        match leaf.relative_centering_residual {
+            Some(r) => {
+                item.set_name_and_value(
+                    3,
+                    "relative_centering_residual",
+                    OwnedRealSexp::try_from_scalar(r)?,
+                )?;
+            }
+            None => item.set_name_and_value(3, "relative_centering_residual", NullSexp)?,
+        }
+        item.set_name_and_value(
+            4,
+            "all_zero_contributions",
+            OwnedLogicalSexp::try_from_scalar(leaf.all_zero_contributions)?,
+        )?;
+        match leaf.active_clusters {
+            Some(g) => item.set_name_and_value(
+                5,
+                "active_clusters",
+                OwnedIntegerSexp::try_from_scalar(usize_to_i32(g))?,
+            )?,
+            None => item.set_name_and_value(5, "active_clusters", NullSexp)?,
+        }
+        match &leaf.cr0_restriction {
+            Some(r) => {
+                let kind_str = match r.kind {
+                    Cr0RestrictionKind::InsufficientIndependentClusters { .. } => {
+                        "insufficient_independent_clusters"
+                    }
+                    Cr0RestrictionKind::NumericalUncertainty => "numerical_uncertainty",
+                };
+                item.set_name_and_value(
+                    6,
+                    "cr0_restriction_reason",
+                    OwnedStringSexp::try_from_scalar(&r.reason)?,
+                )?;
+                item.set_name_and_value(
+                    7,
+                    "cr0_restriction_kind",
+                    OwnedStringSexp::try_from_scalar(kind_str)?,
+                )?;
+                match r.effective_clusters() {
+                    Some(k) => item.set_name_and_value(
+                        8,
+                        "cr0_effective_clusters",
+                        OwnedIntegerSexp::try_from_scalar(usize_to_i32(k))?,
+                    )?,
+                    None => item.set_name_and_value(8, "cr0_effective_clusters", NullSexp)?,
+                }
+            }
+            None => {
+                item.set_name_and_value(6, "cr0_restriction_reason", NullSexp)?;
+                item.set_name_and_value(7, "cr0_restriction_kind", NullSexp)?;
+                item.set_name_and_value(8, "cr0_effective_clusters", NullSexp)?;
+            }
+        }
+        list.set_value(idx, item)?;
+    }
+    Ok(list.into())
+}
+
+fn inference_to_r(inf: Inference) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(16, true)?;
+    out.set_name_and_value(0, "estimate", OwnedRealSexp::try_from_scalar(inf.estimate)?)?;
+    match inf.std_error {
+        Some(se) => out.set_name_and_value(1, "std_error", OwnedRealSexp::try_from_scalar(se)?)?,
+        None => out.set_name_and_value(1, "std_error", NullSexp)?,
+    }
+    match inf.conf_int {
+        Some(ci) => {
+            let mut ci_list = OwnedListSexp::new(3, true)?;
+            ci_list.set_name_and_value(0, "lower", OwnedRealSexp::try_from_scalar(ci.lower)?)?;
+            ci_list.set_name_and_value(1, "upper", OwnedRealSexp::try_from_scalar(ci.upper)?)?;
+            ci_list.set_name_and_value(2, "level", OwnedRealSexp::try_from_scalar(ci.level)?)?;
+            out.set_name_and_value(2, "conf_int", ci_list)?;
+        }
+        None => out.set_name_and_value(2, "conf_int", NullSexp)?,
+    }
+    match inf.half_width {
+        Some(hw) => out.set_name_and_value(3, "half_width", OwnedRealSexp::try_from_scalar(hw)?)?,
+        None => out.set_name_and_value(3, "half_width", NullSexp)?,
+    }
+    out.set_name_and_value(
+        4,
+        "ci_resolution_loss",
+        OwnedLogicalSexp::try_from_scalar(inf.ci_resolution_loss)?,
+    )?;
+    match inf.statistic {
+        Some(z) => out.set_name_and_value(5, "statistic", OwnedRealSexp::try_from_scalar(z)?)?,
+        None => out.set_name_and_value(5, "statistic", NullSexp)?,
+    }
+    match inf.p_value {
+        Some(p) => out.set_name_and_value(6, "p_value", OwnedRealSexp::try_from_scalar(p)?)?,
+        None => out.set_name_and_value(6, "p_value", NullSexp)?,
+    }
+    match inf.log_p_value {
+        Some(lp) => {
+            out.set_name_and_value(7, "log_p_value", OwnedRealSexp::try_from_scalar(lp)?)?
+        }
+        None => out.set_name_and_value(7, "log_p_value", NullSexp)?,
+    }
+    out.set_name_and_value(
+        8,
+        "p_value_underflow",
+        OwnedLogicalSexp::try_from_scalar(inf.p_value_underflow)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "status",
+        OwnedStringSexp::try_from_scalar(status_str(inf.status))?,
+    )?;
+    out.set_name_and_value(10, "alpha", OwnedRealSexp::try_from_scalar(inf.alpha)?)?;
+    out.set_name_and_value(11, "null", OwnedRealSexp::try_from_scalar(inf.null)?)?;
+    out.set_name_and_value(
+        12,
+        "vcov",
+        OwnedStringSexp::try_from_scalar(vcov_str(inf.vcov))?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "reference_law",
+        OwnedStringSexp::try_from_scalar(inf.reference_law)?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "denominator_checks",
+        denom_checks_to_r(&inf.denominator_checks)?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "diagnostics",
+        OwnedStringSexp::try_from_slice(&inf.diagnostics)?,
+    )?;
+    Ok(out.into())
+}
+
+fn explanation_to_r(exp: Explanation) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(15, true)?;
+    out.set_name_and_value(0, "label", OwnedStringSexp::try_from_scalar(&exp.label)?)?;
+    out.set_name_and_value(1, "estimate", OwnedRealSexp::try_from_scalar(exp.estimate)?)?;
+    out.set_name_and_value(
+        2,
+        "vcov",
+        OwnedStringSexp::try_from_scalar(vcov_str(exp.vcov))?,
+    )?;
+    out.set_name_and_value(3, "alpha", OwnedRealSexp::try_from_scalar(exp.alpha)?)?;
+    out.set_name_and_value(4, "null", OwnedRealSexp::try_from_scalar(exp.null)?)?;
+    out.set_name_and_value(5, "leaves", leaves_to_r(&exp.leaves)?)?;
+    out.set_name_and_value(
+        6,
+        "n_root",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(exp.n_root))?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "union_support_len",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(exp.union_support_len))?,
+    )?;
+    match exp.union_active_clusters {
+        Some(g) => out.set_name_and_value(
+            8,
+            "union_active_clusters",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(g))?,
+        )?,
+        None => out.set_name_and_value(8, "union_active_clusters", NullSexp)?,
+    }
+    out.set_name_and_value(
+        9,
+        "correction_policy",
+        OwnedStringSexp::try_from_scalar(exp.correction_policy)?,
+    )?;
+    out.set_name_and_value(
+        10,
+        "reference_law",
+        OwnedStringSexp::try_from_scalar(exp.reference_law)?,
+    )?;
+    out.set_name_and_value(
+        11,
+        "denominator_checks",
+        denom_checks_to_r(&exp.denominator_checks)?,
+    )?;
+    out.set_name_and_value(
+        12,
+        "checked_inputs",
+        OwnedStringSexp::try_from_slice(&exp.checked_inputs)?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "assumptions",
+        OwnedStringSexp::try_from_slice(&exp.assumptions)?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "diagnostics",
+        OwnedStringSexp::try_from_slice(&exp.diagnostics)?,
+    )?;
+    Ok(out.into())
+}
+
+// ============================================================================
+// Savvy ExternalPtr handles: InferSampleHandle & InferEstimateHandle
+// ============================================================================
+
+#[savvy]
+struct InferSampleHandle {
+    root: Sample,
+    rows: Rows,
+}
+
+#[savvy]
+struct InferEstimateHandle {
+    inner: Estimate,
+}
+
+#[savvy]
+impl InferSampleHandle {
+    fn new_from_table(
+        data: ListSexp,
+        unit_col: &str,
+        cluster_col: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let id_sexp = find_column_sexp(&data, unit_col)?;
+        let ids = extract_strict_i64_ids(id_sexp, unit_col)?;
+        validate_r_table_shape(&data, ids.len())?;
+        let clusters = match cluster_col {
+            Some(ccol) => {
+                let c_sexp = find_column_sexp(&data, ccol)?;
+                Some(extract_strict_i64_ids(c_sexp, ccol)?)
+            }
+            None => None,
+        };
+        let root = Sample::new(&ids, clusters.as_deref()).map_err(so_err)?;
+        let rows = root.rows();
+        Ok(Self { root, rows })
+    }
+
+    fn new_from_ids(unit_ids: Sexp, cluster_ids: Option<Sexp>) -> savvy::Result<Self> {
+        let ids = extract_strict_i64_ids(unit_ids, "unit")?;
+        let clusters = match cluster_ids {
+            Some(sexp) if !sexp.is_null() => Some(extract_strict_i64_ids(sexp, "cluster")?),
+            _ => None,
+        };
+        let root = Sample::new(&ids, clusters.as_deref()).map_err(so_err)?;
+        let rows = root.rows();
+        Ok(Self { root, rows })
+    }
+
+    fn verify_table_ids(&self, data: ListSexp, unit_col: &str) -> savvy::Result<Sexp> {
+        let _ = verify_r_table_ids(&self.rows, &data, unit_col)?;
+        scalar_bool(true)
+    }
+
+    fn select_ids(&self, unit_ids: Sexp) -> savvy::Result<Self> {
+        let ids = extract_strict_i64_ids(unit_ids, "ids")?;
+        let rows = self.root.select(&ids).map_err(so_err)?;
+        Ok(Self {
+            root: self.root.clone(),
+            rows,
+        })
+    }
+
+    fn filter_mask(&self, mask: Sexp) -> savvy::Result<Self> {
+        let bools = extract_strict_logical_mask(mask, "mask")?;
+        let rows = self.rows.filter(&bools).map_err(so_err)?;
+        Ok(Self {
+            root: self.root.clone(),
+            rows,
+        })
+    }
+
+    fn ols_formula(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        formula: &str,
+        term: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let full_len = self.rows.len();
+        let unit_ids = verify_r_table_ids(&self.rows, &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local) =
+            apply_verified_where(&self.rows, unit_col, &unit_ids, mask_opt)?;
+
+        let parsed = Formula::parse(formula).map_err(so_err)?;
+        let mut projected = Table::new();
+        for col_name in collect_formula_var_names(&parsed) {
+            if let Ok(col_sexp) = find_column_sexp(&data, &col_name) {
+                let col = extract_projected_column_raise(
+                    col_sexp,
+                    &col_name,
+                    full_len,
+                    kept_local.as_deref(),
+                )?;
+                projected.insert(col_name, col).map_err(so_err)?;
+            }
+        }
+
+        let est = OlsModel::estimate_formula(&active_rows, &projected.as_view(), formula, term)
+            .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn ols_xy(
+        &self,
+        x: RealSexp,
+        y: RealSexp,
+        term_index: i32,
+    ) -> savvy::Result<InferEstimateHandle> {
+        if is_r_na_int(term_index) || term_index < 1 {
+            return Err(savvy::Error::new(format!(
+                "`term_index` must be a 1-based positive integer, got {term_index}"
+            )));
+        }
+        let col_idx = usize::try_from(term_index - 1).map_err(|_| {
+            savvy::Error::new(format!(
+                "`term_index` must be a 1-based positive integer, got {term_index}"
+            ))
+        })?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let est = OlsModel::estimate(&self.rows, x_ref, y_slice, col_idx).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn mean_column(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        column: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let full_len = self.rows.len();
+        let unit_ids = verify_r_table_ids(&self.rows, &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local) =
+            apply_verified_where(&self.rows, unit_col, &unit_ids, mask_opt)?;
+
+        let col_sexp = find_column_sexp(&data, column)?;
+        let active_vals =
+            extract_projected_numeric_raise(col_sexp, column, full_len, kept_local.as_deref())?;
+        let est = mean_estimate(&active_rows, &active_vals).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn mean_values(&self, y: RealSexp) -> savvy::Result<InferEstimateHandle> {
+        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let est = mean_estimate(&self.rows, y_slice).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn from_contributions(
+        &self,
+        value: f64,
+        signed: RealSexp,
+        label: &str,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let val = validate_not_na_real(value, "value")?;
+        let signed_slice = validate_finite_real_slice("signed", signed.as_slice())?;
+        let est =
+            Estimate::from_contributions(&self.rows, val, signed_slice, label).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.rows.n_root()))?.into())
+    }
+
+    fn n_selected(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.rows.len()))?.into())
+    }
+
+    fn has_clusters(&self) -> savvy::Result<Sexp> {
+        scalar_bool(self.rows.root_n_clusters().is_some())
+    }
+
+    fn n_clusters(&self) -> savvy::Result<Sexp> {
+        match self.rows.root_n_clusters() {
+            Some(g) => Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(g))?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+}
+
+#[savvy]
+impl InferEstimateHandle {
+    fn value(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_scalar(self.inner.value())?.into())
+    }
+
+    fn label(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.label())?.into())
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_root()))?.into())
+    }
+
+    fn support_len(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.support_len()))?.into())
+    }
+
+    fn active_clusters(&self) -> savvy::Result<Sexp> {
+        match self.inner.active_clusters() {
+            Some(g) => Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(g))?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
+    fn leaves(&self) -> savvy::Result<Sexp> {
+        let leaf_vec: Vec<LeafInfo> = self.inner.leaves().cloned().collect();
+        leaves_to_r(&leaf_vec)
+    }
+
+    fn same_identity(&self, other: &InferEstimateHandle) -> savvy::Result<Sexp> {
+        scalar_bool(self.inner.same_identity(&other.inner))
+    }
+
+    fn with_cr0_restriction(&self, reason: &str, effective_clusters: i32) -> savvy::Result<Self> {
+        if is_r_na_int(effective_clusters) || effective_clusters < 0 {
+            return Err(savvy::Error::new(format!(
+                "`effective_clusters` must be a non-negative integer, got {effective_clusters}"
+            )));
+        }
+        let k = usize::try_from(effective_clusters).map_err(|_| {
+            savvy::Error::new(format!(
+                "`effective_clusters` must be a non-negative integer, got {effective_clusters}"
+            ))
+        })?;
+        let inner = self.inner.with_cr0_restriction(reason, k).map_err(so_err)?;
+        Ok(Self { inner })
+    }
+
+    fn with_cr0_numerical_uncertainty(&self, reason: &str) -> savvy::Result<Self> {
+        let inner = self
+            .inner
+            .with_cr0_numerical_uncertainty(reason)
+            .map_err(so_err)?;
+        Ok(Self { inner })
+    }
+
+    fn neg(&self) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: self.inner.try_neg().map_err(so_err)?,
+        })
+    }
+
+    fn add(&self, rhs: &InferEstimateHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: self.inner.try_add(&rhs.inner).map_err(so_err)?,
+        })
+    }
+
+    fn sub(&self, rhs: &InferEstimateHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: self.inner.try_sub(&rhs.inner).map_err(so_err)?,
+        })
+    }
+
+    fn mul(&self, rhs: &InferEstimateHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: self.inner.try_mul(&rhs.inner).map_err(so_err)?,
+        })
+    }
+
+    fn div(&self, rhs: &InferEstimateHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: self.inner.try_div(&rhs.inner).map_err(so_err)?,
+        })
+    }
+
+    fn add_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_add_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn sub_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_sub_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn rsub_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_rsub_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn mul_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_mul_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn div_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_div_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn rdiv_const(&self, k: f64) -> savvy::Result<Self> {
+        let kv = validate_not_na_real(k, "k")?;
+        Ok(Self {
+            inner: self.inner.try_rdiv_const(kv).map_err(so_err)?,
+        })
+    }
+
+    fn infer(&self, vcov: &str, alpha: f64, null: f64) -> savvy::Result<Sexp> {
+        let design = parse_infer_vcov(vcov)?;
+        let a = validate_not_na_real(alpha, "alpha")?;
+        let h0 = validate_not_na_real(null, "null")?;
+        let req = InferenceRequest::new(design).with_alpha(a).with_null(h0);
+        let out = self.inner.infer(&req).map_err(so_err)?;
+        inference_to_r(out)
+    }
+
+    fn explain(&self, vcov: &str, alpha: f64, null: f64) -> savvy::Result<Sexp> {
+        let design = parse_infer_vcov(vcov)?;
+        let a = validate_not_na_real(alpha, "alpha")?;
+        let h0 = validate_not_na_real(null, "null")?;
+        let req = InferenceRequest::new(design).with_alpha(a).with_null(h0);
+        let out = self.inner.explain(&req).map_err(so_err)?;
+        explanation_to_r(out)
+    }
+}

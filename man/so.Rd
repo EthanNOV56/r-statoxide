@@ -11,13 +11,13 @@ A locked R environment.
 so
 }
 \description{
-A locked environment providing structured access to all 14 StatOxide kernel
+A locked environment providing structured access to all 15 StatOxide kernel
 and modeling domains with 1:1 naming parity across Rust (\code{statoxide}),
 Python (\code{so-py}), and R (\code{statoxide}):
 }
 \details{
 \itemize{
-\item \strong{Kernel:} \code{so$special}, \code{so$dist}, \code{so$linalg}, \code{so$formula}, \code{so$optim}
+\item \strong{Kernel:} \code{so$special}, \code{so$dist}, \code{so$linalg}, \code{so$formula}, \code{so$optim}, \code{so$infer}
 \item \strong{Domains:} \code{so$stats}, \code{so$reg}, \code{so$panel}, \code{so$tsa}, \code{so$learners},
 \code{so$causal}, \code{so$survival}, \code{so$multivar}, \code{so$bayes}
 \item \strong{Core helpers:} \code{so$version()}, \code{so$info()}, \code{so$ingest_table_summary()}

@@ -1110,8 +1110,6 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "so-autodiff"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92642bcede27cb3f6b03e7eda0640771d52b0ea9a92184d098b691c06de55bca"
 dependencies = [
  "so-core",
  "so-linalg",
@@ -1121,8 +1119,6 @@ dependencies = [
 [[package]]
 name = "so-bayes"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "766e8fc8dcf0daef8a6bd22569f067864cdc277fecc208ddf62395bccad29f4a"
 dependencies = [
  "rayon",
  "serde",
@@ -1137,8 +1133,6 @@ dependencies = [
 [[package]]
 name = "so-causal"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8d525f88a92633032b9486a6625fdc6f14a57ff95be4ba3c2fce17998ae5e2c"
 dependencies = [
  "indexmap",
  "rayon",
@@ -1153,8 +1147,6 @@ dependencies = [
 [[package]]
 name = "so-core"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cccf5a4b1dc071f75020fbe64d966ebad8e87c8e9ff445fbeb7d61dac5e13b24"
 dependencies = [
  "indexmap",
  "rand 0.9.5",
@@ -1166,8 +1158,6 @@ dependencies = [
 [[package]]
 name = "so-dist"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ddfcd6cc2eb92ef666ed642d132391de291237a0edafbf2ea932a0651ffa01d"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -1179,8 +1169,6 @@ dependencies = [
 [[package]]
 name = "so-formula"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff01f87b64a6b188d101e65cac5f5dfaa2ee213a3d30d049d244b40046a2fa6c"
 dependencies = [
  "indexmap",
  "serde",
@@ -1189,10 +1177,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "so-infer"
+version = "0.4.0"
+dependencies = [
+ "so-core",
+ "so-linalg",
+ "so-special",
+]
+
+[[package]]
 name = "so-learners"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31f0648c707652a5a76158cfe0eb4eeea16dc1532b06be9d284446d89bd67810"
 dependencies = [
  "rayon",
  "serde",
@@ -1207,8 +1202,6 @@ dependencies = [
 [[package]]
 name = "so-linalg"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2080cbe0f30866329ecdec122d694174792c0c9fa655e6f5b103592044c6037"
 dependencies = [
  "faer",
  "so-core",
@@ -1217,8 +1210,6 @@ dependencies = [
 [[package]]
 name = "so-multivar"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4a3b965514ec69b25a8b120730101c543202fbd8d51c656921125195ea609f4"
 dependencies = [
  "indexmap",
  "rayon",
@@ -1234,8 +1225,6 @@ dependencies = [
 [[package]]
 name = "so-optim"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e67b66f0b70e2745dd194b8aed668eb204b384b110b19232729b8c6ed4fb8153"
 dependencies = [
  "serde",
  "so-core",
@@ -1245,8 +1234,6 @@ dependencies = [
 [[package]]
 name = "so-panel"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1004ea64527e1643fb5c45fd2cf903ee7cd29e3681ed99b9404034449f55ae0"
 dependencies = [
  "rayon",
  "serde",
@@ -1261,14 +1248,13 @@ dependencies = [
 [[package]]
 name = "so-reg"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89a26ee74675872cc908a2a86f2097165065d5938ed022ba7b97ecb9f977a226"
 dependencies = [
  "rayon",
  "serde",
  "so-core",
  "so-dist",
  "so-formula",
+ "so-infer",
  "so-linalg",
  "so-optim",
  "so-special",
@@ -1277,8 +1263,6 @@ dependencies = [
 [[package]]
 name = "so-special"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e6bc2d6864940d47ecd5ef7712a13f1c48738fc172cc705e7be617e697047c2"
 dependencies = [
  "libm",
 ]
@@ -1286,13 +1270,12 @@ dependencies = [
 [[package]]
 name = "so-stats"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0eff6e8147431849581f12af24fbe4e998fbc421dfaae613b729e12095fff6b"
 dependencies = [
  "rayon",
  "serde",
  "so-core",
  "so-dist",
+ "so-infer",
  "so-linalg",
  "so-optim",
  "so-special",
@@ -1301,8 +1284,6 @@ dependencies = [
 [[package]]
 name = "so-survival"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "463e8a212df8015ca5497282abcfbbdcf6d4df0cf24c71e08460a44856a8bd09"
 dependencies = [
  "serde",
  "so-core",
@@ -1316,8 +1297,6 @@ dependencies = [
 [[package]]
 name = "so-tsa"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26307606a5349d557a4c81c988f03aac4afc27a68a6fcaa9a77141dadb0d4ce1"
 dependencies = [
  "rayon",
  "serde",
@@ -1367,6 +1346,7 @@ dependencies = [
  "so-core",
  "so-dist",
  "so-formula",
+ "so-infer",
  "so-learners",
  "so-linalg",
  "so-multivar",

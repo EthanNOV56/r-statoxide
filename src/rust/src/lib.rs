@@ -38,6 +38,7 @@ fn rs_so_info() -> savvy::Result<Sexp> {
         "so-autodiff",
         "so-optim",
         "so-formula",
+        "so-infer",
         "so-stats",
         "so-reg",
         "so-panel",

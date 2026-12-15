@@ -1,6 +1,6 @@
-# Layer 2 API: Locked `so` environment mirroring ALL 14 StatOxide domains
-# (`special`, `dist`, `linalg`, `formula`, `optim`, `stats`, `reg`, `panel`,
-# `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
+# Layer 2 API: Locked `so` environment mirroring ALL 15 StatOxide domains
+# (`special`, `dist`, `linalg`, `formula`, `optim`, `infer`, `stats`, `reg`,
+# `panel`, `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
 
 make_locked_env <- function(entries) {
   env <- list2env(entries, parent = emptyenv())
@@ -10,11 +10,11 @@ make_locked_env <- function(entries) {
 
 #' Structured StatOxide Module Namespace (`so$<module>$<fn>()`)
 #'
-#' A locked environment providing structured access to all 14 StatOxide kernel
+#' A locked environment providing structured access to all 15 StatOxide kernel
 #' and modeling domains with 1:1 naming parity across Rust (`statoxide`),
 #' Python (`so-py`), and R (`statoxide`):
 #'
-#' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`
+#' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`, `so$infer`
 #' - **Domains:** `so$stats`, `so$reg`, `so$panel`, `so$tsa`, `so$learners`,
 #'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`
 #' - **Core helpers:** `so$version()`, `so$info()`, `so$ingest_table_summary()`
@@ -185,6 +185,42 @@ so <- make_locked_env(list(
     project_simplex = function(v, radius = 1.0) so_project_simplex(v, radius = radius),
     solve_quantile_lp = function(x, y, tau = 0.5, max_iter = 200L, tol = 1e-10) {
       so_solve_quantile_lp(x, y, tau = tau, max_iter = max_iter, tol = tol)
+    }
+  )),
+
+  infer = make_locked_env(list(
+    sample = function(data, unit, cluster = NULL) {
+      so_infer_sample(data, unit = unit, cluster = cluster)
+    },
+    sample_from_ids = function(unit_ids, cluster_ids = NULL) {
+      so_infer_sample_from_ids(unit_ids, cluster_ids = cluster_ids)
+    },
+    select = function(sample, ids, data = NULL, unit = NULL) {
+      so_infer_select(sample, ids = ids, data = data, unit = unit)
+    },
+    filter = function(sample, mask) {
+      so_infer_filter(sample, mask = mask)
+    },
+    ols = function(sample, formula, term, data = NULL, where = NULL, unit = NULL) {
+      so_infer_ols(sample, formula = formula, term = term, data = data, where = where, unit = unit)
+    },
+    ols_xy = function(sample, x, y, term_index) {
+      so_infer_ols_xy(sample, x = x, y = y, term_index = term_index)
+    },
+    mean = function(sample, column, where = NULL, data = NULL, unit = NULL) {
+      so_infer_mean(sample, column = column, where = where, data = data, unit = unit)
+    },
+    mean_values = function(sample, y) {
+      so_infer_mean_values(sample, y = y)
+    },
+    from_contributions = function(sample, value, signed, label = "custom") {
+      so_infer_from_contributions(sample, value = value, signed = signed, label = label)
+    },
+    infer = function(estimate, vcov, alpha = 0.05, null = 0.0) {
+      so_infer_infer(estimate, vcov = vcov, alpha = alpha, null = null)
+    },
+    explain = function(estimate, vcov, alpha = 0.05, null = 0.0) {
+      so_infer_explain(estimate, vcov = vcov, alpha = alpha, null = null)
     }
   )),
 

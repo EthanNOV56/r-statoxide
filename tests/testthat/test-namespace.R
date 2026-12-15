@@ -1,7 +1,9 @@
-test_that("dual-layer `so` namespace is locked and active across all 14/14 StatOxide domains", {
+test_that("dual-layer `so` namespace is locked and active across all 15/15 StatOxide domains", {
   expect_true(is.environment(so))
   expect_true(environmentIsLocked(so))
+  expect_true(all(vapply(ls(so, all.names = TRUE), bindingIsLocked, logical(1L), env = so)))
   expect_error(so$injected <- 123)
+  expect_error(so$infer <- new.env(parent = emptyenv()))
 
   expect_equal(so$version(), "0.4.0")
   expect_equal(so_version(), "0.4.0")
@@ -12,24 +14,34 @@ test_that("dual-layer `so` namespace is locked and active across all 14/14 StatO
   expect_equal(info$binding, "savvy")
   expect_true(all(c(
     "so-core", "so-special", "so-dist", "so-linalg", "so-autodiff", "so-optim",
-    "so-formula", "so-stats", "so-reg", "so-panel", "so-tsa", "so-learners",
+    "so-formula", "so-infer", "so-stats", "so-reg", "so-panel", "so-tsa", "so-learners",
     "so-causal", "so-survival", "so-multivar", "so-bayes"
   ) %in% info$crates))
 
-  # ALL 14/14 domains must be active, locked environments with zero planned stubs
-  all_14_mods <- c(
-    "special", "dist", "linalg", "formula", "optim",
+  # ALL 15/15 domains must be active, locked environments with zero planned stubs
+  all_15_mods <- c(
+    "special", "dist", "linalg", "formula", "optim", "infer",
     "stats", "reg", "panel", "tsa",
     "learners", "causal", "survival", "multivar", "bayes"
   )
-  for (m in all_14_mods) {
+  for (m in all_15_mods) {
     expect_true(exists(m, envir = so, inherits = FALSE), info = m)
     expect_true(is.environment(so[[m]]), info = m)
     expect_true(environmentIsLocked(so[[m]]), info = m)
+    expect_true(bindingIsLocked(m, so), info = m)
+    mod_names <- ls(so[[m]], all.names = TRUE)
+    expect_gt(length(mod_names), 0L)
+    expect_true(
+      all(vapply(mod_names, bindingIsLocked, logical(1L), env = so[[m]])),
+      info = m
+    )
     expect_false(exists("status", envir = so[[m]], inherits = FALSE), info = m)
     expect_false(exists("available", envir = so[[m]], inherits = FALSE), info = m)
-    expect_gt(length(ls(so[[m]])), 0L)
   }
+
+  # Both adding and replacing bindings inside module environments must fail.
+  expect_error(so$infer$injected <- 123)
+  expect_error(so$infer$mean <- function(...) -1)
 
   # Layer 1 and Layer 2 parity checks
   f1 <- so_ols(mpg ~ wt + hp, data = mtcars)

@@ -23,6 +23,23 @@ register_s3_method <- function(pkg, generic, class, fun = NULL) {
 }
 
 .onLoad <- function(libname, pkgname) {
+  # Re-lock bindings inside `so` and all nested module environments on load:
+  # R's lazy-load database preserves environment locks, but individual binding
+  # locks inside serialized environments must be re-established at load time.
+  ns <- asNamespace(pkgname)
+  if (exists("so", envir = ns, inherits = FALSE)) {
+    so_env <- get("so", envir = ns, inherits = FALSE)
+    if (is.environment(so_env)) {
+      for (nm in ls(so_env, all.names = TRUE)) {
+        entry <- get(nm, envir = so_env, inherits = FALSE)
+        if (is.environment(entry)) {
+          lockEnvironment(entry, bindings = TRUE)
+        }
+      }
+      lockEnvironment(so_env, bindings = TRUE)
+    }
+  }
+
   if (is.null(getOption("statoxide.threads"))) {
     env_threads <- Sys.getenv("RAYON_NUM_THREADS", unset = "")
     if (nzchar(env_threads) && !is.na(suppressWarnings(as.integer(env_threads)))) {
