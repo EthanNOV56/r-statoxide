@@ -4,6 +4,7 @@
 ^\.gitignore$
 ^\.github$
 ^README\.Rmd$
+^AGENTS\.md$
 ^src/rust/\.cargo$
 ^src/rust/target$
 ^.*\.Rcheck$
