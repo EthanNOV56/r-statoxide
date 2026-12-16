@@ -4,9 +4,9 @@
 [![R-CMD-check & Rust CI](https://github.com/EthanNOV56/r-statoxide/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanNOV56/r-statoxide/actions/workflows/ci.yml)
 [![Release Prebuilt Static Libraries](https://github.com/EthanNOV56/r-statoxide/actions/workflows/release-binaries.yml/badge.svg)](https://github.com/EthanNOV56/r-statoxide/actions/workflows/release-binaries.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![StatOxide Rust Core](https://img.shields.io/badge/StatOxide%20Rust%20Core-0.4.0-orange.svg)](https://github.com/EthanNOV56/StatOxide)
+[![StatOxide Rust Core](https://img.shields.io/badge/StatOxide%20Rust%20Core-0.5.0-orange.svg)](https://github.com/EthanNOV56/StatOxide)
 
-Native R bindings to **[StatOxide](https://github.com/EthanNOV56/StatOxide)** (`0.4.0` shipped core + implemented &amp; verified unreleased `so-infer`), a first-principles statistical computing ecosystem written in pure Rust (`kernel` -> `domain` -> `surface`), delivering **all 15/15 StatOxide domains** in a single R package.
+Native R bindings to **[StatOxide](https://github.com/EthanNOV56/StatOxide)** (`0.5.0`), a pure-Rust statistical computing library (`kernel` -> `domain` -> `surface`), delivering **all 15/15 StatOxide domains** in a single R package. See the **[StatOxide Documentation Site](https://statoxide.ethannov56.dev)** for guides, architecture docs, and the Verification Corpus (V1–V10).
 
 `statoxide` bridges base R numeric vectors, natively column-major R matrices (`faer::MatRef`), `data.frame` / `{tibble}` / `{data.table}` columns, and `{nanoarrow}` S3 streams directly into StatOxide's pure-Rust numerical kernels via [`savvy`](https://yutannihilation.github.io/savvy/) — with **zero statistical algorithms re-implemented in R or C**.
 
@@ -47,10 +47,10 @@ Community binary distribution via [R-multiverse](https://community.r-multiverse.
 
 ## Dual-Layer API & Quickstarts
 
-`statoxide` ships a **dual-layer R API** (**135** exported symbols in `NAMESPACE` on the development tree; **109** in shipped `0.4.0` before unreleased composable `so$infer` additions):
+`statoxide` (`0.5.0`) ships a **dual-layer R API** (**135** exported symbols in `NAMESPACE`):
 
 1. **Idiomatic top-level `so_*()` estimators (133 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_ols_stage`, `so_infer_logit_stage`, `so_infer_generated`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`, `so_infer_resampling_plan`, `so_infer_bootstrap`, `so_infer_posterior`, `so_infer_evidence`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
-2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **168** domain bindings across all **15** active domains (**14** shipped in `0.4.0` + unreleased `so$infer`) plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()` — **171** callable entries in `so`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
+2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **168** domain bindings across all **15** active domains plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()` — **171** callable entries in `so`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
 
 ### 1. OLS with HC3 Robust Standard Errors & Prediction Intervals
 
@@ -119,7 +119,7 @@ summary(idata)
 so_psis_loo(idata)
 ```
 
-### 6. Composable Multi-Stage Inference, HAC, Paired Bootstrap & `EvidenceReport` (`so$infer`, Development Tree)
+### 6. Composable Multi-Stage Inference, HAC, Paired Bootstrap & `EvidenceReport` (`so$infer`)
 
 ```r
 # 1) Multi-stage OLS/Logit & composable HC0/CR0/HAC/Driscoll-Kraay inference
@@ -178,7 +178,7 @@ so$infer$evidence(b_delta, method = "bca", format = "json")
 
 ---
 
-## Domain Coverage (14 / 14 Shipped in `0.4.0` + Unreleased `so$infer` = 15 / 15)
+## Domain Coverage (All 15 / 15 StatOxide Domains)
 
 | Tier | Domain | `so$` Namespace (`n`) | Exported `so_*()` Functions / Bindings |
 | :--- | :--- | :--- | :--- |
@@ -187,7 +187,7 @@ so$infer$evidence(b_delta, method = "bca", format = "json")
 | Kernel | **Linear Algebra** | `so$linalg` (3) | `so$linalg$`: `col_piv_qr_ls`, `svd`, `cholesky_solve` |
 | Kernel | **Formula Engine** | `so$formula` (1) | `so_materialize_formula` (`so$formula$materialize`) |
 | Kernel | **Optimization** | `so$optim` (11) | `so_brent_root`, `so_brent_min`, `so_lbfgs_b`, `so_nelder_mead`, `so_solve_qp` (also `so$optim$qp`), `so_solve_lp`, `so_nnls`, `so_elastic_net_cd`, `so_project_simplex`, `so_solve_quantile_lp` |
-| Kernel | **Composable Inference** *(development tree)* | `so$infer` (37) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_fit_ols`, `so_infer_fit_ols_xy`, `so_infer_fit_logit`, `so_infer_fit_logit_xy`, `so_infer_predict`, `so_infer_predict_table`, `so_infer_stage_coef`, `so_infer_stage_term`, `so_infer_stage_contrast`, `so_infer_stage_infer_contrasts` (`so$infer$infer_contrasts`), `so_infer_stage_infer_coefs` (`so$infer$infer_coefs`), `so_infer_mean`, `so_infer_mean_values`, `so_infer_mean_generated`, `so_infer_residual_mean`, `so_infer_residual_mean_values`, `so_infer_ols_columns`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain`, `so_infer_resampling_plan`, `so_infer_bootstrap_mean`, `so_infer_bootstrap_mean_values`, `so_infer_bootstrap_ols`, `so_infer_bootstrap_ols_xy`, `so_infer_bootstrap_ci`, `so_infer_posterior`, `so_infer_posterior_ci`, `so_infer_posterior_draws`, `so_infer_posterior_summary`, `so_infer_evidence` (+ `Ops`/`coef`/`print` S3 methods) |
+| Kernel | **Composable Inference** | `so$infer` (37) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_fit_ols`, `so_infer_fit_ols_xy`, `so_infer_fit_logit`, `so_infer_fit_logit_xy`, `so_infer_predict`, `so_infer_predict_table`, `so_infer_stage_coef`, `so_infer_stage_term`, `so_infer_stage_contrast`, `so_infer_stage_infer_contrasts` (`so$infer$infer_contrasts`), `so_infer_stage_infer_coefs` (`so$infer$infer_coefs`), `so_infer_mean`, `so_infer_mean_values`, `so_infer_mean_generated`, `so_infer_residual_mean`, `so_infer_residual_mean_values`, `so_infer_ols_columns`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain`, `so_infer_resampling_plan`, `so_infer_bootstrap_mean`, `so_infer_bootstrap_mean_values`, `so_infer_bootstrap_ols`, `so_infer_bootstrap_ols_xy`, `so_infer_bootstrap_ci`, `so_infer_posterior`, `so_infer_posterior_ci`, `so_infer_posterior_draws`, `so_infer_posterior_summary`, `so_infer_evidence` (+ `Ops`/`coef`/`print` S3 methods) |
 | Domain | **Statistics** | `so$stats` (8) | `so_t_test` (`t_test_one_sample`, `t_test_two_sample`, `t_test_paired`), `so_ks_test`, `so_pearson_corr`, `so_spearman_corr`, `so_shapiro_test`, `so_describe` |
 | Domain | **Regression** | `so$reg` (6) | `so_ols`, `so_ols_fit`, `so_glm`, `so_glm_fit`, `so_ridge`, `so_lasso` |
 | Domain | **Panel Econometrics** | `so$panel` (7) | `so_feols`, `so_feols_fit` (plus shared `so_iv_2sls`, `so_did_twfe`, `so_did_cs`, `so_rd_sharp`, `so_synth_control`) |
@@ -206,6 +206,7 @@ so$infer$evidence(b_delta, method = "bca", format = "json")
 
 ## Contributing & Extending StatOxide
 
+- **Documentation Site:** [statoxide.ethannov56.dev](https://statoxide.ethannov56.dev)
 - **Building new estimators from R's perspective?** Check out [`so-r2`](https://crates.io/crates/so-r2) on crates.io for R researchers wanting to author and contribute new statistical estimators directly into StatOxide's pure-Rust core.
 - **Core Rust workspace:** [github.com/EthanNOV56/StatOxide](https://github.com/EthanNOV56/StatOxide)
 - **Bug reports & feature requests:** [github.com/EthanNOV56/r-statoxide/issues](https://github.com/EthanNOV56/r-statoxide/issues)

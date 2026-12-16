@@ -1,5 +1,7 @@
-# statoxide (development version)
+# statoxide 0.5.0 (2026-12-16)
 
+* **Upgraded Pure-Rust StatOxide Core to `0.5.0`:**
+  * Bumped all 17 crates.io `so-*` dependencies (`so-core` through `so-bayes`, including `so-infer`) to `0.5.0`, bringing in bit-frozen pure-Rust RFC-8439 ChaCha8 `SoRng` (zero external `rand` crates), pole-guarded BCa intervals, full-lag Bochner-PSD Quadratic Spectral HAC, and hardened OLS/HDFE/rolling/recursive kernels.
 * **Composable Inference (`so$infer` & `so$bayes$posterior_estimate`, Phases 1–4):**
   * Added `#![forbid(unsafe_code)]` `savvy` bindings for `so-infer` root samples (with optional integer `time` / `time_ids` `TimeAxis` and strict S3/sentinel guards), composable `Ops` arithmetic (`+`, `-`, `*`, `/` with reverse scalar forms), raw `hc0`, uncorrected one-way `cr0`, time-series `hac` (`bartlett`, `parzen`, `quadratic_spectral`/`qs`, fixed `lags`, fixed `bandwidth`, `auto = "nw94"` / `"andrews"`), and panel `driscoll_kraay` variance reductions, structured `explain()` audit trails, ragged-list protection, and selection-first `where` projection.
   * Added zero-math multi-stage reverse-mode pullback bindings (`so_infer_fit_ols()`, `so_infer_fit_ols_xy()`, `so_infer_fit_logit()`, `so_infer_fit_logit_xy()`, `so_infer_predict()`, `so_infer_predict_table()`, `so_infer_mean_generated()`, `so_infer_residual_mean()`, `so_infer_residual_mean_values()`, `so_infer_ols_columns()`) plus same-fit multi-contrast reuse (`so_infer_stage_coef()`, `so_infer_stage_term()`, `so_infer_stage_contrast()`, `so_infer_stage_infer_contrasts()`, `so_infer_stage_infer_coefs()`, with 1-based R column indexing and locked `so$infer$*` bindings).
