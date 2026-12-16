@@ -274,6 +274,28 @@ SEXP savvy_HistGbdtRegHandle_fit__ffi(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__
 SEXP savvy_HistGbdtRegHandle_info__ffi(SEXP self__);
 SEXP savvy_HistGbdtRegHandle_predict__ffi(SEXP self__, SEXP c_arg__x);
 
+// methods and associated functions for InferBootstrapEstimateHandle
+SEXP savvy_InferBootstrapEstimateHandle_add__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferBootstrapEstimateHandle_add_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferBootstrapEstimateHandle_ci__ffi(SEXP self__, SEXP c_arg__method, SEXP c_arg__conf_level);
+SEXP savvy_InferBootstrapEstimateHandle_div__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferBootstrapEstimateHandle_div_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferBootstrapEstimateHandle_estimate__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_evidence_json__ffi(SEXP self__, SEXP c_arg__method, SEXP c_arg__conf_level);
+SEXP savvy_InferBootstrapEstimateHandle_evidence_list__ffi(SEXP self__, SEXP c_arg__method, SEXP c_arg__conf_level);
+SEXP savvy_InferBootstrapEstimateHandle_label__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_mul__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferBootstrapEstimateHandle_mul_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferBootstrapEstimateHandle_n_replicates__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_neg__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_rdiv_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferBootstrapEstimateHandle_rsub_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferBootstrapEstimateHandle_same_plan__ffi(SEXP self__, SEXP c_arg__other);
+SEXP savvy_InferBootstrapEstimateHandle_status__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_std_error__ffi(SEXP self__);
+SEXP savvy_InferBootstrapEstimateHandle_sub__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferBootstrapEstimateHandle_sub_const__ffi(SEXP self__, SEXP c_arg__k);
+
 // methods and associated functions for InferDesignColumnsHandle
 SEXP savvy_InferDesignColumnsHandle_new__ffi(void);
 SEXP savvy_InferDesignColumnsHandle_push_fixed__ffi(SEXP self__, SEXP c_arg__col, SEXP c_arg__col_index_1based);
@@ -285,8 +307,10 @@ SEXP savvy_InferEstimateHandle_add__ffi(SEXP self__, SEXP c_arg__rhs);
 SEXP savvy_InferEstimateHandle_add_const__ffi(SEXP self__, SEXP c_arg__k);
 SEXP savvy_InferEstimateHandle_div__ffi(SEXP self__, SEXP c_arg__rhs);
 SEXP savvy_InferEstimateHandle_div_const__ffi(SEXP self__, SEXP c_arg__k);
-SEXP savvy_InferEstimateHandle_explain__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null);
-SEXP savvy_InferEstimateHandle_infer__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null);
+SEXP savvy_InferEstimateHandle_evidence_json__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
+SEXP savvy_InferEstimateHandle_evidence_list__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
+SEXP savvy_InferEstimateHandle_explain__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
+SEXP savvy_InferEstimateHandle_infer__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
 SEXP savvy_InferEstimateHandle_label__ffi(SEXP self__);
 SEXP savvy_InferEstimateHandle_leaves__ffi(SEXP self__);
 SEXP savvy_InferEstimateHandle_mul__ffi(SEXP self__, SEXP c_arg__rhs);
@@ -303,6 +327,11 @@ SEXP savvy_InferEstimateHandle_value__ffi(SEXP self__);
 SEXP savvy_InferEstimateHandle_with_cr0_numerical_uncertainty__ffi(SEXP self__, SEXP c_arg__reason);
 SEXP savvy_InferEstimateHandle_with_cr0_restriction__ffi(SEXP self__, SEXP c_arg__reason, SEXP c_arg__effective_clusters);
 
+// methods and associated functions for InferExplanationHandle
+SEXP savvy_InferExplanationHandle_evidence_json__ffi(SEXP self__);
+SEXP savvy_InferExplanationHandle_evidence_list__ffi(SEXP self__);
+SEXP savvy_InferExplanationHandle_to_r__ffi(SEXP self__);
+
 // methods and associated functions for InferGeneratedColumnHandle
 SEXP savvy_InferGeneratedColumnHandle_err_bound__ffi(SEXP self__);
 SEXP savvy_InferGeneratedColumnHandle_has_two_part__ffi(SEXP self__);
@@ -315,6 +344,11 @@ SEXP savvy_InferGeneratedColumnHandle_values__ffi(SEXP self__);
 
 // methods and associated functions for InferLogitStageHandle
 SEXP savvy_InferLogitStageHandle_coefficients__ffi(SEXP self__);
+SEXP savvy_InferLogitStageHandle_estimate_coef__ffi(SEXP self__, SEXP c_arg__col_index);
+SEXP savvy_InferLogitStageHandle_estimate_contrast__ffi(SEXP self__, SEXP c_arg__contrast);
+SEXP savvy_InferLogitStageHandle_estimate_term__ffi(SEXP self__, SEXP c_arg__term);
+SEXP savvy_InferLogitStageHandle_infer_coefs__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
+SEXP savvy_InferLogitStageHandle_infer_contrasts__ffi(SEXP self__, SEXP c_arg__contrasts, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
 SEXP savvy_InferLogitStageHandle_label__ffi(SEXP self__);
 SEXP savvy_InferLogitStageHandle_n_features__ffi(SEXP self__);
 SEXP savvy_InferLogitStageHandle_n_root__ffi(SEXP self__);
@@ -326,6 +360,11 @@ SEXP savvy_InferLogitStageHandle_same_stage__ffi(SEXP self__, SEXP c_arg__other)
 
 // methods and associated functions for InferOlsStageHandle
 SEXP savvy_InferOlsStageHandle_coefficients__ffi(SEXP self__);
+SEXP savvy_InferOlsStageHandle_estimate_coef__ffi(SEXP self__, SEXP c_arg__col_index);
+SEXP savvy_InferOlsStageHandle_estimate_contrast__ffi(SEXP self__, SEXP c_arg__contrast);
+SEXP savvy_InferOlsStageHandle_estimate_term__ffi(SEXP self__, SEXP c_arg__term);
+SEXP savvy_InferOlsStageHandle_infer_coefs__ffi(SEXP self__, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
+SEXP savvy_InferOlsStageHandle_infer_contrasts__ffi(SEXP self__, SEXP c_arg__contrasts, SEXP c_arg__vcov, SEXP c_arg__alpha, SEXP c_arg__null, SEXP c_arg__kernel, SEXP c_arg__lags, SEXP c_arg__bandwidth, SEXP c_arg__auto_rule);
 SEXP savvy_InferOlsStageHandle_label__ffi(SEXP self__);
 SEXP savvy_InferOlsStageHandle_n_features__ffi(SEXP self__);
 SEXP savvy_InferOlsStageHandle_n_root__ffi(SEXP self__);
@@ -335,6 +374,45 @@ SEXP savvy_InferOlsStageHandle_predict_table__ffi(SEXP self__, SEXP c_arg__sampl
 SEXP savvy_InferOlsStageHandle_predictor_columns__ffi(SEXP self__);
 SEXP savvy_InferOlsStageHandle_same_stage__ffi(SEXP self__, SEXP c_arg__other);
 
+// methods and associated functions for InferPosteriorEstimateHandle
+SEXP savvy_InferPosteriorEstimateHandle_add__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferPosteriorEstimateHandle_add_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_credible_interval__ffi(SEXP self__, SEXP c_arg__kind, SEXP c_arg__prob);
+SEXP savvy_InferPosteriorEstimateHandle_div__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferPosteriorEstimateHandle_div_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_draws_matrix__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_evidence_json__ffi(SEXP self__, SEXP c_arg__kind, SEXP c_arg__prob);
+SEXP savvy_InferPosteriorEstimateHandle_evidence_list__ffi(SEXP self__, SEXP c_arg__kind, SEXP c_arg__prob);
+SEXP savvy_InferPosteriorEstimateHandle_from_idata__ffi(SEXP c_arg__idata, SEXP c_arg__param);
+SEXP savvy_InferPosteriorEstimateHandle_label__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_mean__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_median__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_mul__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferPosteriorEstimateHandle_mul_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_n_chains__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_n_draws__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_neg__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_rdiv_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_rsub_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_same_plan__ffi(SEXP self__, SEXP c_arg__other);
+SEXP savvy_InferPosteriorEstimateHandle_sd__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_status__ffi(SEXP self__);
+SEXP savvy_InferPosteriorEstimateHandle_sub__ffi(SEXP self__, SEXP c_arg__rhs);
+SEXP savvy_InferPosteriorEstimateHandle_sub_const__ffi(SEXP self__, SEXP c_arg__k);
+SEXP savvy_InferPosteriorEstimateHandle_summary__ffi(SEXP self__);
+
+// methods and associated functions for InferResamplingPlanHandle
+SEXP savvy_InferResamplingPlanHandle_mean_column__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask);
+SEXP savvy_InferResamplingPlanHandle_mean_values__ffi(SEXP self__, SEXP c_arg__y);
+SEXP savvy_InferResamplingPlanHandle_n_clusters__ffi(SEXP self__);
+SEXP savvy_InferResamplingPlanHandle_n_replicates__ffi(SEXP self__);
+SEXP savvy_InferResamplingPlanHandle_n_units__ffi(SEXP self__);
+SEXP savvy_InferResamplingPlanHandle_ols_formula__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__term, SEXP c_arg__where_col, SEXP c_arg__where_mask);
+SEXP savvy_InferResamplingPlanHandle_ols_xy__ffi(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__term_index);
+SEXP savvy_InferResamplingPlanHandle_same_plan__ffi(SEXP self__, SEXP c_arg__other);
+SEXP savvy_InferResamplingPlanHandle_scheme__ffi(SEXP self__);
+SEXP savvy_InferResamplingPlanHandle_seed__ffi(SEXP self__);
+
 // methods and associated functions for InferSampleHandle
 SEXP savvy_InferSampleHandle_filter_mask__ffi(SEXP self__, SEXP c_arg__mask);
 SEXP savvy_InferSampleHandle_fit_logit_formula__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__where_col, SEXP c_arg__where_mask);
@@ -343,16 +421,18 @@ SEXP savvy_InferSampleHandle_fit_ols_formula__ffi(SEXP self__, SEXP c_arg__data,
 SEXP savvy_InferSampleHandle_fit_ols_xy__ffi(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__label);
 SEXP savvy_InferSampleHandle_from_contributions__ffi(SEXP self__, SEXP c_arg__value, SEXP c_arg__signed, SEXP c_arg__label);
 SEXP savvy_InferSampleHandle_has_clusters__ffi(SEXP self__);
+SEXP savvy_InferSampleHandle_has_time_axis__ffi(SEXP self__);
 SEXP savvy_InferSampleHandle_mean_column__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask);
 SEXP savvy_InferSampleHandle_mean_values__ffi(SEXP self__, SEXP c_arg__y);
 SEXP savvy_InferSampleHandle_n_clusters__ffi(SEXP self__);
 SEXP savvy_InferSampleHandle_n_root__ffi(SEXP self__);
 SEXP savvy_InferSampleHandle_n_selected__ffi(SEXP self__);
-SEXP savvy_InferSampleHandle_new_from_ids__ffi(SEXP c_arg__unit_ids, SEXP c_arg__cluster_ids);
-SEXP savvy_InferSampleHandle_new_from_table__ffi(SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__cluster_col);
+SEXP savvy_InferSampleHandle_new_from_ids__ffi(SEXP c_arg__unit_ids, SEXP c_arg__cluster_ids, SEXP c_arg__time_ids);
+SEXP savvy_InferSampleHandle_new_from_table__ffi(SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__cluster_col, SEXP c_arg__time_col);
 SEXP savvy_InferSampleHandle_ols_columns__ffi(SEXP self__, SEXP c_arg__columns, SEXP c_arg__y, SEXP c_arg__term_index, SEXP c_arg__label);
 SEXP savvy_InferSampleHandle_ols_formula__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__term, SEXP c_arg__where_col, SEXP c_arg__where_mask);
 SEXP savvy_InferSampleHandle_ols_xy__ffi(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__term_index);
+SEXP savvy_InferSampleHandle_resampling_plan__ffi(SEXP self__, SEXP c_arg__scheme, SEXP c_arg__n_replicates, SEXP c_arg__seed, SEXP c_arg__block_length, SEXP c_arg__avg_block_len);
 SEXP savvy_InferSampleHandle_residual_mean_column__ffi(SEXP self__, SEXP c_arg__predicted, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask);
 SEXP savvy_InferSampleHandle_select_ids__ffi(SEXP self__, SEXP c_arg__unit_ids);
 SEXP savvy_InferSampleHandle_verify_table_ids__ffi(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col);

@@ -4,7 +4,7 @@
 \alias{so_infer_sample}
 \title{Create a Table-Backed Root Sample for Composable Inference (\code{so-infer})}
 \usage{
-so_infer_sample(data, unit, cluster = NULL)
+so_infer_sample(data, unit, cluster = NULL, time = NULL)
 }
 \arguments{
 \item{data}{A tabular object accepted by \code{\link[=as_so_table]{as_so_table()}}.}
@@ -13,13 +13,17 @@ so_infer_sample(data, unit, cluster = NULL)
 
 \item{cluster}{Optional character name of the one-way integer cluster ID
 column in \code{data}.}
+
+\item{time}{Optional character name of the integer time axis column in \code{data}
+(required for \code{"hac"}, \code{"driscoll_kraay"}, and time-block resampling).}
 }
 \value{
 An S3 object of class \code{"so_infer_sample"}.
 }
 \description{
-Interns unique non-missing integer unit IDs (and optional one-way cluster IDs)
-into a Rust-owned root \code{\link{so_infer_sample}} handle while retaining \code{data} only
-for leaf extraction. Extracted estimates hold purely Rust-owned state and
-remain valid after \code{data} and the sample handle are removed.
+Interns unique non-missing integer unit IDs (and optional one-way cluster IDs
+and integer time axis) into a Rust-owned root \code{\link{so_infer_sample}} handle while
+retaining \code{data} only for leaf extraction. Extracted estimates hold purely
+Rust-owned state and remain valid after \code{data} and the sample handle are
+removed.
 }

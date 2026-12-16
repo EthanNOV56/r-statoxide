@@ -4,18 +4,23 @@
 \alias{so_infer_sample_from_ids}
 \title{Create an Array-Only Root Sample from Integer Unit IDs (\code{so-infer})}
 \usage{
-so_infer_sample_from_ids(unit_ids, cluster_ids = NULL)
+so_infer_sample_from_ids(unit_ids, cluster_ids = NULL, time_ids = NULL)
 }
 \arguments{
 \item{unit_ids}{Non-missing integer vector of unique root unit IDs.}
 
 \item{cluster_ids}{Optional non-missing integer vector of one-way cluster IDs
 aligned with \code{unit_ids}.}
+
+\item{time_ids}{Optional non-missing integer vector of time axis IDs aligned
+with \code{unit_ids} (required for \code{"hac"}, \code{"driscoll_kraay"}, and time-block
+resampling).}
 }
 \value{
 An S3 object of class \code{"so_infer_sample"}.
 }
 \description{
 Constructs a root \code{\link{so_infer_sample}} handle directly from unique non-missing
-integer unit IDs and optional one-way cluster IDs without attaching a table.
+integer unit IDs, optional one-way cluster IDs, and optional integer time
+axis IDs without attaching a table.
 }

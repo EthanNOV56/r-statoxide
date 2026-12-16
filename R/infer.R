@@ -40,6 +40,65 @@ wrap_infer_generated <- function(handle) {
   )
 }
 
+wrap_infer_resampling_plan <- function(handle, data = NULL, unit = NULL, row_subset = NULL) {
+  structure(
+    list(
+      .handle = handle,
+      .data = data,
+      .unit = unit,
+      .row_subset = row_subset
+    ),
+    class = "so_infer_resampling_plan"
+  )
+}
+
+wrap_infer_bootstrap <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_bootstrap"
+  )
+}
+
+wrap_infer_posterior <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_posterior"
+  )
+}
+
+wrap_infer_result_list <- function(raw_list) {
+  nms <- names(raw_list)
+  out <- lapply(raw_list, function(item) {
+    class(item) <- "so_infer_result"
+    item
+  })
+  if (!is.null(nms)) {
+    names(out) <- nms
+  }
+  out
+}
+
+require_infer_resampling_plan <- function(plan, arg = "plan") {
+  if (!inherits(plan, "so_infer_resampling_plan")) {
+    stop(sprintf("`%s` must be a `so_infer_resampling_plan` object.", arg), call. = FALSE)
+  }
+  plan
+}
+
+require_infer_bootstrap <- function(bootstrap, arg = "bootstrap") {
+  if (!inherits(bootstrap, "so_infer_bootstrap")) {
+    stop(sprintf("`%s` must be a `so_infer_bootstrap` object.", arg), call. = FALSE)
+  }
+  bootstrap
+}
+
+require_infer_posterior <- function(posterior, arg = "posterior") {
+  if (!inherits(posterior, "so_infer_posterior")) {
+    stop(sprintf("`%s` must be a `so_infer_posterior` object.", arg), call. = FALSE)
+  }
+  posterior
+}
+
 require_infer_sample <- function(sample, arg = "sample") {
   if (!inherits(sample, "so_infer_sample")) {
     stop(sprintf("`%s` must be a `so_infer_sample` object.", arg), call. = FALSE)
@@ -187,37 +246,45 @@ split_where_arg <- function(where) {
 
 #' Create a Table-Backed Root Sample for Composable Inference (`so-infer`)
 #'
-#' Interns unique non-missing integer unit IDs (and optional one-way cluster IDs)
-#' into a Rust-owned root [`so_infer_sample`] handle while retaining `data` only
-#' for leaf extraction. Extracted estimates hold purely Rust-owned state and
-#' remain valid after `data` and the sample handle are removed.
+#' Interns unique non-missing integer unit IDs (and optional one-way cluster IDs
+#' and integer time axis) into a Rust-owned root [`so_infer_sample`] handle while
+#' retaining `data` only for leaf extraction. Extracted estimates hold purely
+#' Rust-owned state and remain valid after `data` and the sample handle are
+#' removed.
 #'
 #' @param data A tabular object accepted by [as_so_table()].
 #' @param unit Character name of the unique integer unit ID column in `data`.
 #' @param cluster Optional character name of the one-way integer cluster ID
 #'   column in `data`.
+#' @param time Optional character name of the integer time axis column in `data`
+#'   (required for `"hac"`, `"driscoll_kraay"`, and time-block resampling).
 #' @returns An S3 object of class `"so_infer_sample"`.
 #' @export
-so_infer_sample <- function(data, unit, cluster = NULL) {
+so_infer_sample <- function(data, unit, cluster = NULL, time = NULL) {
   tbl <- as_so_table(data)
   ucol <- require_scalar_string(unit, "unit")
   ccol <- if (!is.null(cluster)) require_scalar_string(cluster, "cluster") else NULL
-  handle <- InferSampleHandle$new_from_table(tbl, ucol, ccol)
+  tcol <- if (!is.null(time)) require_scalar_string(time, "time") else NULL
+  handle <- InferSampleHandle$new_from_table(tbl, ucol, ccol, tcol)
   wrap_infer_sample(handle, data = tbl, unit = ucol, row_subset = NULL)
 }
 
 #' Create an Array-Only Root Sample from Integer Unit IDs (`so-infer`)
 #'
 #' Constructs a root [`so_infer_sample`] handle directly from unique non-missing
-#' integer unit IDs and optional one-way cluster IDs without attaching a table.
+#' integer unit IDs, optional one-way cluster IDs, and optional integer time
+#' axis IDs without attaching a table.
 #'
 #' @param unit_ids Non-missing integer vector of unique root unit IDs.
 #' @param cluster_ids Optional non-missing integer vector of one-way cluster IDs
 #'   aligned with `unit_ids`.
+#' @param time_ids Optional non-missing integer vector of time axis IDs aligned
+#'   with `unit_ids` (required for `"hac"`, `"driscoll_kraay"`, and time-block
+#'   resampling).
 #' @returns An S3 object of class `"so_infer_sample"`.
 #' @export
-so_infer_sample_from_ids <- function(unit_ids, cluster_ids = NULL) {
-  handle <- InferSampleHandle$new_from_ids(unit_ids, cluster_ids)
+so_infer_sample_from_ids <- function(unit_ids, cluster_ids = NULL, time_ids = NULL) {
+  handle <- InferSampleHandle$new_from_ids(unit_ids, cluster_ids, time_ids)
   wrap_infer_sample(handle, data = NULL, unit = NULL, row_subset = NULL)
 }
 
@@ -665,25 +732,50 @@ so_infer_from_contributions <- function(sample, value, signed, label = "custom")
 
 #' Compute Pointwise First-Order Normal Inference on an Estimate (`so-infer`)
 #'
-#' Requires an explicit variance design (`"hc0"` or `"cr0"`). Forwards all native
-#' fields verbatim without recomputing test statistics, p-values, intervals, or
-#' diagnostics; absent optional fields are returned as `NULL`.
+#' Requires an explicit variance design (`"hc0"`, `"cr0"`, `"hac"`, or
+#' `"driscoll_kraay"`). Forwards all native fields verbatim without recomputing
+#' test statistics, p-values, intervals, or diagnostics; absent optional fields
+#' are returned as `NULL`.
 #'
 #' @param estimate A `"so_infer_estimate"` handle.
-#' @param vcov Explicit variance design: `"hc0"` or `"cr0"` (required).
+#' @param vcov Explicit variance design: `"hc0"`, `"cr0"`, `"hac"`, or
+#'   `"driscoll_kraay"` (required).
 #' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
 #' @param null Hypothesized two-sided point null (default `0.0`).
+#' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
+#'   `"quadratic_spectral"` / `"qs"`); valid only for `"hac"` / `"driscoll_kraay"`.
+#' @param lags Optional non-negative integer lag truncation (`0L` matches HC0 /
+#'   one-way time CR0); mutually exclusive with `bandwidth` and `auto`.
+#' @param bandwidth Optional positive numeric continuous kernel bandwidth;
+#'   mutually exclusive with `lags` and `auto`.
+#' @param auto Optional automatic bandwidth selector (`"nw94"` /
+#'   `"newey_west_1994"` or `"andrews"` / `"andrews_1991"`); mutually exclusive
+#'   with `lags` and `bandwidth`.
 #' @returns An S3 list of class `"so_infer_result"`.
 #' @export
-so_infer_infer <- function(estimate, vcov, alpha = 0.05, null = 0.0) {
+so_infer_infer <- function(
+  estimate,
+  vcov,
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
   require_infer_estimate(estimate)
   if (missing(vcov)) {
-    stop("`vcov` must be specified explicitly ('hc0' or 'cr0').", call. = FALSE)
+    stop(
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      call. = FALSE
+    )
   }
   vcov_str <- require_scalar_string(vcov, "vcov")
   a <- require_strict_scalar_num(alpha, "alpha")
   h0 <- require_strict_scalar_num(null, "null")
-  raw <- estimate$.handle$infer(vcov_str, a, h0)
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  raw <- estimate$.handle$infer(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
   class(raw) <- "so_infer_result"
   raw
 }
@@ -691,25 +783,513 @@ so_infer_infer <- function(estimate, vcov, alpha = 0.05, null = 0.0) {
 #' Produce a Structured Audit Trail for an Estimate (`so-infer`)
 #'
 #' Shares exact validation and numerical refusal semantics with [so_infer_infer()]
-#' without refitting or exposing raw IDs or outcome data.
+#' without refitting or exposing raw IDs or outcome data. Retains a hidden native
+#' handle so [so_infer_evidence()] converts it directly to an `EvidenceReport`
+#' without recomputation.
 #'
 #' @param estimate A `"so_infer_estimate"` handle.
-#' @param vcov Explicit variance design: `"hc0"` or `"cr0"` (required).
+#' @param vcov Explicit variance design: `"hc0"`, `"cr0"`, `"hac"`, or
+#'   `"driscoll_kraay"` (required).
 #' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
 #' @param null Hypothesized two-sided point null (default `0.0`).
+#' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
+#'   `"quadratic_spectral"` / `"qs"`); valid only for `"hac"` / `"driscoll_kraay"`.
+#' @param lags Optional non-negative integer lag truncation; mutually exclusive
+#'   with `bandwidth` and `auto`.
+#' @param bandwidth Optional positive numeric continuous kernel bandwidth;
+#'   mutually exclusive with `lags` and `auto`.
+#' @param auto Optional automatic bandwidth selector (`"nw94"` or `"andrews"`);
+#'   mutually exclusive with `lags` and `bandwidth`.
 #' @returns An S3 list of class `"so_infer_explanation"`.
 #' @export
-so_infer_explain <- function(estimate, vcov, alpha = 0.05, null = 0.0) {
+so_infer_explain <- function(
+  estimate,
+  vcov,
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
   require_infer_estimate(estimate)
   if (missing(vcov)) {
-    stop("`vcov` must be specified explicitly ('hc0' or 'cr0').", call. = FALSE)
+    stop(
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      call. = FALSE
+    )
   }
   vcov_str <- require_scalar_string(vcov, "vcov")
   a <- require_strict_scalar_num(alpha, "alpha")
   h0 <- require_strict_scalar_num(null, "null")
-  raw <- estimate$.handle$explain(vcov_str, a, h0)
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  exp_handle <- estimate$.handle$explain(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  raw <- exp_handle$to_r()
+  attr(raw, ".handle") <- exp_handle
   class(raw) <- "so_infer_explanation"
   raw
+}
+
+#' Extract a Composable Coefficient Estimate from a Fitted Stage (`so-infer`)
+#'
+#' Reuses a fitted `"so_infer_ols_stage"` or `"so_infer_logit_stage"` factorization
+#' without refitting to extract the 1-based `col_index` coefficient estimate.
+#'
+#' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
+#' @param col_index Positive 1-based integer column index into the stage design matrix.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_stage_coef <- function(stage, col_index) {
+  require_infer_stage(stage)
+  idx_1 <- require_pos_1based_int(col_index, "col_index")
+  wrap_infer_estimate(stage$.handle$estimate_coef(idx_1))
+}
+
+#' Extract a Named Formula Term Estimate from a Fitted Stage (`so-infer`)
+#'
+#' Reuses a formula-fitted `"so_infer_ols_stage"` or `"so_infer_logit_stage"`
+#' factorization without refitting to extract the named `term` coefficient
+#' (including `"(Intercept)"`).
+#'
+#' @param stage A formula-fitted `"so_infer_ols_stage"` or `"so_infer_logit_stage"`.
+#' @param term Exact character name of the target formula term.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_stage_term <- function(stage, term) {
+  require_infer_stage(stage)
+  term_str <- require_scalar_string(term, "term")
+  wrap_infer_estimate(stage$.handle$estimate_term(term_str))
+}
+
+#' Extract a Linear Contrast Estimate from a Fitted Stage (`so-infer`)
+#'
+#' Extracts the composable scalar estimate `sum(contrast * coef(stage))` reusing
+#' the fitted stage's retained factorization without refitting.
+#'
+#' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
+#' @param contrast Unclassed 1D numeric contrast vector of length `n_features`.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_stage_contrast <- function(stage, contrast) {
+  require_infer_stage(stage)
+  c_vec <- ensure_strict_real_vec(contrast, "contrast")
+  wrap_infer_estimate(stage$.handle$estimate_contrast(c_vec))
+}
+
+#' Batch-Infer Linear Contrasts from a Fitted Stage (`so-infer`)
+#'
+#' Evaluates a column-major `n_features x K` contrast matrix directly to a list
+#' of `K` `"so_infer_result"` objects reusing the fitted stage's retained
+#' factorization without refitting.
+#'
+#' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
+#' @param contrasts Unclassed 2D numeric matrix of shape `n_features x K`.
+#' @param vcov Variance design (`"hc0"`, `"cr0"`, `"hac"`, or `"driscoll_kraay"`;
+#'   default `"hc0"`).
+#' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
+#' @param null Hypothesized two-sided point null (default `0.0`).
+#' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
+#'   `"quadratic_spectral"` / `"qs"`).
+#' @param lags Optional non-negative integer lag truncation.
+#' @param bandwidth Optional positive numeric continuous kernel bandwidth.
+#' @param auto Optional automatic bandwidth selector (`"nw94"` or `"andrews"`).
+#' @returns A `list` of `"so_infer_result"` objects of length `ncol(contrasts)`.
+#' @export
+so_infer_stage_infer_contrasts <- function(
+  stage,
+  contrasts,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
+  require_infer_stage(stage)
+  c_mat <- ensure_strict_real_matrix(contrasts, "contrasts")
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  raw <- stage$.handle$infer_contrasts(c_mat, vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  wrap_infer_result_list(raw)
+}
+
+#' Batch-Infer All Coefficients from a Fitted Stage (`so-infer`)
+#'
+#' Evaluates inference for all fitted coefficients of `stage` in a single pass
+#' reusing its retained factorization without refitting. Named by design term
+#' names when formula-fitted.
+#'
+#' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
+#' @param vcov Variance design (`"hc0"`, `"cr0"`, `"hac"`, or `"driscoll_kraay"`;
+#'   default `"hc0"`).
+#' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
+#' @param null Hypothesized two-sided point null (default `0.0`).
+#' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
+#'   `"quadratic_spectral"` / `"qs"`).
+#' @param lags Optional non-negative integer lag truncation.
+#' @param bandwidth Optional positive numeric continuous kernel bandwidth.
+#' @param auto Optional automatic bandwidth selector (`"nw94"` or `"andrews"`).
+#' @returns A `list` of `"so_infer_result"` objects (named when formula-fitted).
+#' @export
+so_infer_stage_infer_coefs <- function(
+  stage,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
+  require_infer_stage(stage)
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  raw <- stage$.handle$infer_coefs(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  wrap_infer_result_list(raw)
+}
+
+#' Create a Nominal Resampling Plan for Paired Bootstrap Inference (`so-infer`)
+#'
+#' Binds a deterministic counter-keyed resampling plan with nominal identity to
+#' `sample` so multiple bootstrap estimators evaluated under the same plan can
+#' be composed algebraically across shared resampled worlds.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param scheme Resampling scheme: `"iid"`, `"cluster"`, `"moving_block"`,
+#'   `"circular_block"`, or `"stationary_block"` (default `"iid"`).
+#' @param n_replicates Positive integer count of bootstrap replicates (default `1000L`).
+#' @param seed Non-negative exact integer seed up to `2^53` (default `0`).
+#' @param block_length Positive integer block length for `"moving_block"` and
+#'   `"circular_block"`.
+#' @param avg_block_len Positive numeric expected block length for
+#'   `"stationary_block"`.
+#' @returns An S3 object of class `"so_infer_resampling_plan"`.
+#' @export
+so_infer_resampling_plan <- function(
+  sample,
+  scheme = "iid",
+  n_replicates = 1000L,
+  seed = 0,
+  block_length = NULL,
+  avg_block_len = NULL
+) {
+  require_infer_sample(sample)
+  scheme_str <- require_scalar_string(scheme, "scheme")
+  handle <- sample$.handle$resampling_plan(
+    scheme_str,
+    n_replicates,
+    seed,
+    block_length,
+    avg_block_len
+  )
+  wrap_infer_resampling_plan(
+    handle,
+    data = sample$.data,
+    unit = sample$.unit,
+    row_subset = sample$.row_subset
+  )
+}
+
+#' Bootstrap a Table Column Sample Mean under a Shared Resampling Plan (`so-infer`)
+#'
+#' Evaluates the paired bootstrap sample mean of `column` (optionally restricted
+#' to subgroup `where`, tolerating out-of-subgroup missing values) on `plan`'s
+#' shared resampled worlds.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param column Character name of the numeric column to average.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param data Optional tabular override aligned with `plan`.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_mean <- function(plan, column, where = NULL, data = NULL, unit = NULL) {
+  require_infer_resampling_plan(plan)
+  col_str <- require_scalar_string(column, "column")
+  resolved <- resolve_infer_table(plan, data = data, unit = unit)
+  w <- split_where_arg(where)
+  handle <- plan$.handle$mean_column(resolved$table, resolved$unit, col_str, w$col, w$mask)
+  wrap_infer_bootstrap(handle)
+}
+
+#' Bootstrap a Numeric Vector Sample Mean under a Shared Resampling Plan (`so-infer`)
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param y Unclassed 1D numeric vector aligned with `plan`.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_mean_values <- function(plan, y) {
+  require_infer_resampling_plan(plan)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_bootstrap(plan$.handle$mean_values(y_vec))
+}
+
+#' Bootstrap a Full-Rank OLS Coefficient via Formula under a Resampling Plan (`so-infer`)
+#'
+#' Evaluates paired full-rank OLS across `plan`'s resampled worlds on the full
+#' plan frame and extracts the paired `"so_infer_bootstrap"` handle for `term`.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param formula An R formula or formula string.
+#' @param term Exact character name of the target design column (e.g. `"t"` or
+#'   `"(Intercept)"`).
+#' @param data Optional tabular override aligned with `plan`.
+#' @param where Optional logical selector (strict subsets are rejected; filter
+#'   the sample via [so_infer_filter()] before building the plan).
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_ols <- function(
+  plan,
+  formula,
+  term,
+  data = NULL,
+  where = NULL,
+  unit = NULL
+) {
+  require_infer_resampling_plan(plan)
+  f_str <- canonicalize_formula(formula)
+  term_str <- require_scalar_string(term, "term")
+  resolved <- resolve_infer_table(plan, data = data, unit = unit)
+  w <- split_where_arg(where)
+  handle <- plan$.handle$ols_formula(
+    resolved$table,
+    resolved$unit,
+    f_str,
+    term_str,
+    w$col,
+    w$mask
+  )
+  wrap_infer_bootstrap(handle)
+}
+
+#' Bootstrap a Full-Rank OLS Coefficient from Matrix and Response (`so-infer`)
+#'
+#' Evaluates paired full-rank OLS on numeric design matrix `x` and response `y`
+#' aligned with `plan`, extracting the 1-based `term_index` coefficient.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param x Unclassed 2D numeric design matrix (`m x p`) aligned with `plan`.
+#' @param y Unclassed 1D numeric response vector of length `m`.
+#' @param term_index Positive 1-based integer column index into `x`.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_ols_xy <- function(plan, x, y, term_index) {
+  require_infer_resampling_plan(plan)
+  idx_1 <- require_pos_1based_int(term_index, "term_index")
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_bootstrap(plan$.handle$ols_xy(x_mat, y_vec, idx_1))
+}
+
+#' Compute a Confidence Interval for a Paired Bootstrap Estimate (`so-infer`)
+#'
+#' Returns a two-sided confidence interval (`list(lower, upper, level)`) under
+#' `"bca"`, `"percentile"`, `"basic"`, `"normal"`, or `"normal_bias_corrected"`,
+#' or `NULL` when the estimate status is `"degenerate"` or
+#' `"unstable_denominator"`.
+#'
+#' @param bootstrap A `"so_infer_bootstrap"` handle.
+#' @param method Bootstrap CI rule (`"bca"`, `"percentile"`, `"basic"`,
+#'   `"normal"`, or `"normal_bias_corrected"`; default `"bca"`).
+#' @param conf_level Two-sided confidence level strictly inside `(0, 1)`
+#'   (default `0.95`).
+#' @returns `NULL` or a named `list(lower, upper, level)`.
+#' @export
+so_infer_bootstrap_ci <- function(bootstrap, method = "bca", conf_level = 0.95) {
+  require_infer_bootstrap(bootstrap)
+  method_str <- require_scalar_string(method, "method")
+  lvl <- require_strict_scalar_num(conf_level, "conf_level")
+  bootstrap$.handle$ci(method_str, lvl)
+}
+
+#' Extract a Composable Bayesian Posterior Estimate from InferenceData (`so-infer`)
+#'
+#' Bridges a `"so_bayes_idata"` MCMC or Laplace run into a composable 2D
+#' `(n_chains, n_draws)` `"so_infer_posterior"` handle bound to the run's
+#' nominal `PosteriorDrawPlan`, enabling draw-by-draw paired arithmetic via
+#' [Ops.so_infer_posterior()] while preserving Markov chain geometry.
+#'
+#' @param idata A `"so_bayes_idata"` object from [so_sample_nuts()],
+#'   [so_sample_hmc()], [so_fit_laplace()], [so_fit_advi()],
+#'   [so_fit_pathfinder()], [so_sample_smc()], [so_bayes_lm()], or
+#'   [so_bayes_logit()].
+#' @param param Character name of the posterior parameter in `idata`.
+#' @returns An S3 object of class `"so_infer_posterior"`.
+#' @export
+so_infer_posterior <- function(idata, param) {
+  if (!inherits(idata, "so_bayes_idata")) {
+    stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  param_str <- require_scalar_string(param, "param")
+  wrap_infer_posterior(InferPosteriorEstimateHandle$from_idata(idata$.handle, param_str))
+}
+
+#' Compute a Credible Interval for a Posterior Estimate (`so-infer`)
+#'
+#' Returns an equal-tailed (`"equal_tailed"`) or shortest contiguous HPD
+#' (`"shortest_hpd"`) credible interval (`list(lower, upper, level)`), or `NULL`
+#' when status is `"degenerate"` or `"unstable_denominator"`.
+#'
+#' @param posterior A `"so_infer_posterior"` handle.
+#' @param kind Credible interval rule: `"equal_tailed"` (default) or
+#'   `"shortest_hpd"`.
+#' @param prob Posterior probability mass strictly inside `(0, 1)` (default `0.95`).
+#' @returns `NULL` or a named `list(lower, upper, level)`.
+#' @export
+so_infer_posterior_ci <- function(posterior, kind = "equal_tailed", prob = 0.95) {
+  require_infer_posterior(posterior)
+  kind_str <- require_scalar_string(kind, "kind")
+  p <- require_strict_scalar_num(prob, "prob")
+  posterior$.handle$credible_interval(kind_str, p)
+}
+
+#' Extract the 2D Chain-by-Draw Matrix from a Posterior Estimate (`so-infer`)
+#'
+#' Returns an `n_chains x n_draws` column-major numeric R matrix preserving the
+#' exact 2D chain geometry of `posterior`.
+#'
+#' @param posterior A `"so_infer_posterior"` handle.
+#' @returns A numeric matrix with dimensions `c(n_chains, n_draws)`.
+#' @export
+so_infer_posterior_draws <- function(posterior) {
+  require_infer_posterior(posterior)
+  posterior$.handle$draws_matrix()
+}
+
+#' Summarize a Posterior Estimate with 2D Chain Diagnostics (`so-infer`)
+#'
+#' Computes posterior point/spread summaries alongside Vehtari et al. (2021)
+#' split rank-normalized `r_hat`, `ess_bulk`, `ess_tail`, `mcse_mean`, and
+#' `mcse_sd`. Absent or withheld diagnostics (e.g. `mcse_mean`/`mcse_sd` under
+#' `"unstable_denominator"`, non-finite `r_hat` on constant chains, or
+#' `n_draws < 4`) are returned as `NULL`.
+#'
+#' @param posterior A `"so_infer_posterior"` handle.
+#' @returns A named `list(label, status, n_chains, n_draws, mean, median, sd,
+#'   r_hat, ess_bulk, ess_tail, mcse_mean, mcse_sd)`.
+#' @export
+so_infer_posterior_summary <- function(posterior) {
+  require_infer_posterior(posterior)
+  posterior$.handle$summary()
+}
+
+evidence_for_estimate <- function(
+  x,
+  vcov,
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  format = "list"
+) {
+  if (missing(vcov)) {
+    stop(
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      call. = FALSE
+    )
+  }
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  if (format == "json") {
+    return(x$.handle$evidence_json(vcov_str, a, h0, k_str, lags, bandwidth, auto_str))
+  }
+  raw <- x$.handle$evidence_list(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  class(raw) <- "so_infer_evidence"
+  raw
+}
+
+evidence_for_explanation <- function(x, format = "list") {
+  h <- attr(x, ".handle")
+  if (is.null(h)) {
+    stop(
+      "`x` is missing its native explanation handle; construct via `so_infer_explain()`.",
+      call. = FALSE
+    )
+  }
+  if (format == "json") {
+    return(h$evidence_json())
+  }
+  raw <- h$evidence_list()
+  class(raw) <- "so_infer_evidence"
+  raw
+}
+
+evidence_for_bootstrap <- function(x, method = "bca", conf_level = 0.95, format = "list") {
+  method_str <- require_scalar_string(method, "method")
+  lvl <- require_strict_scalar_num(conf_level, "conf_level")
+  if (format == "json") {
+    return(x$.handle$evidence_json(method_str, lvl))
+  }
+  raw <- x$.handle$evidence_list(method_str, lvl)
+  class(raw) <- "so_infer_evidence"
+  raw
+}
+
+evidence_for_posterior <- function(x, kind = "equal_tailed", prob = 0.95, format = "list") {
+  kind_str <- require_scalar_string(kind, "kind")
+  p <- require_strict_scalar_num(prob, "prob")
+  if (format == "json") {
+    return(x$.handle$evidence_json(kind_str, p))
+  }
+  raw <- x$.handle$evidence_list(kind_str, p)
+  class(raw) <- "so_infer_evidence"
+  raw
+}
+
+#' Assemble a Structured Unified EvidenceReport (`so-infer`)
+#'
+#' Materializes a `schema_version == 1L` `EvidenceReport` separating
+#' mechanically verified runtime checks (`verified_checks`) from untestable
+#' statistical assumptions (`unverified_assumptions`) across all three
+#' inference paradigms without exposing raw IDs or draw arrays.
+#'
+#' @param x An object of class `"so_infer_estimate"`, `"so_infer_explanation"`,
+#'   `"so_infer_bootstrap"`, or `"so_infer_posterior"`.
+#' @param ... Paradigm-specific arguments:
+#'   - For `"so_infer_estimate"`: `vcov` (required), `alpha = 0.05`,
+#'     `null = 0.0`, `kernel = NULL`, `lags = NULL`, `bandwidth = NULL`,
+#'     `auto = NULL`.
+#'   - For `"so_infer_explanation"`: none (uses the already-evaluated audit).
+#'   - For `"so_infer_bootstrap"`: `method = "bca"`, `conf_level = 0.95`.
+#'   - For `"so_infer_posterior"`: `kind = "equal_tailed"`, `prob = 0.95`.
+#' @param format Output format: `"list"` (default, returns an S3
+#'   `"so_infer_evidence"` named list) or `"json"` (returns a length-1 UTF-8
+#'   JSON string matching Rust/Python wire output).
+#' @returns An S3 list of class `"so_infer_evidence"` when `format = "list"`,
+#'   or a length-1 character JSON string when `format = "json"`.
+#' @export
+so_infer_evidence <- function(x, ..., format = c("list", "json")) {
+  fmt <- match.arg(format)
+  if (inherits(x, "so_infer_estimate")) {
+    return(evidence_for_estimate(x, ..., format = fmt))
+  }
+  if (inherits(x, "so_infer_explanation")) {
+    return(evidence_for_explanation(x, ..., format = fmt))
+  }
+  if (inherits(x, "so_infer_bootstrap")) {
+    return(evidence_for_bootstrap(x, ..., format = fmt))
+  }
+  if (inherits(x, "so_infer_posterior")) {
+    return(evidence_for_posterior(x, ..., format = fmt))
+  }
+  stop(
+    "`x` must be a `so_infer_estimate`, `so_infer_explanation`, `so_infer_bootstrap`, or `so_infer_posterior` object.",
+    call. = FALSE
+  )
 }
 
 #' Arithmetic Group Generic for Composable Estimates (`so-infer`)
@@ -780,15 +1360,154 @@ Ops.so_infer_estimate <- function(e1, e2) {
   stop("Invalid operands for `Ops.so_infer_estimate`.", call. = FALSE)
 }
 
+#' Arithmetic Group Generic for Paired Bootstrap Estimates (`so-infer`)
+#'
+#' Forwards unary (`+`, `-`) and binary (`+`, `-`, `*`, `/`) arithmetic between
+#' `so_infer_bootstrap` objects sharing the exact same nominal `ResamplingPlan`
+#' and/or length-1 numeric constants (including reverse scalar forms `k - b` and
+#' `k / b`) directly to the native Rust `so-infer` kernel.
+#'
+#' @param e1 Left operand (`so_infer_bootstrap` or length-1 numeric scalar).
+#' @param e2 Optional right operand (`so_infer_bootstrap` or length-1 numeric scalar).
+#' @returns A new `"so_infer_bootstrap"` handle.
+#' @export
+Ops.so_infer_bootstrap <- function(e1, e2) {
+  op <- .Generic
+  if (missing(e2)) {
+    if (op == "-") {
+      return(wrap_infer_bootstrap(e1$.handle$neg()))
+    }
+    if (op == "+") {
+      return(e1)
+    }
+    stop(sprintf("Unsupported unary operator '%s' for `so_infer_bootstrap`.", op), call. = FALSE)
+  }
+
+  if (!(op %in% c("+", "-", "*", "/"))) {
+    stop(sprintf("Unsupported operator '%s' for `so_infer_bootstrap`.", op), call. = FALSE)
+  }
+
+  lhs_is_boot <- inherits(e1, "so_infer_bootstrap")
+  rhs_is_boot <- inherits(e2, "so_infer_bootstrap")
+
+  if (lhs_is_boot && rhs_is_boot) {
+    res <- switch(
+      op,
+      "+" = e1$.handle$add(e2$.handle),
+      "-" = e1$.handle$sub(e2$.handle),
+      "*" = e1$.handle$mul(e2$.handle),
+      "/" = e1$.handle$div(e2$.handle)
+    )
+    return(wrap_infer_bootstrap(res))
+  }
+
+  if (lhs_is_boot) {
+    k <- require_strict_scalar_num(e2, "rhs")
+    res <- switch(
+      op,
+      "+" = e1$.handle$add_const(k),
+      "-" = e1$.handle$sub_const(k),
+      "*" = e1$.handle$mul_const(k),
+      "/" = e1$.handle$div_const(k)
+    )
+    return(wrap_infer_bootstrap(res))
+  }
+
+  if (rhs_is_boot) {
+    k <- require_strict_scalar_num(e1, "lhs")
+    res <- switch(
+      op,
+      "+" = e2$.handle$add_const(k),
+      "-" = e2$.handle$rsub_const(k),
+      "*" = e2$.handle$mul_const(k),
+      "/" = e2$.handle$rdiv_const(k)
+    )
+    return(wrap_infer_bootstrap(res))
+  }
+
+  stop("Invalid operands for `Ops.so_infer_bootstrap`.", call. = FALSE)
+}
+
+#' Arithmetic Group Generic for Paired Posterior Estimates (`so-infer`)
+#'
+#' Forwards unary (`+`, `-`) and binary (`+`, `-`, `*`, `/`) arithmetic between
+#' `so_infer_posterior` objects sharing the exact same nominal joint MCMC run
+#' (`PosteriorDrawPlan`) and/or length-1 numeric constants (including reverse
+#' scalar forms `k - p` and `k / p`) directly to the native Rust `so-infer`
+#' kernel while preserving 2D chain geometry.
+#'
+#' @param e1 Left operand (`so_infer_posterior` or length-1 numeric scalar).
+#' @param e2 Optional right operand (`so_infer_posterior` or length-1 numeric scalar).
+#' @returns A new `"so_infer_posterior"` handle.
+#' @export
+Ops.so_infer_posterior <- function(e1, e2) {
+  op <- .Generic
+  if (missing(e2)) {
+    if (op == "-") {
+      return(wrap_infer_posterior(e1$.handle$neg()))
+    }
+    if (op == "+") {
+      return(e1)
+    }
+    stop(sprintf("Unsupported unary operator '%s' for `so_infer_posterior`.", op), call. = FALSE)
+  }
+
+  if (!(op %in% c("+", "-", "*", "/"))) {
+    stop(sprintf("Unsupported operator '%s' for `so_infer_posterior`.", op), call. = FALSE)
+  }
+
+  lhs_is_post <- inherits(e1, "so_infer_posterior")
+  rhs_is_post <- inherits(e2, "so_infer_posterior")
+
+  if (lhs_is_post && rhs_is_post) {
+    res <- switch(
+      op,
+      "+" = e1$.handle$add(e2$.handle),
+      "-" = e1$.handle$sub(e2$.handle),
+      "*" = e1$.handle$mul(e2$.handle),
+      "/" = e1$.handle$div(e2$.handle)
+    )
+    return(wrap_infer_posterior(res))
+  }
+
+  if (lhs_is_post) {
+    k <- require_strict_scalar_num(e2, "rhs")
+    res <- switch(
+      op,
+      "+" = e1$.handle$add_const(k),
+      "-" = e1$.handle$sub_const(k),
+      "*" = e1$.handle$mul_const(k),
+      "/" = e1$.handle$div_const(k)
+    )
+    return(wrap_infer_posterior(res))
+  }
+
+  if (rhs_is_post) {
+    k <- require_strict_scalar_num(e1, "lhs")
+    res <- switch(
+      op,
+      "+" = e2$.handle$add_const(k),
+      "-" = e2$.handle$rsub_const(k),
+      "*" = e2$.handle$mul_const(k),
+      "/" = e2$.handle$rdiv_const(k)
+    )
+    return(wrap_infer_posterior(res))
+  }
+
+  stop("Invalid operands for `Ops.so_infer_posterior`.", call. = FALSE)
+}
+
 #' @export
 print.so_infer_sample <- function(x, ...) {
   cl <- x$.handle$n_clusters()
   cl_str <- if (is.null(cl)) "none" else as.character(cl)
+  ta_str <- if (isTRUE(x$.handle$has_time_axis())) "yes" else "none"
   cat(sprintf(
-    "<so_infer_sample: n_root=%d, n_selected=%d, clusters=%s>\n",
+    "<so_infer_sample: n_root=%d, n_selected=%d, clusters=%s, time_axis=%s>\n",
     x$.handle$n_root(),
     x$.handle$n_selected(),
-    cl_str
+    cl_str,
+    ta_str
   ))
   invisible(x)
 }
@@ -889,6 +1608,82 @@ print.so_infer_generated <- function(x, ...) {
     x$.handle$n_selected(),
     x$.handle$n_root()
   ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_resampling_plan <- function(x, ...) {
+  cl <- x$.handle$n_clusters()
+  cl_part <- if (is.null(cl)) "" else sprintf(", clusters=%d", cl)
+  cat(sprintf(
+    "<so_infer_resampling_plan: scheme='%s', n_units=%d, n_replicates=%d, seed=%.0f%s>\n",
+    x$.handle$scheme(),
+    x$.handle$n_units(),
+    x$.handle$n_replicates(),
+    x$.handle$seed(),
+    cl_part
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_bootstrap <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_bootstrap: label='%s', estimate=%s, std_error=%s, status=%s, n_replicates=%d>\n",
+    x$.handle$label(),
+    format(x$.handle$estimate(), digits = 12L),
+    format(x$.handle$std_error(), digits = 12L),
+    x$.handle$status(),
+    x$.handle$n_replicates()
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_posterior <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_posterior: label='%s', status=%s, shape=(%d, %d), mean=%s, median=%s>\n",
+    x$.handle$label(),
+    x$.handle$status(),
+    x$.handle$n_chains(),
+    x$.handle$n_draws(),
+    format(x$.handle$mean(), digits = 12L),
+    format(x$.handle$median(), digits = 12L)
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_evidence <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide EvidenceReport [v%d, paradigm=%s, label='%s']\n",
+    x$schema_version,
+    x$paradigm,
+    x$label
+  ))
+  cat(sprintf("  estimate        : %s\n", format(x$estimate, digits = 12L)))
+  if (!is.null(x$std_error_or_sd)) {
+    cat(sprintf("  std_error_or_sd : %s\n", format(x$std_error_or_sd, digits = 12L)))
+  }
+  if (!is.null(x$interval)) {
+    cat(sprintf(
+      "  interval        : [%s, %s] (level=%g)\n",
+      format(x$interval$lower, digits = 12L),
+      format(x$interval$upper, digits = 12L),
+      x$interval$level
+    ))
+  }
+  cat(sprintf(
+    "  checks          : %d verified, %d unverified assumptions\n",
+    length(x$verified_checks),
+    length(x$unverified_assumptions)
+  ))
+  if (length(x$diagnostics) > 0L) {
+    cat("  diagnostics:\n")
+    for (msg in x$diagnostics) {
+      cat(sprintf("    - %s\n", msg))
+    }
+  }
   invisible(x)
 }
 

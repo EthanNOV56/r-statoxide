@@ -47,10 +47,10 @@ Community binary distribution via [R-multiverse](https://community.r-multiverse.
 
 ## Dual-Layer API & Quickstarts
 
-`statoxide` ships a **dual-layer R API** (**119** exported symbols in `NAMESPACE` on the development tree; **109** in shipped `0.4.0` before unreleased multi-stage `so$infer` additions):
+`statoxide` ships a **dual-layer R API** (**135** exported symbols in `NAMESPACE` on the development tree; **109** in shipped `0.4.0` before unreleased composable `so$infer` additions):
 
-1. **Idiomatic top-level `so_*()` estimators (117 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_ols_stage`, `so_infer_logit_stage`, `so_infer_generated`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
-2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **151** domain bindings across all **15** active domains (**14** shipped in `0.4.0` + unreleased `so$infer`) plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
+1. **Idiomatic top-level `so_*()` estimators (133 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_ols_stage`, `so_infer_logit_stage`, `so_infer_generated`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`, `so_infer_resampling_plan`, `so_infer_bootstrap`, `so_infer_posterior`, `so_infer_evidence`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
+2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **168** domain bindings across all **15** active domains (**14** shipped in `0.4.0` + unreleased `so$infer`) plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()` — **171** callable entries in `so`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
 
 ### 1. OLS with HC3 Robust Standard Errors & Prediction Intervals
 
@@ -119,9 +119,10 @@ summary(idata)
 so_psis_loo(idata)
 ```
 
-### 6. Composable First-Order Inference (`so$infer`, Implemented &amp; Verified, Pending Release)
+### 6. Composable Multi-Stage Inference, HAC, Paired Bootstrap & `EvidenceReport` (`so$infer`, Development Tree)
 
 ```r
+# 1) Multi-stage OLS/Logit & composable HC0/CR0/HAC/Driscoll-Kraay inference
 df <- data.frame(
   id = c(41L, 9L, 70L, 18L, 23L, 88L, 4L, 55L),
   site = c(8L, 8L, 2L, 2L, 7L, 7L, 3L, 3L),
@@ -133,17 +134,36 @@ df$y30 <- df$y7 + df$late
 df$control <- df$t == 0
 
 s <- so$infer$sample(df, unit = "id", cluster = "site")
+st <- so$infer$fit_ols(s, y30 ~ t)
 a <- so$infer$ols(s, y7 ~ t, term = "t")
-b <- so$infer$ols(s, y30 ~ t, term = "t")
+b <- so$infer$stage_term(st, "t")
 m <- so$infer$mean(s, "late", where = "control")
 
 lift <- (b - a) / m
-so$infer$infer(lift, vcov = "hc0")    # raw HC0 normal inference (no refit)
-so$infer$infer(lift, vcov = "cr0")    # uncorrected one-way CR0 (no refit)
-so$infer$explain(lift, vcov = "cr0")  # support, leaves, denominator checks, diagnostics
+so$infer$infer(lift, vcov = "hc0")               # raw HC0 normal inference (no refit)
+so$infer$infer(lift, vcov = "cr0")               # uncorrected one-way CR0 (no refit)
+so$infer$infer_coefs(st, vcov = "cr0")           # same-fit batch coefficient inference
+ev_fo <- so$infer$evidence(lift, vcov = "cr0")   # structured EvidenceReport (schema v1)
+
+# 2) Time-indexed HAC (Bartlett / Parzen / QS, NW94 / Andrews) & panel Driscoll-Kraay
+ts_df <- data.frame(id = 1:60, time = 1:60, y = sin(seq_len(60) / 4))
+s_ts <- so$infer$sample(ts_df, unit = "id", time = "time")
+mu_ts <- so$infer$mean(s_ts, "y")
+so$infer$infer(mu_ts, vcov = "hac", kernel = "qs", auto = "andrews")
+
+# 3) Cross-domain paired bootstrap (shared nominal ResamplingPlan + BCa)
+plan <- so$infer$resampling_plan(s, scheme = "cluster", n_replicates = 500L, seed = 42L)
+b_delta <- so$infer$bootstrap_ols(plan, y30 ~ t, "t") - so$infer$bootstrap_ols(plan, y7 ~ t, "t")
+so$infer$bootstrap_ci(b_delta, method = "bca")
+so$infer$evidence(b_delta, method = "bca", format = "json")
+
+# 4) Joint Bayesian posterior pairing preserving 2D (n_chains, n_draws) diagnostics
+# p_diff <- so$infer$posterior(idata, "b1") - so$bayes$posterior_estimate(idata, "b0")
+# so$infer$posterior_summary(p_diff)
+# so$infer$evidence(p_diff, kind = "shortest_hpd", prob = 0.95)
 ```
 
-`so$infer` requires an explicit `vcov` (`"hc0"` or `"cr0"`, pointwise first-order normal inference without finite-sample corrections), uses 1-based column indices in `ols_xy`, returns `NULL` for absent optional fields, validates full table shapes before row indexing, and projects referenced columns on selected rows after verifying unit IDs and logical `where` masks.
+`so$infer` requires an explicit `vcov` (`"hc0"`, `"cr0"`, `"hac"`, or `"driscoll_kraay"`), uses 1-based column indices in `ols_xy`, `stage_coef`, `ols_columns`, and `bootstrap_ols_xy`, returns `NULL` for absent or withheld fields, validates full table shapes before row indexing, and emits structured `EvidenceReport` lists or JSON strings (`schema_version == 1L`) separating mechanically verified checks from unverified assumptions without requiring `{jsonlite}`.
 
 ---
 
@@ -167,7 +187,7 @@ so$infer$explain(lift, vcov = "cr0")  # support, leaves, denominator checks, dia
 | Kernel | **Linear Algebra** | `so$linalg` (3) | `so$linalg$`: `col_piv_qr_ls`, `svd`, `cholesky_solve` |
 | Kernel | **Formula Engine** | `so$formula` (1) | `so_materialize_formula` (`so$formula$materialize`) |
 | Kernel | **Optimization** | `so$optim` (11) | `so_brent_root`, `so_brent_min`, `so_lbfgs_b`, `so_nelder_mead`, `so_solve_qp` (also `so$optim$qp`), `so_solve_lp`, `so_nnls`, `so_elastic_net_cd`, `so_project_simplex`, `so_solve_quantile_lp` |
-| Kernel | **Composable Inference** *(unreleased)* | `so$infer` (21) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_fit_ols`, `so_infer_fit_ols_xy`, `so_infer_fit_logit`, `so_infer_fit_logit_xy`, `so_infer_predict`, `so_infer_predict_table`, `so_infer_mean`, `so_infer_mean_values`, `so_infer_mean_generated`, `so_infer_residual_mean`, `so_infer_residual_mean_values`, `so_infer_ols_columns`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain` (+ `Ops`/`coef`/`print` S3 methods) |
+| Kernel | **Composable Inference** *(development tree)* | `so$infer` (37) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_fit_ols`, `so_infer_fit_ols_xy`, `so_infer_fit_logit`, `so_infer_fit_logit_xy`, `so_infer_predict`, `so_infer_predict_table`, `so_infer_stage_coef`, `so_infer_stage_term`, `so_infer_stage_contrast`, `so_infer_stage_infer_contrasts` (`so$infer$infer_contrasts`), `so_infer_stage_infer_coefs` (`so$infer$infer_coefs`), `so_infer_mean`, `so_infer_mean_values`, `so_infer_mean_generated`, `so_infer_residual_mean`, `so_infer_residual_mean_values`, `so_infer_ols_columns`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain`, `so_infer_resampling_plan`, `so_infer_bootstrap_mean`, `so_infer_bootstrap_mean_values`, `so_infer_bootstrap_ols`, `so_infer_bootstrap_ols_xy`, `so_infer_bootstrap_ci`, `so_infer_posterior`, `so_infer_posterior_ci`, `so_infer_posterior_draws`, `so_infer_posterior_summary`, `so_infer_evidence` (+ `Ops`/`coef`/`print` S3 methods) |
 | Domain | **Statistics** | `so$stats` (8) | `so_t_test` (`t_test_one_sample`, `t_test_two_sample`, `t_test_paired`), `so_ks_test`, `so_pearson_corr`, `so_spearman_corr`, `so_shapiro_test`, `so_describe` |
 | Domain | **Regression** | `so$reg` (6) | `so_ols`, `so_ols_fit`, `so_glm`, `so_glm_fit`, `so_ridge`, `so_lasso` |
 | Domain | **Panel Econometrics** | `so$panel` (7) | `so_feols`, `so_feols_fit` (plus shared `so_iv_2sls`, `so_did_twfe`, `so_did_cs`, `so_rd_sharp`, `so_synth_control`) |
@@ -176,11 +196,11 @@ so$infer$explain(lift, vcov = "cr0")  # support, leaves, denominator checks, dia
 | Domain | **Causal Inference** | `so$causal` (12) | `so_dml_plr`, `so_dml_irm`, `so_ipw`, `so_aipw`, `so_psm`, `so_iv_2sls`, `so_did_twfe`, `so_did_cs`, `so_rd_sharp`, `so_synth_control`, `so_linear_dml`, `so_causal_graph` |
 | Domain | **Survival Analysis** | `so$survival` (11) | `so_kaplan_meier`, `so_nelson_aalen`, `so_logrank_test`, `so_cox_ph`, `so_cox_ph_fit`, `so_cox_zph`, `so_aft`, `so_concordance_index`, `so_uno_c_index`, `so_aalen_johansen`, `so_fine_gray` |
 | Domain | **Multivariate** | `so$multivar` (15) | `so_pca`, `so_fa`, `so_cca`, `so_gmm`, `so_lda`, `so_qda`, `so_manova`, `so_hotelling_t2`, `so_pls`, `so_fast_ica`, `so_ledoit_wolf`, `so_graphical_lasso`, `so_mardia_test`, `so_box_m`, `so_sem` |
-| Domain | **Bayesian PPL** | `so$bayes` (16) | `so_bayes_model`, `so_sample_nuts`, `so_sample_hmc`, `so_fit_advi`, `so_fit_laplace`, `so_fit_pathfinder`, `so_sample_smc`, `so_rhat`, `so_ess_bulk`, `so_ess_tail`, `so_psis_loo`, `so_waic`, `so_bayes_summary`, `so_bayes_draws`, `so_bayes_lm`, `so_bayes_logit` |
+| Domain | **Bayesian PPL** | `so$bayes` (17) | `so_bayes_model`, `so_sample_nuts`, `so_sample_hmc`, `so_fit_advi`, `so_fit_laplace`, `so_fit_pathfinder`, `so_sample_smc`, `so_rhat`, `so_ess_bulk`, `so_ess_tail`, `so_psis_loo`, `so_waic`, `so_bayes_summary`, `so_bayes_draws`, `so$bayes$posterior_estimate` (`so_infer_posterior`), `so_bayes_lm`, `so_bayes_logit` |
 
-**Core & S3 Utilities (7 additional exports):** `so`, `as_so_table`, `so_version`, `so_info`, `so_ingest_table_summary`, `so_tidy`, `so_glance` (**119** total exported symbols; **154** callable entries in `so` including `so$version`, `so$info`, `so$ingest_table_summary`).
+**Core & S3 Utilities (7 additional exports):** `so`, `as_so_table`, `so_version`, `so_info`, `so_ingest_table_summary`, `so_tidy`, `so_glance` (**135** total exported symbols; **171** callable entries in `so` including `so$version`, `so$info`, `so$ingest_table_summary`).
 
-**S3 Generics (14 generics, 43 user-facing methods):** `print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`, plus locked `$<-` / `[[<-` guards and lazy `broom::tidy()` / `broom::glance()` dispatch.
+**S3 Generics (14 generics, 49 user-facing methods):** `print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`, plus locked `$<-` / `[[<-` guards and lazy `broom::tidy()` / `broom::glance()` dispatch.
 
 ---
 

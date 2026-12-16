@@ -1164,3 +1164,574 @@ test_that("so$infer rejects S3-classed atomic vectors (integer64/Date/POSIXct/di
   expect_equal(coef(st_s3), c(1.5, 2.0), tolerance = 1e-13)
   expect_equal(so$infer$residual_mean(s_s3, p_s3, "y")$.handle$value(), 0.0, tolerance = 1e-14)
 })
+
+
+# ============================================================================
+# Phase 3B + 4A + 4B + 4C Parity Tests (TimeAxis, HAC/DK, Stage Contrasts,
+# Paired Resampling, Joint Bayesian Posterior, Unified EvidenceReport)
+# ============================================================================
+
+test_that("TimeAxis enforces strict S3/sentinel/dim guards and propagates across select and filter", {
+  df <- data.frame(
+    id = c(10L, 20L, 30L, 40L),
+    t_ok = c(1L, 2L, 3L, 4L),
+    keep = c(TRUE, FALSE, TRUE, TRUE),
+    y = c(1.0, 2.0, 3.0, 4.0)
+  )
+  s_no_time <- so$infer$sample(df, unit = "id")
+  expect_false(s_no_time$.handle$has_time_axis())
+  expect_output(print(s_no_time), "time_axis=none")
+
+  s_time <- so$infer$sample(df, unit = "id", time = "t_ok")
+  expect_true(s_time$.handle$has_time_axis())
+  expect_output(print(s_time), "time_axis=yes")
+
+  # Propagates across scrambled select() and filter().
+  s_sel <- so$infer$select(s_time, c(40L, 10L, 30L))
+  expect_true(s_sel$.handle$has_time_axis())
+  s_flt <- so$infer$filter(s_time, "keep")
+  expect_true(s_flt$.handle$has_time_axis())
+
+  # Array-only constructor accepts exact integer/double time_ids and rejects invalid forms.
+  s_ids_ok <- so$infer$sample_from_ids(1:4, time_ids = c(10, 11, 12, 13))
+  expect_true(s_ids_ok$.handle$has_time_axis())
+
+  bad_times <- list(
+    c(1L, NA_integer_, 3L, 4L),
+    c(1.0, NA_real_, 3.0, 4.0),
+    c(1.0, NaN, 3.0, 4.0),
+    c(1.0, Inf, 3.0, 4.0),
+    c(1.0, -Inf, 3.0, 4.0),
+    c(1.0, 2.5, 3.0, 4.0),
+    c(1.0, 2.0, 3.0, 2^53 + 2),
+    factor(c("t1", "t2", "t3", "t4")),
+    as.Date("2025-01-01") + 0:3,
+    as.POSIXct("2025-01-01 00:00:00", tz = "UTC") + 0:3,
+    structure(c(1, 2, 3, 4), class = "integer64"),
+    c(1L, 2L, 3L),
+    matrix(1:4, nrow = 2L, ncol = 2L)
+  )
+  for (bt in bad_times) {
+    expect_error(so$infer$sample_from_ids(1:4, time_ids = bt))
+  }
+
+  # Same guards on table-backed `time =` column.
+  for (bt in list(
+    c(1L, NA_integer_, 3L, 4L),
+    c(1.0, 2.5, 3.0, 4.0),
+    c(1.0, 2.0, 3.0, 2^53 + 2),
+    factor(c("a", "b", "c", "d")),
+    as.Date("2025-01-01") + 0:3,
+    as.POSIXct("2025-01-01 00:00:00", tz = "UTC") + 0:3,
+    structure(c(1, 2, 3, 4), class = "integer64")
+  )) {
+    df_bad <- df
+    df_bad$t_bad <- bt
+    expect_error(so$infer$sample(df_bad, unit = "id", time = "t_bad"))
+  }
+})
+
+test_that("HAC and Driscoll-Kraay match analytical formulas, HC0/CR0 at lag 0, permutation invariance, and guards", {
+  # 1. 1D regular time series (T = 48) with strong AR(1) serial correlation.
+  n_t <- 48L
+  tt <- seq_len(n_t)
+  x <- sin(tt * 0.35) + 0.4 * cos(tt * 0.17)
+  e <- numeric(n_t)
+  e[1L] <- 0.5
+  for (k in 2:n_t) {
+    e[k] <- 0.65 * e[k - 1L] + sin(k * 1.1) * 0.4
+  }
+  y <- 1.5 + 2.0 * x + e
+  ts_df <- data.frame(id = 1000L + tt, time = tt, x = x, y = y)
+
+  s_ts <- so$infer$sample(ts_df, unit = "id", time = "time")
+  mu_y <- so$infer$mean(s_ts, "y")
+  slope_x <- so$infer$ols(s_ts, y ~ x, term = "x")
+
+  # lags = 0L matches raw HC0 to < 1e-14.
+  hc0_mu <- so$infer$infer(mu_y, vcov = "hc0")
+  hac0_mu <- so$infer$infer(mu_y, vcov = "hac", lags = 0L)
+  expect_equal(hac0_mu$vcov, "hac")
+  expect_equal(hac0_mu$std_error, hc0_mu$std_error, tolerance = 1e-14)
+  expect_equal(hac0_mu$statistic, hc0_mu$statistic, tolerance = 1e-14)
+
+  # Exact analytical Bartlett(lags = 3L) variance for sample mean contributions c_t = (y_t - ybar) / T.
+  c_t <- (y - mean(y)) / n_t
+  l_max <- 3L
+  v_nw <- sum(c_t^2)
+  for (ell in seq_len(l_max)) {
+    w_ell <- 1.0 - ell / (l_max + 1.0)
+    v_nw <- v_nw + 2.0 * w_ell * sum(c_t[(ell + 1L):n_t] * c_t[seq_len(n_t - ell)])
+  }
+  hac3_mu <- so$infer$infer(mu_y, vcov = "hac", kernel = "bartlett", lags = 3L)
+  expect_equal(hac3_mu$status, "ok")
+  expect_equal(hac3_mu$std_error, sqrt(v_nw), tolerance = 1e-13)
+
+  # Parzen, QuadraticSpectral, NW94, Andrews all produce finite positive SEs.
+  for (res_hac in list(
+    so$infer$infer(slope_x, vcov = "hac", kernel = "bartlett", auto = "nw94"),
+    so$infer$infer(slope_x, vcov = "hac", kernel = "parzen", lags = 3L),
+    so$infer$infer(slope_x, vcov = "hac", kernel = "parzen", auto = "andrews"),
+    so$infer$infer(slope_x, vcov = "hac", kernel = "qs", bandwidth = 3.5),
+    so$infer$infer(slope_x, vcov = "hac", kernel = "quadratic_spectral", auto = "andrews")
+  )) {
+    expect_equal(res_hac$status, "ok")
+    expect_equal(res_hac$vcov, "hac")
+    expect_true(is.finite(res_hac$std_error) && res_hac$std_error > 0)
+  }
+
+  # Root row permutation produces 0-ULP identical HAC SEs.
+  perm_ts <- c(seq(n_t, 1L, by = -2L), seq(1L, n_t - 1L, by = 2L))
+  ts_perm_df <- ts_df[perm_ts, , drop = FALSE]
+  s_ts_perm <- so$infer$sample(ts_perm_df, unit = "id", time = "time")
+  slope_perm <- so$infer$ols(s_ts_perm, y ~ x, term = "x")
+  expect_identical(
+    so$infer$infer(slope_x, vcov = "hac", kernel = "qs", auto = "andrews")$std_error,
+    so$infer$infer(slope_perm, vcov = "hac", kernel = "qs", auto = "andrews")$std_error
+  )
+
+  # Optional live CRAN {sandwich} oracle check (never skips native assertions above).
+  if (requireNamespace("sandwich", quietly = TRUE)) {
+    fit_lm <- stats::lm(y ~ x, data = ts_df)
+    nw_r <- sqrt(diag(sandwich::NeweyWest(fit_lm, lag = 3L, prewhite = FALSE, adjust = FALSE)))[["x"]]
+    nw_so <- so$infer$infer(slope_x, vcov = "hac", kernel = "bartlett", lags = 3L)$std_error
+    expect_equal(nw_so, nw_r, tolerance = 1e-12)
+
+    qs_r <- sqrt(diag(sandwich::kernHAC(
+      fit_lm,
+      kernel = "Quadratic Spectral",
+      bw = 3.5,
+      prewhite = FALSE,
+      adjust = FALSE
+    )))[["x"]]
+    qs_so <- so$infer$infer(slope_x, vcov = "hac", kernel = "qs", bandwidth = 3.5)$std_error
+    expect_equal(qs_so, qs_r, tolerance = 1e-12)
+  }
+
+  # 2. Panel Driscoll-Kraay (4 entities x 10 time periods = 40 rows).
+  n_ent <- 4L
+  n_per <- 10L
+  panel_df <- expand.grid(entity = seq_len(n_ent), time = seq_len(n_per))
+  panel_df$id <- seq_len(nrow(panel_df))
+  panel_df$x <- sin(panel_df$time * 0.5 + panel_df$entity * 0.3)
+  shock_t <- cos(panel_df$time * 0.7) * 0.8
+  panel_df$y <- 1.0 + 1.5 * panel_df$x + shock_t + 0.2 * panel_df$entity
+
+  s_panel <- so$infer$sample(panel_df, unit = "id", cluster = "time", time = "time")
+  est_panel <- so$infer$ols(s_panel, y ~ x, term = "x")
+
+  # 1D HAC on duplicate panel timestamps fails loudly directing caller to driscoll_kraay.
+  expect_error(
+    so$infer$infer(est_panel, vcov = "hac", lags = 2L),
+    "driscoll_kraay|duplicate|Driscoll"
+  )
+
+  # Driscoll-Kraay at lags = 0L matches one-way time CR0 to < 1e-14.
+  cr0_time <- so$infer$infer(est_panel, vcov = "cr0")
+  dk0 <- so$infer$infer(est_panel, vcov = "driscoll_kraay", lags = 0L)
+  expect_equal(dk0$vcov, "driscoll_kraay")
+  expect_equal(dk0$std_error, cr0_time$std_error, tolerance = 1e-14)
+
+  # Driscoll-Kraay Bartlett(lags = 2L) matches period-aggregated analytical Newey-West formula.
+  mu_panel <- so$infer$mean(s_panel, "y")
+  c_panel <- (panel_df$y - mean(panel_df$y)) / nrow(panel_df)
+  period_scores <- as.numeric(tapply(c_panel, panel_df$time, sum))
+  v_dk <- sum(period_scores^2)
+  for (ell in 1:2) {
+    w_ell <- 1.0 - ell / 3.0
+    v_dk <- v_dk + 2.0 * w_ell * sum(period_scores[(ell + 1L):n_per] * period_scores[seq_len(n_per - ell)])
+  }
+  dk2_mu <- so$infer$infer(mu_panel, vcov = "driscoll_kraay", kernel = "bartlett", lags = 2L)
+  expect_equal(dk2_mu$std_error, sqrt(v_dk), tolerance = 1e-13)
+
+  # Period-order permutation yields 0-ULP identical Driscoll-Kraay SEs; arbitrary full-row
+  # permutation with OLS refit agrees to < 1e-14 (within QR/within-period summation ULP).
+  perm_periods <- order(-panel_df$time, panel_df$entity)
+  s_panel_pperm <- so$infer$sample(panel_df[perm_periods, , drop = FALSE], unit = "id", time = "time")
+  mu_panel_pperm <- so$infer$mean(s_panel_pperm, "y")
+  expect_identical(
+    so$infer$infer(mu_panel, vcov = "driscoll_kraay", kernel = "bartlett", auto = "nw94")$std_error,
+    so$infer$infer(mu_panel_pperm, vcov = "driscoll_kraay", kernel = "bartlett", auto = "nw94")$std_error
+  )
+  perm_p <- rev(seq_len(nrow(panel_df)))
+  s_panel_perm <- so$infer$sample(panel_df[perm_p, , drop = FALSE], unit = "id", time = "time")
+  est_panel_perm <- so$infer$ols(s_panel_perm, y ~ x, term = "x")
+  expect_equal(
+    so$infer$infer(est_panel, vcov = "driscoll_kraay", kernel = "bartlett", auto = "nw94")$std_error,
+    so$infer$infer(est_panel_perm, vcov = "driscoll_kraay", kernel = "bartlett", auto = "nw94")$std_error,
+    tolerance = 1e-14
+  )
+
+  # 3. Mutual exclusion & invalid parameter guards.
+  expect_error(so$infer$infer(mu_y, vcov = "hc0", lags = 2L))
+  expect_error(so$infer$infer(mu_y, vcov = "hc0", kernel = "bartlett"))
+  expect_error(so$infer$infer(mu_y, vcov = "hc0", bandwidth = 2.0))
+  expect_error(so$infer$infer(mu_y, vcov = "hc0", auto = "nw94"))
+  expect_error(so$infer$infer(est_panel, vcov = "cr0", lags = 1L))
+  expect_error(so$infer$infer(mu_y, vcov = "hac"))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = 2L, auto = "nw94"))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = 2L, bandwidth = 3.0))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", bandwidth = 3.0, auto = "andrews"))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = -1L))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = 1.5))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = TRUE))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", lags = NA_integer_))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", bandwidth = NA_real_))
+  expect_error(so$infer$infer(mu_y, vcov = "hac", bandwidth = -1.0))
+})
+
+test_that("Phase 3B stage multi-contrast reuse matches individual Estimates across HC0, CR0, HAC, and DK", {
+  d48 <- dyadic48_r_data()
+  df <- d48$df
+  df$time_1d <- seq_len(nrow(df))
+  df$time_panel <- ((seq_len(nrow(df)) - 1L) %% 12L) + 1L
+
+  s_1d <- so$infer$sample(df, unit = "id", cluster = "cluster", time = "time_1d")
+  st_ols <- so$infer$fit_ols(s_1d, y2 ~ t + x1 + z)
+  st_logit <- so$infer$fit_logit(s_1d, y_bin ~ t + x1 + z)
+
+  # 1-based stage_coef and stage_term match each other and direct Ops contrast.
+  c_t <- so$infer$stage_coef(st_ols, 2L)
+  t_t <- so$infer$stage_term(st_ols, "t")
+  c_x1 <- so$infer$stage_term(st_ols, "x1")
+  contrast_diff <- so$infer$stage_contrast(st_ols, c(0, 1, -1, 0))
+  expect_equal(c_t$.handle$value(), t_t$.handle$value(), tolerance = 1e-14)
+  expect_equal(contrast_diff$.handle$value(), (t_t - c_x1)$.handle$value(), tolerance = 1e-14)
+
+  c_mat <- cbind(c(1, 0, 0, 0), c(0, 1, -1, 0), c(0, 0, 1, 1))
+
+  for (st in list(st_ols, st_logit)) {
+    # Formula-fitted stage infer_coefs is named by design terms.
+    for (cfg in list(
+      list(vcov = "hc0", lags = NULL, kernel = NULL),
+      list(vcov = "cr0", lags = NULL, kernel = NULL),
+      list(vcov = "hac", lags = 2L, kernel = "bartlett")
+    )) {
+      coefs_res <- so$infer$infer_coefs(
+        st,
+        vcov = cfg$vcov,
+        lags = cfg$lags,
+        kernel = cfg$kernel
+      )
+      expect_identical(names(coefs_res), c("(Intercept)", "t", "x1", "z"))
+      for (j in seq_along(coefs_res)) {
+        expect_s3_class(coefs_res[[j]], "so_infer_result")
+        indiv <- so$infer$infer(
+          so$infer$stage_coef(st, j),
+          vcov = cfg$vcov,
+          lags = cfg$lags,
+          kernel = cfg$kernel
+        )
+        expect_equal(coefs_res[[j]]$estimate, indiv$estimate, tolerance = 1e-14)
+        expect_equal(coefs_res[[j]]$std_error, indiv$std_error, tolerance = 1e-13)
+      }
+
+      contr_res <- so$infer$infer_contrasts(
+        st,
+        c_mat,
+        vcov = cfg$vcov,
+        lags = cfg$lags,
+        kernel = cfg$kernel
+      )
+      expect_length(contr_res, 3L)
+      for (k in seq_len(3L)) {
+        expect_s3_class(contr_res[[k]], "so_infer_result")
+        indiv_c <- so$infer$infer(
+          so$infer$stage_contrast(st, c_mat[, k]),
+          vcov = cfg$vcov,
+          lags = cfg$lags,
+          kernel = cfg$kernel
+        )
+        expect_equal(contr_res[[k]]$estimate, indiv_c$estimate, tolerance = 1e-14)
+        expect_equal(contr_res[[k]]$std_error, indiv_c$std_error, tolerance = 1e-13)
+      }
+    }
+  }
+
+  # Panel Driscoll-Kraay on array-fitted stage returns unnamed list of length p.
+  s_dk <- so$infer$sample(df, unit = "id", time = "time_panel")
+  x_mat <- cbind(1, df$t, df$x1, df$z)
+  st_ols_xy <- so$infer$fit_ols_xy(s_dk, x_mat, df$y2)
+  coefs_dk <- so$infer$infer_coefs(st_ols_xy, vcov = "driscoll_kraay", lags = 2L)
+  expect_null(names(coefs_dk))
+  expect_length(coefs_dk, 4L)
+  indiv_dk2 <- so$infer$infer(
+    so$infer$stage_coef(st_ols_xy, 2L),
+    vcov = "driscoll_kraay",
+    lags = 2L
+  )
+  expect_equal(coefs_dk[[2L]]$std_error, indiv_dk2$std_error, tolerance = 1e-14)
+
+  # Invalid 1-based indices rejected loudly.
+  expect_error(so$infer$stage_coef(st_ols, 0L))
+  expect_error(so$infer$stage_coef(st_ols, -1L))
+  expect_error(so$infer$stage_coef(st_ols, NA_integer_))
+  expect_error(so$infer$stage_coef(st_ols, 99L))
+  expect_error(so$infer$stage_term(st_ols_xy, "t"))
+})
+
+test_that("Phase 4A ResamplingPlan and BootstrapEstimate enforce nominal pairing, subgroup NA safety, BCa, and 64-bit seeds", {
+  # Build a rich 40-row clustered dataset with out-of-subgroup NA in `late`.
+  n <- 40L
+  idx <- seq_len(n)
+  df <- data.frame(
+    id = 100L + idx,
+    site = c(rep(1L, 6L), rep(2L, 8L), rep(3L, 10L), rep(4L, 6L), rep(5L, 10L)),
+    time = idx,
+    t = as.double(idx %% 2L),
+    x = sin(idx * 0.4),
+    y7 = 10.0 + 2.0 * (idx %% 2L) + 0.5 * cos(idx * 0.3),
+    late = 4.0 + 1.5 * (idx %% 2L) + 0.3 * sin(idx * 0.7)
+  )
+  df$y30 <- df$y7 + df$late
+  df$control <- df$t == 0
+  df_with_oos_na <- df
+  df_with_oos_na$late[!df_with_oos_na$control] <- NA_real_
+
+  s <- so$infer$sample(df, unit = "id", cluster = "site", time = "time")
+  plan1 <- so$infer$resampling_plan(s, scheme = "iid", n_replicates = 200L, seed = 42L)
+  plan2 <- so$infer$resampling_plan(s, scheme = "iid", n_replicates = 200L, seed = 42L)
+  expect_s3_class(plan1, "so_infer_resampling_plan")
+  expect_output(print(plan1), "so_infer_resampling_plan")
+  expect_true(plan1$.handle$same_plan(plan1$.handle))
+  expect_false(plan1$.handle$same_plan(plan2$.handle))
+
+  # Nominal plan identity: identical config on distinct plan instances cannot be paired.
+  b_p1 <- so$infer$bootstrap_mean(plan1, "y7")
+  b_p2 <- so$infer$bootstrap_mean(plan2, "y7")
+  expect_s3_class(b_p1, "so_infer_bootstrap")
+  expect_output(print(b_p1), "so_infer_bootstrap")
+  expect_false(b_p1$.handle$same_plan(b_p2$.handle))
+  expect_error(b_p1 - b_p2)
+
+  # Subgroup bootstrap_mean tolerates out-of-subgroup NA_real_ in `late`.
+  s_na <- so$infer$sample(df_with_oos_na, unit = "id", cluster = "site")
+  plan_na <- so$infer$resampling_plan(s_na, scheme = "iid", n_replicates = 200L, seed = 42L)
+  a <- so$infer$bootstrap_ols(plan_na, y7 ~ t, term = "t")
+  b <- so$infer$bootstrap_ols(plan_na, y30 ~ t, term = "t")
+  m_ctrl <- so$infer$bootstrap_mean(plan_na, "late", where = "control")
+  expect_true(a$.handle$same_plan(m_ctrl$.handle))
+
+  # Paired Ops algebra including unary and reverse scalar operations.
+  lift <- (b - a) / m_ctrl
+  expect_equal(lift$.handle$estimate(), (b$.handle$estimate() - a$.handle$estimate()) / m_ctrl$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((1 - b)$.handle$estimate(), 1.0 - b$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((1 / m_ctrl)$.handle$estimate(), 1.0 / m_ctrl$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((2 + a)$.handle$estimate(), 2.0 + a$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((3 * a)$.handle$estimate(), 3.0 * a$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((-a)$.handle$estimate(), -a$.handle$estimate(), tolerance = 1e-14)
+  expect_equal((+a)$.handle$estimate(), a$.handle$estimate(), tolerance = 1e-14)
+
+  # All 5 CI methods succeed on iid paired lift.
+  for (m_ci in c("bca", "percentile", "basic", "normal", "normal_bias_corrected")) {
+    ci <- so$infer$bootstrap_ci(lift, method = m_ci, conf_level = 0.95)
+    expect_true(is.list(ci) && ci$lower < ci$upper && ci$level == 0.95, info = m_ci)
+  }
+
+  # bootstrap_ols rejects strict subgroup `where`, bootstrap_ols_xy enforces 1-based term_index.
+  expect_error(so$infer$bootstrap_ols(plan_na, y7 ~ t, term = "t", where = "control"), "UnsupportedOperation|filter")
+  b_xy <- so$infer$bootstrap_ols_xy(plan1, cbind(1, df$t), df$y7, term_index = 2L)
+  b_f <- so$infer$bootstrap_ols(plan1, y7 ~ t, term = "t")
+  expect_equal(b_xy$.handle$estimate(), b_f$.handle$estimate(), tolerance = 1e-14)
+  expect_equal(b_xy$.handle$std_error(), b_f$.handle$std_error(), tolerance = 1e-14)
+  expect_error(so$infer$bootstrap_ols_xy(plan1, cbind(1, df$t), df$y7, term_index = 0L))
+
+  # Unbalanced one-way cluster plan supports BCa; moving_block supports percentile but rejects BCa.
+  plan_cl <- so$infer$resampling_plan(s, scheme = "cluster", n_replicates = 200L, seed = 101L)
+  expect_equal(plan_cl$.handle$n_clusters(), 5L)
+  b_cl <- so$infer$bootstrap_mean(plan_cl, "y7")
+  ci_cl <- so$infer$bootstrap_ci(b_cl, method = "bca")
+  expect_true(is.list(ci_cl) && ci_cl$lower < ci_cl$upper)
+
+  plan_mb <- so$infer$resampling_plan(s, scheme = "moving_block", n_replicates = 150L, seed = 7L, block_length = 4L)
+  b_mb <- so$infer$bootstrap_mean_values(plan_mb, df$y7)
+  ci_mb_p <- so$infer$bootstrap_ci(b_mb, method = "percentile")
+  expect_true(is.list(ci_mb_p) && ci_mb_p$lower < ci_mb_p$upper)
+  expect_error(so$infer$bootstrap_ci(b_mb, method = "bca"), "UnsupportedOperation|BCa|TimeBlock|block")
+
+  plan_sb <- so$infer$resampling_plan(s, scheme = "stationary_block", n_replicates = 100L, seed = 9L, avg_block_len = 4.0)
+  expect_equal(plan_sb$.handle$scheme(), "stationary_block")
+
+  # Degenerate constant & zero-straddling ratio withhold CI as NULL.
+  b_deg <- b_f - b_f
+  expect_equal(b_deg$.handle$status(), "degenerate")
+  expect_null(so$infer$bootstrap_ci(b_deg, method = "percentile"))
+
+  y_zero <- df$x - mean(df$x)
+  b_zero_den <- so$infer$bootstrap_mean_values(plan1, y_zero)
+  b_unstable <- b_f / b_zero_den
+  expect_equal(b_unstable$.handle$status(), "unstable_denominator")
+  expect_null(so$infer$bootstrap_ci(b_unstable, method = "percentile"))
+
+  # Lossless 64-bit R double seed (2^40) works; invalid seeds fail loudly.
+  big_seed <- 2^40
+  plan_big <- so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = big_seed)
+  expect_identical(plan_big$.handle$seed(), big_seed)
+  expect_error(so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = -1))
+  expect_error(so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = 1.5))
+  expect_error(so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = 2^53 + 2))
+  expect_error(so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = NA_real_))
+  expect_error(so$infer$resampling_plan(s, scheme = "iid", n_replicates = 50L, seed = TRUE))
+})
+
+test_that("Phase 4B PosteriorEstimate preserves 0-ULP 2D draws, chain diagnostics, pairing, and Cauchy protection", {
+  m <- so_bayes_model()
+  m$normal("a", 2.0, 1.0)
+  m$normal("b", 5.0, 1.0)
+  m$observe_normal("ya", mu = "a", sigma = 0.5, y = c(2.1, 1.9, 2.2, 2.0, 1.8))
+  m$observe_normal("yb", mu = "b", sigma = 0.5, y = c(5.2, 4.9, 5.1, 5.0, 4.8))
+
+  idata1 <- so_sample_nuts(m, n_chains = 2L, n_warmup = 60L, n_draws = 80L, seed = 42L)
+  idata2 <- so_sample_nuts(m, n_chains = 2L, n_warmup = 60L, n_draws = 80L, seed = 43L)
+
+  p_a <- so$infer$posterior(idata1, "a")
+  p_b <- so$bayes$posterior_estimate(idata1, "b")
+  p_a2 <- so$infer$posterior(idata2, "a")
+
+  expect_s3_class(p_a, "so_infer_posterior")
+  expect_output(print(p_a), "so_infer_posterior")
+  expect_true(p_a$.handle$same_plan(p_b$.handle))
+  expect_false(p_a$.handle$same_plan(p_a2$.handle))
+
+  # 0-ULP bit-identical column-major (n_chains x n_draws) matrix parity with so_bayes_draws().
+  d_post <- so$infer$posterior_draws(p_a)
+  d_bayes <- so_bayes_draws(idata1, "a")
+  expect_identical(dim(d_post), c(2L, 80L))
+  expect_identical(d_post, d_bayes)
+
+  # Paired Ops algebra preserves 2D chain geometry and diagnostics.
+  p_diff <- p_b - p_a
+  expect_identical(dim(so$infer$posterior_draws(p_diff)), c(2L, 80L))
+  expect_equal(so$infer$posterior_draws(p_diff), so_bayes_draws(idata1, "b") - d_bayes, tolerance = 1e-14)
+  sum_diff <- so$infer$posterior_summary(p_diff)
+  expect_equal(sum_diff$status, "ok")
+  expect_identical(sum_diff$n_chains, 2L)
+  expect_identical(sum_diff$n_draws, 80L)
+  expect_true(is.finite(sum_diff$r_hat) && sum_diff$r_hat > 0)
+  expect_true(is.finite(sum_diff$ess_bulk) && sum_diff$ess_bulk > 0)
+  expect_true(is.finite(sum_diff$ess_tail) && sum_diff$ess_tail > 0)
+  expect_true(is.finite(sum_diff$mcse_mean) && sum_diff$mcse_mean > 0)
+  expect_true(is.finite(sum_diff$mcse_sd) && sum_diff$mcse_sd > 0)
+
+  ci_eti <- so$infer$posterior_ci(p_diff, kind = "equal_tailed", prob = 0.95)
+  ci_hpd <- so$infer$posterior_ci(p_diff, kind = "shortest_hpd", prob = 0.95)
+  expect_true(ci_eti$lower < ci_eti$upper && ci_eti$level == 0.95)
+  expect_true(ci_hpd$lower < ci_hpd$upper && ci_hpd$level == 0.95)
+
+  # Reverse & unary scalar Ops.
+  expect_equal((10 - p_a)$.handle$mean(), 10.0 - p_a$.handle$mean(), tolerance = 1e-12)
+  expect_equal((1 / (p_a + 100))$.handle$mean(), mean(1 / (d_bayes + 100)), tolerance = 1e-12)
+  expect_equal((-p_a)$.handle$mean(), -p_a$.handle$mean(), tolerance = 1e-13)
+  expect_equal((+p_a)$.handle$mean(), p_a$.handle$mean(), tolerance = 1e-14)
+
+  # Cross-run pairing fails loudly.
+  expect_error(p_a - p_a2)
+
+  # Degenerate constant chain withholds CI and reports finite r_hat = 1.0 (never NaN).
+  p_deg <- p_a - p_a
+  expect_equal(p_deg$.handle$status(), "degenerate")
+  expect_null(so$infer$posterior_ci(p_deg))
+  sum_deg <- so$infer$posterior_summary(p_deg)
+  expect_equal(sum_deg$status, "degenerate")
+  expect_equal(sum_deg$r_hat, 1.0, tolerance = 1e-14)
+  expect_identical(sum_deg$sd, 0.0)
+  expect_identical(sum_deg$mcse_mean, 0.0)
+  expect_identical(sum_deg$mcse_sd, 0.0)
+
+  # Zero-straddling ratio denominator -> unstable_denominator withholds CI, mcse_mean, mcse_sd.
+  p_centered <- p_a - p_a$.handle$mean()
+  p_unstable <- p_b / p_centered
+  expect_equal(p_unstable$.handle$status(), "unstable_denominator")
+  expect_null(so$infer$posterior_ci(p_unstable))
+  sum_un <- so$infer$posterior_summary(p_unstable)
+  expect_equal(sum_un$status, "unstable_denominator")
+  expect_null(sum_un$mcse_mean)
+  expect_null(sum_un$mcse_sd)
+
+  # Laplace idata also bridges cleanly into PosteriorEstimate.
+  lap <- so_fit_laplace(m, n_draws = 60L, seed = 7L)
+  p_lap <- so$infer$posterior(lap, "a")
+  expect_equal(dim(so$infer$posterior_draws(p_lap)), c(1L, 60L))
+})
+
+test_that("Phase 4C unified EvidenceReport spans all 4 inputs, enforces zero leakage, and survives gc()", {
+  sentinel_uid <- 987654321L
+  sentinel_cid <- 876543219L
+
+  build_all_handles <- function() {
+    n <- 24L
+    idx <- seq_len(n)
+    df <- data.frame(
+      id = sentinel_uid + idx - 1L,
+      grp = sentinel_cid + ((idx - 1L) %/% 4L),
+      tm = idx,
+      t = as.double(idx %% 2L),
+      y = 3.0 + 1.25 * (idx %% 2L) + 0.4 * sin(idx * 0.5)
+    )
+    s <- so$infer$sample(df, unit = "id", cluster = "grp", time = "tm")
+    est <- so$infer$ols(s, y ~ t, term = "t")
+    exp_obj <- so$infer$explain(est, vcov = "hac", kernel = "bartlett", lags = 2L)
+
+    plan <- so$infer$resampling_plan(s, scheme = "cluster", n_replicates = 120L, seed = 42L)
+    boot <- so$infer$bootstrap_mean(plan, "y")
+
+    m <- so_bayes_model()
+    m$normal("mu", 0.0, 5.0)
+    m$observe_normal("y", mu = "mu", sigma = 1.0, y = c(1.0, 1.2, 0.9, 1.1))
+    idata <- so_sample_nuts(m, n_chains = 2L, n_warmup = 40L, n_draws = 60L, seed = 11L)
+    post <- so$infer$posterior(idata, "mu")
+
+    list(est = est, exp = exp_obj, boot = boot, post = post)
+  }
+
+  handles <- build_all_handles()
+  gc() # Source data.frame, sample, plan, and idata are all dropped.
+
+  check_ev <- function(ev, ev_json, expected_paradigm) {
+    expect_s3_class(ev, "so_infer_evidence")
+    expect_output(print(ev), "StatOxide EvidenceReport")
+    expect_identical(ev$schema_version, 1L)
+    expect_identical(ev$paradigm, expected_paradigm)
+    expect_true(is.character(ev$diagnostics))
+    expect_true(is.list(ev$method) && length(ev$method) > 0L)
+    expect_true(length(ev$verified_checks) > 0L)
+    expect_true(length(ev$unverified_assumptions) > 0L)
+
+    chk_codes <- vapply(ev$verified_checks, function(x) x$code, character(1L))
+    asm_codes <- vapply(ev$unverified_assumptions, function(x) x$code, character(1L))
+    expect_length(intersect(chk_codes, asm_codes), 0L)
+
+    expect_true(is.character(ev_json) && length(ev_json) == 1L)
+    expect_true(grepl('"schema_version":1', ev_json, fixed = TRUE))
+    expect_false(grepl(as.character(sentinel_uid), ev_json, fixed = TRUE))
+    expect_false(grepl(as.character(sentinel_cid), ev_json, fixed = TRUE))
+    expect_false(grepl('"draws"', ev_json, fixed = TRUE))
+    expect_false(grepl('"replicates"', ev_json, fixed = TRUE))
+  }
+
+  # 1. Estimate -> EvidenceReport (list & json)
+  ev_est <- so$infer$evidence(handles$est, vcov = "hac", kernel = "bartlett", lags = 2L, format = "list")
+  ev_est_json <- so$infer$evidence(handles$est, vcov = "hac", kernel = "bartlett", lags = 2L, format = "json")
+  check_ev(ev_est, ev_est_json, "first_order_asymptotic")
+
+  # 2. Explanation -> EvidenceReport matches Estimate byte-for-byte in JSON & rejects extra args.
+  ev_exp <- so$infer$evidence(handles$exp, format = "list")
+  ev_exp_json <- so$infer$evidence(handles$exp, format = "json")
+  check_ev(ev_exp, ev_exp_json, "first_order_asymptotic")
+  expect_identical(ev_exp_json, ev_est_json)
+  expect_error(so$infer$evidence(handles$exp, vcov = "hc0"))
+
+  # 3. BootstrapEstimate -> EvidenceReport
+  ev_boot <- so$infer$evidence(handles$boot, method = "bca", conf_level = 0.95, format = "list")
+  ev_boot_json <- so$infer$evidence(handles$boot, method = "bca", conf_level = 0.95, format = "json")
+  check_ev(ev_boot, ev_boot_json, "resampling_bootstrap")
+
+  # 4. PosteriorEstimate -> EvidenceReport
+  ev_post <- so$infer$evidence(handles$post, kind = "shortest_hpd", prob = 0.95, format = "list")
+  ev_post_json <- so$infer$evidence(handles$post, kind = "shortest_hpd", prob = 0.95, format = "json")
+  check_ev(ev_post, ev_post_json, "bayesian_posterior")
+
+  # Invalid input class & invalid format rejected cleanly.
+  expect_error(so$infer$evidence(list(a = 1)))
+  expect_error(so$infer$evidence(handles$exp, format = "xml"))
+})

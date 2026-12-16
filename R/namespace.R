@@ -189,11 +189,11 @@ so <- make_locked_env(list(
   )),
 
   infer = make_locked_env(list(
-    sample = function(data, unit, cluster = NULL) {
-      so_infer_sample(data, unit = unit, cluster = cluster)
+    sample = function(data, unit, cluster = NULL, time = NULL) {
+      so_infer_sample(data, unit = unit, cluster = cluster, time = time)
     },
-    sample_from_ids = function(unit_ids, cluster_ids = NULL) {
-      so_infer_sample_from_ids(unit_ids, cluster_ids = cluster_ids)
+    sample_from_ids = function(unit_ids, cluster_ids = NULL, time_ids = NULL) {
+      so_infer_sample_from_ids(unit_ids, cluster_ids = cluster_ids, time_ids = time_ids)
     },
     select = function(sample, ids, data = NULL, unit = NULL) {
       so_infer_select(sample, ids = ids, data = data, unit = unit)
@@ -231,6 +231,59 @@ so <- make_locked_env(list(
     predict_table = function(stage, sample, data = NULL, where = NULL, unit = NULL) {
       so_infer_predict_table(stage, sample = sample, data = data, where = where, unit = unit)
     },
+    stage_coef = function(stage, col_index) {
+      so_infer_stage_coef(stage, col_index = col_index)
+    },
+    stage_term = function(stage, term) {
+      so_infer_stage_term(stage, term = term)
+    },
+    stage_contrast = function(stage, contrast) {
+      so_infer_stage_contrast(stage, contrast = contrast)
+    },
+    infer_contrasts = function(
+      stage,
+      contrasts,
+      vcov = "hc0",
+      alpha = 0.05,
+      null = 0.0,
+      kernel = NULL,
+      lags = NULL,
+      bandwidth = NULL,
+      auto = NULL
+    ) {
+      so_infer_stage_infer_contrasts(
+        stage,
+        contrasts = contrasts,
+        vcov = vcov,
+        alpha = alpha,
+        null = null,
+        kernel = kernel,
+        lags = lags,
+        bandwidth = bandwidth,
+        auto = auto
+      )
+    },
+    infer_coefs = function(
+      stage,
+      vcov = "hc0",
+      alpha = 0.05,
+      null = 0.0,
+      kernel = NULL,
+      lags = NULL,
+      bandwidth = NULL,
+      auto = NULL
+    ) {
+      so_infer_stage_infer_coefs(
+        stage,
+        vcov = vcov,
+        alpha = alpha,
+        null = null,
+        kernel = kernel,
+        lags = lags,
+        bandwidth = bandwidth,
+        auto = auto
+      )
+    },
     mean_generated = function(predicted) {
       so_infer_mean_generated(predicted)
     },
@@ -253,11 +306,101 @@ so <- make_locked_env(list(
     from_contributions = function(sample, value, signed, label = "custom") {
       so_infer_from_contributions(sample, value = value, signed = signed, label = label)
     },
-    infer = function(estimate, vcov, alpha = 0.05, null = 0.0) {
-      so_infer_infer(estimate, vcov = vcov, alpha = alpha, null = null)
+    infer = function(
+      estimate,
+      vcov,
+      alpha = 0.05,
+      null = 0.0,
+      kernel = NULL,
+      lags = NULL,
+      bandwidth = NULL,
+      auto = NULL
+    ) {
+      so_infer_infer(
+        estimate,
+        vcov = vcov,
+        alpha = alpha,
+        null = null,
+        kernel = kernel,
+        lags = lags,
+        bandwidth = bandwidth,
+        auto = auto
+      )
     },
-    explain = function(estimate, vcov, alpha = 0.05, null = 0.0) {
-      so_infer_explain(estimate, vcov = vcov, alpha = alpha, null = null)
+    explain = function(
+      estimate,
+      vcov,
+      alpha = 0.05,
+      null = 0.0,
+      kernel = NULL,
+      lags = NULL,
+      bandwidth = NULL,
+      auto = NULL
+    ) {
+      so_infer_explain(
+        estimate,
+        vcov = vcov,
+        alpha = alpha,
+        null = null,
+        kernel = kernel,
+        lags = lags,
+        bandwidth = bandwidth,
+        auto = auto
+      )
+    },
+    resampling_plan = function(
+      sample,
+      scheme = "iid",
+      n_replicates = 1000L,
+      seed = 0,
+      block_length = NULL,
+      avg_block_len = NULL
+    ) {
+      so_infer_resampling_plan(
+        sample,
+        scheme = scheme,
+        n_replicates = n_replicates,
+        seed = seed,
+        block_length = block_length,
+        avg_block_len = avg_block_len
+      )
+    },
+    bootstrap_mean = function(plan, column, where = NULL, data = NULL, unit = NULL) {
+      so_infer_bootstrap_mean(plan, column = column, where = where, data = data, unit = unit)
+    },
+    bootstrap_mean_values = function(plan, y) {
+      so_infer_bootstrap_mean_values(plan, y = y)
+    },
+    bootstrap_ols = function(plan, formula, term, data = NULL, where = NULL, unit = NULL) {
+      so_infer_bootstrap_ols(
+        plan,
+        formula = formula,
+        term = term,
+        data = data,
+        where = where,
+        unit = unit
+      )
+    },
+    bootstrap_ols_xy = function(plan, x, y, term_index) {
+      so_infer_bootstrap_ols_xy(plan, x = x, y = y, term_index = term_index)
+    },
+    bootstrap_ci = function(bootstrap, method = "bca", conf_level = 0.95) {
+      so_infer_bootstrap_ci(bootstrap, method = method, conf_level = conf_level)
+    },
+    posterior = function(idata, param) {
+      so_infer_posterior(idata, param = param)
+    },
+    posterior_ci = function(posterior, kind = "equal_tailed", prob = 0.95) {
+      so_infer_posterior_ci(posterior, kind = kind, prob = prob)
+    },
+    posterior_draws = function(posterior) {
+      so_infer_posterior_draws(posterior)
+    },
+    posterior_summary = function(posterior) {
+      so_infer_posterior_summary(posterior)
+    },
+    evidence = function(x, ..., format = c("list", "json")) {
+      so_infer_evidence(x, ..., format = match.arg(format))
     }
   )),
 
@@ -460,6 +603,7 @@ so <- make_locked_env(list(
     waic = function(...) so_waic(...),
     summary = function(...) so_bayes_summary(...),
     draws = function(...) so_bayes_draws(...),
+    posterior_estimate = function(idata, param) so_infer_posterior(idata, param = param),
     lm = function(...) so_bayes_lm(...),
     logit = function(...) so_bayes_logit(...)
   ))

@@ -4,21 +4,45 @@
 \alias{so_infer_explain}
 \title{Produce a Structured Audit Trail for an Estimate (\code{so-infer})}
 \usage{
-so_infer_explain(estimate, vcov, alpha = 0.05, null = 0)
+so_infer_explain(
+  estimate,
+  vcov,
+  alpha = 0.05,
+  null = 0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+)
 }
 \arguments{
 \item{estimate}{A \code{"so_infer_estimate"} handle.}
 
-\item{vcov}{Explicit variance design: \code{"hc0"} or \code{"cr0"} (required).}
+\item{vcov}{Explicit variance design: \code{"hc0"}, \code{"cr0"}, \code{"hac"}, or
+\code{"driscoll_kraay"} (required).}
 
 \item{alpha}{Two-sided significance level strictly inside \verb{(0, 1)} (default \code{0.05}).}
 
 \item{null}{Hypothesized two-sided point null (default \code{0.0}).}
+
+\item{kernel}{Optional HAC kernel (\code{"bartlett"}, \code{"parzen"}, or
+\code{"quadratic_spectral"} / \code{"qs"}); valid only for \code{"hac"} / \code{"driscoll_kraay"}.}
+
+\item{lags}{Optional non-negative integer lag truncation; mutually exclusive
+with \code{bandwidth} and \code{auto}.}
+
+\item{bandwidth}{Optional positive numeric continuous kernel bandwidth;
+mutually exclusive with \code{lags} and \code{auto}.}
+
+\item{auto}{Optional automatic bandwidth selector (\code{"nw94"} or \code{"andrews"});
+mutually exclusive with \code{lags} and \code{bandwidth}.}
 }
 \value{
 An S3 list of class \code{"so_infer_explanation"}.
 }
 \description{
 Shares exact validation and numerical refusal semantics with \code{\link[=so_infer_infer]{so_infer_infer()}}
-without refitting or exposing raw IDs or outcome data.
+without refitting or exposing raw IDs or outcome data. Retains a hidden native
+handle so \code{\link[=so_infer_evidence]{so_infer_evidence()}} converts it directly to an \code{EvidenceReport}
+without recomputation.
 }

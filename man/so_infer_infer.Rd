@@ -4,22 +4,46 @@
 \alias{so_infer_infer}
 \title{Compute Pointwise First-Order Normal Inference on an Estimate (\code{so-infer})}
 \usage{
-so_infer_infer(estimate, vcov, alpha = 0.05, null = 0)
+so_infer_infer(
+  estimate,
+  vcov,
+  alpha = 0.05,
+  null = 0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+)
 }
 \arguments{
 \item{estimate}{A \code{"so_infer_estimate"} handle.}
 
-\item{vcov}{Explicit variance design: \code{"hc0"} or \code{"cr0"} (required).}
+\item{vcov}{Explicit variance design: \code{"hc0"}, \code{"cr0"}, \code{"hac"}, or
+\code{"driscoll_kraay"} (required).}
 
 \item{alpha}{Two-sided significance level strictly inside \verb{(0, 1)} (default \code{0.05}).}
 
 \item{null}{Hypothesized two-sided point null (default \code{0.0}).}
+
+\item{kernel}{Optional HAC kernel (\code{"bartlett"}, \code{"parzen"}, or
+\code{"quadratic_spectral"} / \code{"qs"}); valid only for \code{"hac"} / \code{"driscoll_kraay"}.}
+
+\item{lags}{Optional non-negative integer lag truncation (\code{0L} matches HC0 /
+one-way time CR0); mutually exclusive with \code{bandwidth} and \code{auto}.}
+
+\item{bandwidth}{Optional positive numeric continuous kernel bandwidth;
+mutually exclusive with \code{lags} and \code{auto}.}
+
+\item{auto}{Optional automatic bandwidth selector (\code{"nw94"} /
+\code{"newey_west_1994"} or \code{"andrews"} / \code{"andrews_1991"}); mutually exclusive
+with \code{lags} and \code{bandwidth}.}
 }
 \value{
 An S3 list of class \code{"so_infer_result"}.
 }
 \description{
-Requires an explicit variance design (\code{"hc0"} or \code{"cr0"}). Forwards all native
-fields verbatim without recomputing test statistics, p-values, intervals, or
-diagnostics; absent optional fields are returned as \code{NULL}.
+Requires an explicit variance design (\code{"hc0"}, \code{"cr0"}, \code{"hac"}, or
+\code{"driscoll_kraay"}). Forwards all native fields verbatim without recomputing
+test statistics, p-values, intervals, or diagnostics; absent optional fields
+are returned as \code{NULL}.
 }

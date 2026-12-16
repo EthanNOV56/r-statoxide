@@ -149,8 +149,8 @@ fn extract_log_lik_3d(arr: &RealSexp) -> savvy::Result<Vec<Vec<Vec<f64>>>> {
 }
 
 #[savvy]
-struct BayesIdataHandle {
-    idata: InferenceData,
+pub(crate) struct BayesIdataHandle {
+    pub(crate) idata: InferenceData,
     method: String,
     extras_num: Vec<(String, Vec<f64>)>,
 }

@@ -43,6 +43,11 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_error(so$infer$injected <- 123)
   expect_error(so$infer$mean <- function(...) -1)
 
+  # Exact locked domain binding counts for Phase 4C parity.
+  expect_identical(length(ls(so$infer, all.names = TRUE)), 37L)
+  expect_identical(length(ls(so$bayes, all.names = TRUE)), 17L)
+  expect_true(exists("posterior_estimate", envir = so$bayes, inherits = FALSE))
+
   # Layer 1 and Layer 2 parity checks
   f1 <- so_ols(mpg ~ wt + hp, data = mtcars)
   f2 <- so$reg$ols(mpg ~ wt + hp, data = mtcars)
