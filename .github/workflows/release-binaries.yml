@@ -147,15 +147,87 @@ jobs:
             echo "Verified ELF symbol and archive index in ${STATLIB}:"
             printf '%s\n' "${MATCH}"
           elif [ "${{ runner.os }}" = "macOS" ]; then
-            # Apple Mach-O prepends '_' to C symbols; verify global defined text symbol ('T')
-            MATCH="$(nm -g "${STATLIB}" | awk 'NF >= 3 && $2 == "T" && $3 == "_unwind_protect_impl" { print }')"
-            if [ -z "${MATCH}" ]; then
-              echo "ERROR: Defined global text symbol '_unwind_protect_impl' missing from ${STATLIB}" >&2
-              nm -g "${STATLIB}" | grep -E 'unwind_protect_impl' || true
+            # Apple Xcode nm fails on Rust's newer LLVM bitcode .rcgu.o members inside libstatoxide_r.a.
+            # Extract only the plain C Mach-O unwind_protect object(s) and verify both nm -g and __.SYMDEF.
+            STATLIB_ABS="$(cd "$(dirname "${STATLIB}")" && pwd)/$(basename "${STATLIB}")"
+            MEMBERS="$(ar t "${STATLIB_ABS}" | awk '/unwind_protect/ && /\.o$/ && !/\.rcgu\.o$/ { print }')"
+            if [ -z "${MEMBERS}" ]; then
+              echo "ERROR: No C unwind_protect object member found in ${STATLIB}" >&2
+              ar t "${STATLIB_ABS}" | grep -E 'unwind_protect' || true
               exit 1
             fi
+            OBJ_DIR="$(mktemp -d /tmp/statoxide-obj.XXXXXX)"
+            trap 'rm -rf "${OBJ_DIR}"' EXIT
+            MATCH_FILE="${OBJ_DIR}/matches.txt"
+            : > "${MATCH_FILE}"
+            while IFS= read -r member; do
+              [ -n "${member}" ] || continue
+              (cd "${OBJ_DIR}" && ar x "${STATLIB_ABS}" "${member}")
+              if [ ! -f "${OBJ_DIR}/${member}" ]; then
+                echo "ERROR: Failed to extract '${member}' from ${STATLIB}" >&2
+                exit 1
+              fi
+              OBJ_MATCH="$(nm -g "${OBJ_DIR}/${member}" | awk 'NF >= 3 && $2 == "T" && $3 == "_unwind_protect_impl" { print }')"
+              if [ -n "${OBJ_MATCH}" ]; then
+                printf '%s: %s\n' "${member}" "${OBJ_MATCH}" >> "${MATCH_FILE}"
+              fi
+            done <<< "${MEMBERS}"
+            if [ ! -s "${MATCH_FILE}" ]; then
+              echo "ERROR: Defined global text symbol '_unwind_protect_impl' missing from extracted C object(s) in ${STATLIB}" >&2
+              while IFS= read -r member; do
+                [ -n "${member}" ] && [ -f "${OBJ_DIR}/${member}" ] && nm -g "${OBJ_DIR}/${member}" || true
+              done <<< "${MEMBERS}"
+              exit 1
+            fi
+            python3 - "${STATLIB_ABS}" <<'PY'
+          import struct, sys
+
+          path = sys.argv[1]
+          with open(path, "rb") as f:
+              magic = f.read(8)
+              if magic != b"!<arch>\n":
+                  sys.exit(f"ERROR: {path} is not a valid ar archive")
+              hdr = f.read(60)
+              if len(hdr) != 60 or hdr[58:60] != b"`\n":
+                  sys.exit(f"ERROR: Invalid first archive header in {path}")
+              name_raw = hdr[0:16]
+              size = int(hdr[48:58].strip())
+              if name_raw.startswith(b"#1/"):
+                  name_len = int(name_raw[3:16].strip())
+                  name = f.read(name_len).rstrip(b"\x00").decode("ascii", errors="replace")
+                  payload = f.read(size - name_len)
+              else:
+                  name = name_raw.rstrip(b" ").decode("ascii", errors="replace")
+                  payload = f.read(size)
+
+          if name not in ("__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"):
+              sys.exit(f"ERROR: Expected BSD __.SYMDEF archive index in {path}, found {name!r}")
+
+          is64 = "_64" in name
+          word = 8 if is64 else 4
+          u_fmt = "<Q" if is64 else "<I"
+          e_fmt = "<QQ" if is64 else "<II"
+          e_size = 2 * word
+
+          (ranlib_bytes,) = struct.unpack_from(u_fmt, payload, 0)
+          strtab_off = word + ranlib_bytes
+          (strtab_bytes,) = struct.unpack_from(u_fmt, payload, strtab_off)
+          strtab = payload[strtab_off + word : strtab_off + word + strtab_bytes]
+
+          found = False
+          for pos in range(word, word + ranlib_bytes, e_size):
+              strx, _moff = struct.unpack_from(e_fmt, payload, pos)
+              end = strtab.find(b"\x00", strx)
+              if end != -1 and strtab[strx:end] == b"_unwind_protect_impl":
+                  found = True
+                  break
+
+          if not found:
+              sys.exit(f"ERROR: {name} archive index in {path} does not export '_unwind_protect_impl'")
+          print(f"Verified BSD archive index ({name}, {ranlib_bytes // e_size} entries) exports '_unwind_protect_impl'")
+          PY
             echo "Verified Mach-O symbol in ${STATLIB}:"
-            printf '%s\n' "${MATCH}"
+            cat "${MATCH_FILE}"
           else
             # Windows x86_64-pc-windows-gnu (COFF): prefer Rtools nm.exe next to MinGW gcc
             RTOOLS_BIN="$(dirname "$(command -v x86_64-w64-mingw32.static.posix-gcc.exe)")"
