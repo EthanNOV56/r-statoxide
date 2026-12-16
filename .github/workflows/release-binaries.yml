@@ -58,11 +58,22 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Setup R (for R headers / Rtools on Windows)
-        if: runner.os == 'Windows'
+      - name: Setup R (for R headers and Windows Rtools)
         uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
+
+      - name: Resolve R_INCLUDE_DIR
+        shell: bash
+        run: |
+          set -euo pipefail
+          R_INC="$(Rscript -e 'cat(normalizePath(R.home("include"), winslash = "/", mustWork = TRUE))' | tr -d '\r')"
+          if [ -z "${R_INC}" ] || [ ! -f "${R_INC}/Rinternals.h" ]; then
+            echo "ERROR: Rinternals.h not found in resolved R_INCLUDE_DIR='${R_INC}'" >&2
+            exit 1
+          fi
+          echo "Resolved R_INCLUDE_DIR=${R_INC}"
+          echo "R_INCLUDE_DIR=${R_INC}" >> "${GITHUB_ENV}"
 
       - name: Install cross for Linux ARM64
         if: matrix.use_cross
@@ -72,10 +83,21 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           if [ "${{ runner.os }}" = "macOS" ]; then
             export MACOSX_DEPLOYMENT_TARGET=11.0
           fi
           if [ "${{ matrix.use_cross }}" = "true" ]; then
+            R_INC_STAGE="$(mktemp -d /tmp/r-include.XXXXXX)"
+            trap 'rm -rf "${R_INC_STAGE}"' EXIT
+            cp -RL "${R_INCLUDE_DIR}/." "${R_INC_STAGE}/"
+            chmod -R u+w,a+rX "${R_INC_STAGE}"
+            # cross's Ubuntu 16.04 GCC 5.4.0 does not support C23 fixed-underlying-type enums
+            # (`typedef enum :int`), which newer R Rconfig.h headers may enable via HAVE_ENUM_BASE_TYPE.
+            if [ -f "${R_INC_STAGE}/Rconfig.h" ]; then
+              sed -i 's/^[[:space:]]*#[[:space:]]*define[[:space:]]\+HAVE_ENUM_BASE_TYPE.*/\/* #undef HAVE_ENUM_BASE_TYPE *\//' "${R_INC_STAGE}/Rconfig.h"
+            fi
+            export CROSS_CONTAINER_OPTS="-v ${R_INC_STAGE}:/r-include:ro -e R_INCLUDE_DIR=/r-include"
             cross build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
           else
             cargo build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
@@ -85,12 +107,72 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           LIBDIR="src/rust/target/${{ matrix.target }}/release"
           mkdir -p "${LIBDIR}/libgcc_mock"
           touch "${LIBDIR}/libgcc_mock/libgcc_eh.a"
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
-          export LIBRARY_PATH="${LIBRARY_PATH};${PWD}/${LIBDIR}/libgcc_mock"
+          export CC_x86_64_pc_windows_gnu="x86_64-w64-mingw32.static.posix-gcc.exe"
+          RTOOLS_BIN="$(dirname "$(command -v x86_64-w64-mingw32.static.posix-gcc.exe)")"
+          if [ -x "${RTOOLS_BIN}/ar.exe" ]; then
+            export AR_x86_64_pc_windows_gnu="$(cygpath -m "${RTOOLS_BIN}/ar.exe")"
+          fi
+          MOCK_DIR="$(cygpath -m "${PWD}/${LIBDIR}/libgcc_mock")"
+          export LIBRARY_PATH="${LIBRARY_PATH:+${LIBRARY_PATH};}${MOCK_DIR}"
           cargo build --release --lib --target ${{ matrix.target }} --manifest-path src/rust/Cargo.toml
+
+      - name: Verify unwind_protect_impl symbol in static library
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATLIB="src/rust/target/${{ matrix.target }}/release/libstatoxide_r.a"
+          if [ ! -f "${STATLIB}" ]; then
+            echo "ERROR: Static library not found at ${STATLIB}" >&2
+            exit 1
+          fi
+
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            # Architecture-independent ELF checks (works for both x86_64 and aarch64 archives)
+            MATCH="$(readelf -sW "${STATLIB}" | awk '$4 == "FUNC" && $5 == "GLOBAL" && $(NF-1) != "UND" && $NF == "unwind_protect_impl" { print }')"
+            if [ -z "${MATCH}" ]; then
+              echo "ERROR: Defined global FUNC symbol 'unwind_protect_impl' missing from ${STATLIB}" >&2
+              readelf -sW "${STATLIB}" | grep -E 'unwind_protect_impl' || true
+              exit 1
+            fi
+            INDEX_MATCH="$(readelf -c "${STATLIB}" | awk 'NF == 1 && $1 == "unwind_protect_impl" { print }')"
+            if [ -z "${INDEX_MATCH}" ]; then
+              echo "ERROR: Archive index for ${STATLIB} does not export 'unwind_protect_impl'" >&2
+              exit 1
+            fi
+            echo "Verified ELF symbol and archive index in ${STATLIB}:"
+            printf '%s\n' "${MATCH}"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            # Apple Mach-O prepends '_' to C symbols; verify global defined text symbol ('T')
+            MATCH="$(nm -g "${STATLIB}" | awk 'NF >= 3 && $2 == "T" && $3 == "_unwind_protect_impl" { print }')"
+            if [ -z "${MATCH}" ]; then
+              echo "ERROR: Defined global text symbol '_unwind_protect_impl' missing from ${STATLIB}" >&2
+              nm -g "${STATLIB}" | grep -E 'unwind_protect_impl' || true
+              exit 1
+            fi
+            echo "Verified Mach-O symbol in ${STATLIB}:"
+            printf '%s\n' "${MATCH}"
+          else
+            # Windows x86_64-pc-windows-gnu (COFF): prefer Rtools nm.exe next to MinGW gcc
+            RTOOLS_BIN="$(dirname "$(command -v x86_64-w64-mingw32.static.posix-gcc.exe)")"
+            if [ -x "${RTOOLS_BIN}/nm.exe" ]; then
+              NM_BIN="${RTOOLS_BIN}/nm.exe"
+            else
+              NM_BIN="nm"
+            fi
+            MATCH="$("${NM_BIN}" -g --defined-only "${STATLIB}" | tr -d '\r' | awk 'NF >= 3 && $2 == "T" && ($3 == "unwind_protect_impl" || $3 == "_unwind_protect_impl") { print }')"
+            if [ -z "${MATCH}" ]; then
+              echo "ERROR: Defined global text symbol 'unwind_protect_impl' missing from ${STATLIB}" >&2
+              "${NM_BIN}" -g "${STATLIB}" | tr -d '\r' | grep -E 'unwind_protect_impl' || true
+              exit 1
+            fi
+            echo "Verified COFF symbol in ${STATLIB}:"
+            printf '%s\n' "${MATCH}"
+          fi
 
       - name: Package static archive and compute SHA-256
         shell: bash
@@ -147,6 +229,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
           files: |
             artifacts/libstatoxide_r-*.tar.xz
             artifacts/lib-sums.tsv
