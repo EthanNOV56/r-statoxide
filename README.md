@@ -47,10 +47,10 @@ Community binary distribution via [R-multiverse](https://community.r-multiverse.
 
 ## Dual-Layer API & Quickstarts
 
-`statoxide` ships a **dual-layer R API** (**109** exported symbols in `NAMESPACE`):
+`statoxide` ships a **dual-layer R API** (**119** exported symbols in `NAMESPACE` on the development tree; **109** in shipped `0.4.0` before unreleased multi-stage `so$infer` additions):
 
-1. **Idiomatic top-level `so_*()` estimators (107 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
-2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **141** domain bindings across all **15** active domains plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
+1. **Idiomatic top-level `so_*()` estimators (117 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_ols_stage`, `so_infer_logit_stage`, `so_infer_generated`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
+2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **151** domain bindings across all **15** active domains (**14** shipped in `0.4.0` + unreleased `so$infer`) plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.
 
 ### 1. OLS with HC3 Robust Standard Errors & Prediction Intervals
 
@@ -167,7 +167,7 @@ so$infer$explain(lift, vcov = "cr0")  # support, leaves, denominator checks, dia
 | Kernel | **Linear Algebra** | `so$linalg` (3) | `so$linalg$`: `col_piv_qr_ls`, `svd`, `cholesky_solve` |
 | Kernel | **Formula Engine** | `so$formula` (1) | `so_materialize_formula` (`so$formula$materialize`) |
 | Kernel | **Optimization** | `so$optim` (11) | `so_brent_root`, `so_brent_min`, `so_lbfgs_b`, `so_nelder_mead`, `so_solve_qp` (also `so$optim$qp`), `so_solve_lp`, `so_nnls`, `so_elastic_net_cd`, `so_project_simplex`, `so_solve_quantile_lp` |
-| Kernel | **Composable Inference** *(unreleased)* | `so$infer` (11) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_mean`, `so_infer_mean_values`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain` (+ `Ops.so_infer_estimate`) |
+| Kernel | **Composable Inference** *(unreleased)* | `so$infer` (21) | `so_infer_sample`, `so_infer_sample_from_ids`, `so_infer_select`, `so_infer_filter`, `so_infer_ols`, `so_infer_ols_xy`, `so_infer_fit_ols`, `so_infer_fit_ols_xy`, `so_infer_fit_logit`, `so_infer_fit_logit_xy`, `so_infer_predict`, `so_infer_predict_table`, `so_infer_mean`, `so_infer_mean_values`, `so_infer_mean_generated`, `so_infer_residual_mean`, `so_infer_residual_mean_values`, `so_infer_ols_columns`, `so_infer_from_contributions`, `so_infer_infer`, `so_infer_explain` (+ `Ops`/`coef`/`print` S3 methods) |
 | Domain | **Statistics** | `so$stats` (8) | `so_t_test` (`t_test_one_sample`, `t_test_two_sample`, `t_test_paired`), `so_ks_test`, `so_pearson_corr`, `so_spearman_corr`, `so_shapiro_test`, `so_describe` |
 | Domain | **Regression** | `so$reg` (6) | `so_ols`, `so_ols_fit`, `so_glm`, `so_glm_fit`, `so_ridge`, `so_lasso` |
 | Domain | **Panel Econometrics** | `so$panel` (7) | `so_feols`, `so_feols_fit` (plus shared `so_iv_2sls`, `so_did_twfe`, `so_did_cs`, `so_rd_sharp`, `so_synth_control`) |
@@ -178,9 +178,9 @@ so$infer$explain(lift, vcov = "cr0")  # support, leaves, denominator checks, dia
 | Domain | **Multivariate** | `so$multivar` (15) | `so_pca`, `so_fa`, `so_cca`, `so_gmm`, `so_lda`, `so_qda`, `so_manova`, `so_hotelling_t2`, `so_pls`, `so_fast_ica`, `so_ledoit_wolf`, `so_graphical_lasso`, `so_mardia_test`, `so_box_m`, `so_sem` |
 | Domain | **Bayesian PPL** | `so$bayes` (16) | `so_bayes_model`, `so_sample_nuts`, `so_sample_hmc`, `so_fit_advi`, `so_fit_laplace`, `so_fit_pathfinder`, `so_sample_smc`, `so_rhat`, `so_ess_bulk`, `so_ess_tail`, `so_psis_loo`, `so_waic`, `so_bayes_summary`, `so_bayes_draws`, `so_bayes_lm`, `so_bayes_logit` |
 
-**Core & S3 Utilities (7 additional exports):** `so`, `as_so_table`, `so_version`, `so_info`, `so_ingest_table_summary`, `so_tidy`, `so_glance` (**109** total exported symbols; **144** callable entries in `so` including `so$version`, `so$info`, `so$ingest_table_summary`).
+**Core & S3 Utilities (7 additional exports):** `so`, `as_so_table`, `so_version`, `so_info`, `so_ingest_table_summary`, `so_tidy`, `so_glance` (**119** total exported symbols; **154** callable entries in `so` including `so$version`, `so$info`, `so$ingest_table_summary`).
 
-**S3 Generics (11 generics, 31 user-facing methods):** `print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `as_so_table()`, plus lazy `broom::tidy()` / `broom::glance()` dispatch.
+**S3 Generics (14 generics, 43 user-facing methods):** `print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`, plus locked `$<-` / `[[<-` guards and lazy `broom::tidy()` / `broom::glance()` dispatch.
 
 ---
 

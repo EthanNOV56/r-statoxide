@@ -19,6 +19,27 @@ wrap_infer_estimate <- function(handle) {
   )
 }
 
+wrap_infer_ols_stage <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_ols_stage"
+  )
+}
+
+wrap_infer_logit_stage <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_logit_stage"
+  )
+}
+
+wrap_infer_generated <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_generated"
+  )
+}
+
 require_infer_sample <- function(sample, arg = "sample") {
   if (!inherits(sample, "so_infer_sample")) {
     stop(sprintf("`%s` must be a `so_infer_sample` object.", arg), call. = FALSE)
@@ -33,20 +54,87 @@ require_infer_estimate <- function(estimate, arg = "estimate") {
   estimate
 }
 
+require_infer_stage <- function(stage, arg = "stage") {
+  if (!inherits(stage, "so_infer_ols_stage") && !inherits(stage, "so_infer_logit_stage")) {
+    stop(
+      sprintf("`%s` must be a `so_infer_ols_stage` or `so_infer_logit_stage` object.", arg),
+      call. = FALSE
+    )
+  }
+  stage
+}
+
+require_infer_generated <- function(predicted, arg = "predicted") {
+  if (!inherits(predicted, "so_infer_generated")) {
+    stop(sprintf("`%s` must be a `so_infer_generated` object.", arg), call. = FALSE)
+  }
+  predicted
+}
+
+require_pos_1based_int <- function(x, name = "term_index") {
+  if (!is_strict_scalar_num(x) || is.na(x) || !is.finite(x) ||
+      x != trunc(x) || x < 1 || x > .Machine$integer.max) {
+    stop(sprintf("`%s` must be a 1-based positive integer.", name), call. = FALSE)
+  }
+  as.integer(x)
+}
+
+ensure_strict_real_vec <- function(x, name = "x") {
+  if (is.object(x) || is.factor(x) || is.logical(x) || is.character(x) ||
+      is.list(x) || (!is.null(dim(x)) && length(dim(x)) > 1L)) {
+    stop(
+      sprintf(
+        "`%s` must be an unclassed 1D numeric vector (not S3 object, factor, logical, character, or multi-dimensional array).",
+        name
+      ),
+      call. = FALSE
+    )
+  }
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.integer(x)) {
+    if (anyNA(x)) {
+      stop(sprintf("Missing value (NA_integer_) in integer `%s`.", name), call. = FALSE)
+    }
+    return(as.double(x))
+  }
+  stop(sprintf("`%s` must be an unclassed 1D numeric vector.", name), call. = FALSE)
+}
+
+ensure_strict_real_matrix <- function(x, name = "x") {
+  if (!is.matrix(x) || is.object(x) || is.factor(x) || is.logical(x) || is.character(x)) {
+    stop(sprintf("`%s` must be an unclassed 2D numeric matrix.", name), call. = FALSE)
+  }
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.integer(x)) {
+    if (anyNA(x)) {
+      stop(sprintf("Missing value (NA_integer_) in integer matrix `%s`.", name), call. = FALSE)
+    }
+    out <- as.double(x)
+    dim(out) <- dim(x)
+    return(out)
+  }
+  stop(sprintf("`%s` must be an unclassed 2D numeric matrix.", name), call. = FALSE)
+}
+
 is_strict_scalar_num <- function(x) {
-  is.numeric(x) && !is.logical(x) && length(x) == 1L
+  !is.object(x) && is.numeric(x) && !is.logical(x) && length(x) == 1L &&
+    (is.null(dim(x)) || length(dim(x)) == 1L)
 }
 
 require_strict_scalar_num <- function(x, name) {
   if (!is_strict_scalar_num(x)) {
-    stop(sprintf("`%s` must be a length-1 numeric scalar.", name), call. = FALSE)
+    stop(sprintf("`%s` must be an unclassed length-1 numeric scalar.", name), call. = FALSE)
   }
   as.double(x)
 }
 
 require_scalar_string <- function(x, name) {
-  if (!is.character(x) || length(x) != 1L || is.na(x)) {
-    stop(sprintf("`%s` must be a non-missing length-1 character string.", name), call. = FALSE)
+  if (is.object(x) || !is.character(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be an unclassed non-missing length-1 character string.", name), call. = FALSE)
   }
   x
 }
@@ -259,13 +347,10 @@ so_infer_ols <- function(sample, formula, term, data = NULL, where = NULL, unit 
 #' @export
 so_infer_ols_xy <- function(sample, x, y, term_index) {
   require_infer_sample(sample)
-  if (!is_strict_scalar_num(term_index) || is.na(term_index) || !is.finite(term_index) ||
-      term_index != trunc(term_index) || term_index < 1 || term_index > .Machine$integer.max) {
-    stop("`term_index` must be a 1-based positive integer.", call. = FALSE)
-  }
-  x_mat <- ensure_real_matrix(x, "x")
-  y_vec <- ensure_real_vec(y, "y")
-  est_handle <- sample$.handle$ols_xy(x_mat, y_vec, as.integer(term_index))
+  idx_1 <- require_pos_1based_int(term_index, "term_index")
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  y_vec <- ensure_strict_real_vec(y, "y")
+  est_handle <- sample$.handle$ols_xy(x_mat, y_vec, idx_1)
   wrap_infer_estimate(est_handle)
 }
 
@@ -305,8 +390,258 @@ so_infer_mean <- function(sample, column, where = NULL, data = NULL, unit = NULL
 #' @export
 so_infer_mean_values <- function(sample, y) {
   require_infer_sample(sample)
-  y_vec <- ensure_real_vec(y, "y")
+  y_vec <- ensure_strict_real_vec(y, "y")
   wrap_infer_estimate(sample$.handle$mean_values(y_vec))
+}
+
+#' Fit a First-Stage Full-Rank OLS Provider via Formula (`so-infer`)
+#'
+#' Fits an immutable first-stage OLS model in Rust (`MissingPolicy::Raise`)
+#' after verifying unit ID alignment and optional selection-first `where`
+#' filtering. The returned `"so_infer_ols_stage"` retains purely Rust-owned
+#' state with zero R table references.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param formula An R formula or formula string (raw-numeric OLS subset).
+#' @param data Optional tabular override aligned with `sample`.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_ols_stage"`.
+#' @export
+so_infer_fit_ols <- function(sample, formula, data = NULL, where = NULL, unit = NULL) {
+  require_infer_sample(sample)
+  f_str <- canonicalize_formula(formula)
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  stage_handle <- sample$.handle$fit_ols_formula(
+    resolved$table,
+    resolved$unit,
+    f_str,
+    w$col,
+    w$mask
+  )
+  wrap_infer_ols_stage(stage_handle)
+}
+
+#' Fit a First-Stage Full-Rank OLS Provider from Matrix and Response (`so-infer`)
+#'
+#' Fits an immutable first-stage OLS model directly on column-major numeric
+#' design matrix `x` and response vector `y` aligned with `sample`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param x Numeric design matrix (`m x p`) aligned with `sample`.
+#' @param y Numeric response vector of length `m`.
+#' @param label Descriptive stage label (default `"ols_stage"`).
+#' @returns An S3 object of class `"so_infer_ols_stage"`.
+#' @export
+so_infer_fit_ols_xy <- function(sample, x, y, label = "ols_stage") {
+  require_infer_sample(sample)
+  lbl <- require_scalar_string(label, "label")
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_ols_stage(sample$.handle$fit_ols_xy(x_mat, y_vec, lbl))
+}
+
+#' Fit a First-Stage Canonical Bernoulli Logit Provider via Formula (`so-infer`)
+#'
+#' Fits an immutable unpenalized canonical Bernoulli logistic regression stage
+#' via column-equilibrated damped QR-Newton in Rust after verifying unit ID
+#' alignment and optional selection-first `where` filtering.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param formula An R formula or formula string with binary response (`0`/`1`).
+#' @param data Optional tabular override aligned with `sample`.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_logit_stage"`.
+#' @export
+so_infer_fit_logit <- function(sample, formula, data = NULL, where = NULL, unit = NULL) {
+  require_infer_sample(sample)
+  f_str <- canonicalize_formula(formula)
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  stage_handle <- sample$.handle$fit_logit_formula(
+    resolved$table,
+    resolved$unit,
+    f_str,
+    w$col,
+    w$mask
+  )
+  wrap_infer_logit_stage(stage_handle)
+}
+
+#' Fit a First-Stage Canonical Bernoulli Logit Provider from Matrix and Response (`so-infer`)
+#'
+#' Fits an immutable unpenalized canonical Bernoulli logistic regression stage
+#' directly on column-major numeric design matrix `x` and binary response `y`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param x Numeric design matrix (`m x p`) aligned with `sample`.
+#' @param y Binary numeric response vector (`0`/`1`) of length `m`.
+#' @param label Descriptive stage label (default `"logit_stage"`).
+#' @returns An S3 object of class `"so_infer_logit_stage"`.
+#' @export
+so_infer_fit_logit_xy <- function(sample, x, y, label = "logit_stage") {
+  require_infer_sample(sample)
+  lbl <- require_scalar_string(label, "label")
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_logit_stage(sample$.handle$fit_logit_xy(x_mat, y_vec, lbl))
+}
+
+#' Predict a Generated Column from a Fitted Stage and Design Matrix (`so-infer`)
+#'
+#' Generates predictions bound to the stage's reverse-mode first-order pullback
+#' on `sample` for observed or counterfactual design matrix `x` without refitting.
+#'
+#' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
+#' @param sample A `"so_infer_sample"` handle on the same root sample.
+#' @param x Numeric design matrix (`m_eval x p`) aligned with `sample`.
+#' @returns An S3 object of class `"so_infer_generated"`.
+#' @export
+so_infer_predict <- function(stage, sample, x) {
+  require_infer_stage(stage)
+  require_infer_sample(sample)
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  wrap_infer_generated(stage$.handle$predict(sample$.handle, x_mat))
+}
+
+#' Predict a Generated Column from a Formula-Fitted Stage and Table (`so-infer`)
+#'
+#' Verifies unit ID alignment and projects strictly the stage's required
+#' predictor columns on active rows, supporting counterfactual tables that omit
+#' the Stage-1 response column.
+#'
+#' @param stage A formula-fitted `"so_infer_ols_stage"` or `"so_infer_logit_stage"`.
+#' @param sample A `"so_infer_sample"` handle on the same root sample.
+#' @param data Optional tabular override aligned with `sample` (e.g. counterfactual data).
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_generated"`.
+#' @export
+so_infer_predict_table <- function(stage, sample, data = NULL, where = NULL, unit = NULL) {
+  require_infer_stage(stage)
+  require_infer_sample(sample)
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  col_handle <- stage$.handle$predict_table(
+    sample$.handle,
+    resolved$table,
+    resolved$unit,
+    w$col,
+    w$mask
+  )
+  wrap_infer_generated(col_handle)
+}
+
+#' Compute the Composable Mean of a Generated Column (`so-infer`)
+#'
+#' Propagates both evaluation-sample variation and Stage-1 parameter uncertainty
+#' via reverse-mode adjoint pullback.
+#'
+#' @param predicted A `"so_infer_generated"` handle.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_mean_generated <- function(predicted) {
+  require_infer_generated(predicted)
+  wrap_infer_estimate(predicted$.handle$mean_generated())
+}
+
+#' Compute a Composable Residual Mean from a Generated Column and Table Column (`so-infer`)
+#'
+#' Evaluates `mean(table[[column]] - predicted)` propagating Stage-1 uncertainty
+#' after verifying unit ID alignment, `where` filtering, and exact row-selection
+#' match against `predicted`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param predicted A `"so_infer_generated"` handle matching the active selection.
+#' @param column Character name of the numeric response column in the table.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param data Optional tabular override aligned with `sample`.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_residual_mean <- function(
+  sample,
+  predicted,
+  column,
+  where = NULL,
+  data = NULL,
+  unit = NULL
+) {
+  require_infer_sample(sample)
+  require_infer_generated(predicted)
+  col_str <- require_scalar_string(column, "column")
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  est_handle <- sample$.handle$residual_mean_column(
+    predicted$.handle,
+    resolved$table,
+    resolved$unit,
+    col_str,
+    w$col,
+    w$mask
+  )
+  wrap_infer_estimate(est_handle)
+}
+
+#' Compute a Composable Residual Mean from a Generated Column and Numeric Vector (`so-infer`)
+#'
+#' Evaluates `mean(y - predicted)` propagating upstream Stage-1 uncertainty.
+#'
+#' @param predicted A `"so_infer_generated"` handle.
+#' @param y Numeric response vector aligned with `predicted`.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_residual_mean_values <- function(predicted, y) {
+  require_infer_generated(predicted)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_estimate(predicted$.handle$residual_mean_values(y_vec))
+}
+
+#' Fit Stage-2 OLS over Fixed and Generated Columns (`so-infer`)
+#'
+#' Fits full-rank OLS over a non-empty `list` of fixed 1D numeric vectors and/or
+#' `"so_infer_generated"` objects aligned with `sample`, propagating upstream
+#' first-order uncertainty for the 1-based `term_index` regressor.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param columns Non-empty `list` whose elements are 1D numeric vectors or
+#'   `"so_infer_generated"` objects aligned with `sample`.
+#' @param y Numeric response vector aligned with `sample`.
+#' @param term_index Positive 1-based integer column index into `columns`.
+#' @param label Optional descriptive leaf label (defaults to `"ols_columns[k]"`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_ols_columns <- function(sample, columns, y, term_index, label = NULL) {
+  require_infer_sample(sample)
+  if (!is.list(columns) || is.data.frame(columns) || inherits(columns, "so_infer_generated") ||
+      length(columns) == 0L) {
+    stop(
+      "`columns` must be a non-empty list of 1D numeric vectors and/or `so_infer_generated` objects.",
+      call. = FALSE
+    )
+  }
+  idx_1 <- require_pos_1based_int(term_index, "term_index")
+  lbl <- if (is.null(label)) {
+    sprintf("ols_columns[%d]", idx_1)
+  } else {
+    require_scalar_string(label, "label")
+  }
+  y_vec <- ensure_strict_real_vec(y, "y")
+
+  builder <- InferDesignColumnsHandle$new()
+  for (j in seq_along(columns)) {
+    item <- columns[[j]]
+    if (inherits(item, "so_infer_generated")) {
+      require_infer_generated(item)
+      builder$push_generated(item$.handle)
+    } else {
+      col_vec <- ensure_strict_real_vec(item, sprintf("columns[[%d]]", j))
+      builder$push_fixed(col_vec, as.integer(j))
+    }
+  }
+  wrap_infer_estimate(sample$.handle$ols_columns(builder, y_vec, idx_1, lbl))
 }
 
 #' Construct a Custom Leaf Estimate from Signed Unit Contributions (`so-infer`)
@@ -324,7 +659,7 @@ so_infer_from_contributions <- function(sample, value, signed, label = "custom")
   require_infer_sample(sample)
   val <- require_strict_scalar_num(value, "value")
   lbl <- require_scalar_string(label, "label")
-  c_vec <- ensure_real_vec(signed, "signed")
+  c_vec <- ensure_strict_real_vec(signed, "signed")
   wrap_infer_estimate(sample$.handle$from_contributions(val, c_vec, lbl))
 }
 
@@ -522,4 +857,47 @@ print.so_infer_explanation <- function(x, ...) {
     }
   }
   invisible(x)
+}
+
+#' @export
+print.so_infer_ols_stage <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_ols_stage: label='%s', n_selected=%d, n_features=%d>\n",
+    x$.handle$label(),
+    x$.handle$n_selected(),
+    x$.handle$n_features()
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_logit_stage <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_logit_stage: label='%s', n_selected=%d, n_features=%d>\n",
+    x$.handle$label(),
+    x$.handle$n_selected(),
+    x$.handle$n_features()
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_generated <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_generated: label='%s', n_selected=%d, n_root=%d>\n",
+    x$.handle$label(),
+    x$.handle$n_selected(),
+    x$.handle$n_root()
+  ))
+  invisible(x)
+}
+
+#' @export
+coef.so_infer_ols_stage <- function(object, ...) {
+  object$.handle$coefficients()
+}
+
+#' @export
+coef.so_infer_logit_stage <- function(object, ...) {
+  object$.handle$coefficients()
 }

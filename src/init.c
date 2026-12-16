@@ -1224,6 +1224,21 @@ SEXP savvy_HistGbdtRegHandle_predict__impl(SEXP self__, SEXP c_arg__x) {
     return handle_result(res);
 }
 
+SEXP savvy_InferDesignColumnsHandle_new__impl(void) {
+    SEXP res = savvy_InferDesignColumnsHandle_new__ffi();
+    return handle_result(res);
+}
+
+SEXP savvy_InferDesignColumnsHandle_push_fixed__impl(SEXP self__, SEXP c_arg__col, SEXP c_arg__col_index_1based) {
+    SEXP res = savvy_InferDesignColumnsHandle_push_fixed__ffi(self__, c_arg__col, c_arg__col_index_1based);
+    return handle_result(res);
+}
+
+SEXP savvy_InferDesignColumnsHandle_push_generated__impl(SEXP self__, SEXP c_arg__col) {
+    SEXP res = savvy_InferDesignColumnsHandle_push_generated__ffi(self__, c_arg__col);
+    return handle_result(res);
+}
+
 SEXP savvy_InferEstimateHandle_active_clusters__impl(SEXP self__) {
     SEXP res = savvy_InferEstimateHandle_active_clusters__ffi(self__);
     return handle_result(res);
@@ -1334,8 +1349,158 @@ SEXP savvy_InferEstimateHandle_with_cr0_restriction__impl(SEXP self__, SEXP c_ar
     return handle_result(res);
 }
 
+SEXP savvy_InferGeneratedColumnHandle_err_bound__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_err_bound__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_has_two_part__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_has_two_part__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_label__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_label__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_mean_generated__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_mean_generated__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_n_root__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_n_root__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_n_selected__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_n_selected__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_residual_mean_values__impl(SEXP self__, SEXP c_arg__y) {
+    SEXP res = savvy_InferGeneratedColumnHandle_residual_mean_values__ffi(self__, c_arg__y);
+    return handle_result(res);
+}
+
+SEXP savvy_InferGeneratedColumnHandle_values__impl(SEXP self__) {
+    SEXP res = savvy_InferGeneratedColumnHandle_values__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_coefficients__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_coefficients__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_label__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_label__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_n_features__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_n_features__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_n_root__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_n_root__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_n_selected__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_n_selected__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_predict__impl(SEXP self__, SEXP c_arg__sample, SEXP c_arg__x) {
+    SEXP res = savvy_InferLogitStageHandle_predict__ffi(self__, c_arg__sample, c_arg__x);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_predict_table__impl(SEXP self__, SEXP c_arg__sample, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferLogitStageHandle_predict_table__ffi(self__, c_arg__sample, c_arg__data, c_arg__unit_col, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_predictor_columns__impl(SEXP self__) {
+    SEXP res = savvy_InferLogitStageHandle_predictor_columns__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferLogitStageHandle_same_stage__impl(SEXP self__, SEXP c_arg__other) {
+    SEXP res = savvy_InferLogitStageHandle_same_stage__ffi(self__, c_arg__other);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_coefficients__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_coefficients__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_label__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_label__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_n_features__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_n_features__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_n_root__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_n_root__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_n_selected__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_n_selected__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_predict__impl(SEXP self__, SEXP c_arg__sample, SEXP c_arg__x) {
+    SEXP res = savvy_InferOlsStageHandle_predict__ffi(self__, c_arg__sample, c_arg__x);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_predict_table__impl(SEXP self__, SEXP c_arg__sample, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferOlsStageHandle_predict_table__ffi(self__, c_arg__sample, c_arg__data, c_arg__unit_col, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_predictor_columns__impl(SEXP self__) {
+    SEXP res = savvy_InferOlsStageHandle_predictor_columns__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferOlsStageHandle_same_stage__impl(SEXP self__, SEXP c_arg__other) {
+    SEXP res = savvy_InferOlsStageHandle_same_stage__ffi(self__, c_arg__other);
+    return handle_result(res);
+}
+
 SEXP savvy_InferSampleHandle_filter_mask__impl(SEXP self__, SEXP c_arg__mask) {
     SEXP res = savvy_InferSampleHandle_filter_mask__ffi(self__, c_arg__mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fit_logit_formula__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferSampleHandle_fit_logit_formula__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__formula, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fit_logit_xy__impl(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__label) {
+    SEXP res = savvy_InferSampleHandle_fit_logit_xy__ffi(self__, c_arg__x, c_arg__y, c_arg__label);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fit_ols_formula__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferSampleHandle_fit_ols_formula__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__formula, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fit_ols_xy__impl(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__label) {
+    SEXP res = savvy_InferSampleHandle_fit_ols_xy__ffi(self__, c_arg__x, c_arg__y, c_arg__label);
     return handle_result(res);
 }
 
@@ -1384,6 +1549,11 @@ SEXP savvy_InferSampleHandle_new_from_table__impl(SEXP c_arg__data, SEXP c_arg__
     return handle_result(res);
 }
 
+SEXP savvy_InferSampleHandle_ols_columns__impl(SEXP self__, SEXP c_arg__columns, SEXP c_arg__y, SEXP c_arg__term_index, SEXP c_arg__label) {
+    SEXP res = savvy_InferSampleHandle_ols_columns__ffi(self__, c_arg__columns, c_arg__y, c_arg__term_index, c_arg__label);
+    return handle_result(res);
+}
+
 SEXP savvy_InferSampleHandle_ols_formula__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__term, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
     SEXP res = savvy_InferSampleHandle_ols_formula__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__formula, c_arg__term, c_arg__where_col, c_arg__where_mask);
     return handle_result(res);
@@ -1391,6 +1561,11 @@ SEXP savvy_InferSampleHandle_ols_formula__impl(SEXP self__, SEXP c_arg__data, SE
 
 SEXP savvy_InferSampleHandle_ols_xy__impl(SEXP self__, SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__term_index) {
     SEXP res = savvy_InferSampleHandle_ols_xy__ffi(self__, c_arg__x, c_arg__y, c_arg__term_index);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_residual_mean_column__impl(SEXP self__, SEXP c_arg__predicted, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferSampleHandle_residual_mean_column__ffi(self__, c_arg__predicted, c_arg__data, c_arg__unit_col, c_arg__column, c_arg__where_col, c_arg__where_mask);
     return handle_result(res);
 }
 
@@ -1948,6 +2123,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_HistGbdtRegHandle_fit__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_fit__impl, 11},
     {"savvy_HistGbdtRegHandle_info__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_info__impl, 1},
     {"savvy_HistGbdtRegHandle_predict__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_predict__impl, 2},
+    {"savvy_InferDesignColumnsHandle_new__impl", (DL_FUNC) &savvy_InferDesignColumnsHandle_new__impl, 0},
+    {"savvy_InferDesignColumnsHandle_push_fixed__impl", (DL_FUNC) &savvy_InferDesignColumnsHandle_push_fixed__impl, 3},
+    {"savvy_InferDesignColumnsHandle_push_generated__impl", (DL_FUNC) &savvy_InferDesignColumnsHandle_push_generated__impl, 2},
     {"savvy_InferEstimateHandle_active_clusters__impl", (DL_FUNC) &savvy_InferEstimateHandle_active_clusters__impl, 1},
     {"savvy_InferEstimateHandle_add__impl", (DL_FUNC) &savvy_InferEstimateHandle_add__impl, 2},
     {"savvy_InferEstimateHandle_add_const__impl", (DL_FUNC) &savvy_InferEstimateHandle_add_const__impl, 2},
@@ -1970,7 +2148,37 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_InferEstimateHandle_value__impl", (DL_FUNC) &savvy_InferEstimateHandle_value__impl, 1},
     {"savvy_InferEstimateHandle_with_cr0_numerical_uncertainty__impl", (DL_FUNC) &savvy_InferEstimateHandle_with_cr0_numerical_uncertainty__impl, 2},
     {"savvy_InferEstimateHandle_with_cr0_restriction__impl", (DL_FUNC) &savvy_InferEstimateHandle_with_cr0_restriction__impl, 3},
+    {"savvy_InferGeneratedColumnHandle_err_bound__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_err_bound__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_has_two_part__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_has_two_part__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_label__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_label__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_mean_generated__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_mean_generated__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_n_root__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_n_root__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_n_selected__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_n_selected__impl, 1},
+    {"savvy_InferGeneratedColumnHandle_residual_mean_values__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_residual_mean_values__impl, 2},
+    {"savvy_InferGeneratedColumnHandle_values__impl", (DL_FUNC) &savvy_InferGeneratedColumnHandle_values__impl, 1},
+    {"savvy_InferLogitStageHandle_coefficients__impl", (DL_FUNC) &savvy_InferLogitStageHandle_coefficients__impl, 1},
+    {"savvy_InferLogitStageHandle_label__impl", (DL_FUNC) &savvy_InferLogitStageHandle_label__impl, 1},
+    {"savvy_InferLogitStageHandle_n_features__impl", (DL_FUNC) &savvy_InferLogitStageHandle_n_features__impl, 1},
+    {"savvy_InferLogitStageHandle_n_root__impl", (DL_FUNC) &savvy_InferLogitStageHandle_n_root__impl, 1},
+    {"savvy_InferLogitStageHandle_n_selected__impl", (DL_FUNC) &savvy_InferLogitStageHandle_n_selected__impl, 1},
+    {"savvy_InferLogitStageHandle_predict__impl", (DL_FUNC) &savvy_InferLogitStageHandle_predict__impl, 3},
+    {"savvy_InferLogitStageHandle_predict_table__impl", (DL_FUNC) &savvy_InferLogitStageHandle_predict_table__impl, 6},
+    {"savvy_InferLogitStageHandle_predictor_columns__impl", (DL_FUNC) &savvy_InferLogitStageHandle_predictor_columns__impl, 1},
+    {"savvy_InferLogitStageHandle_same_stage__impl", (DL_FUNC) &savvy_InferLogitStageHandle_same_stage__impl, 2},
+    {"savvy_InferOlsStageHandle_coefficients__impl", (DL_FUNC) &savvy_InferOlsStageHandle_coefficients__impl, 1},
+    {"savvy_InferOlsStageHandle_label__impl", (DL_FUNC) &savvy_InferOlsStageHandle_label__impl, 1},
+    {"savvy_InferOlsStageHandle_n_features__impl", (DL_FUNC) &savvy_InferOlsStageHandle_n_features__impl, 1},
+    {"savvy_InferOlsStageHandle_n_root__impl", (DL_FUNC) &savvy_InferOlsStageHandle_n_root__impl, 1},
+    {"savvy_InferOlsStageHandle_n_selected__impl", (DL_FUNC) &savvy_InferOlsStageHandle_n_selected__impl, 1},
+    {"savvy_InferOlsStageHandle_predict__impl", (DL_FUNC) &savvy_InferOlsStageHandle_predict__impl, 3},
+    {"savvy_InferOlsStageHandle_predict_table__impl", (DL_FUNC) &savvy_InferOlsStageHandle_predict_table__impl, 6},
+    {"savvy_InferOlsStageHandle_predictor_columns__impl", (DL_FUNC) &savvy_InferOlsStageHandle_predictor_columns__impl, 1},
+    {"savvy_InferOlsStageHandle_same_stage__impl", (DL_FUNC) &savvy_InferOlsStageHandle_same_stage__impl, 2},
     {"savvy_InferSampleHandle_filter_mask__impl", (DL_FUNC) &savvy_InferSampleHandle_filter_mask__impl, 2},
+    {"savvy_InferSampleHandle_fit_logit_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_logit_formula__impl, 6},
+    {"savvy_InferSampleHandle_fit_logit_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_logit_xy__impl, 4},
+    {"savvy_InferSampleHandle_fit_ols_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_ols_formula__impl, 6},
+    {"savvy_InferSampleHandle_fit_ols_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_ols_xy__impl, 4},
     {"savvy_InferSampleHandle_from_contributions__impl", (DL_FUNC) &savvy_InferSampleHandle_from_contributions__impl, 4},
     {"savvy_InferSampleHandle_has_clusters__impl", (DL_FUNC) &savvy_InferSampleHandle_has_clusters__impl, 1},
     {"savvy_InferSampleHandle_mean_column__impl", (DL_FUNC) &savvy_InferSampleHandle_mean_column__impl, 6},
@@ -1980,8 +2188,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_InferSampleHandle_n_selected__impl", (DL_FUNC) &savvy_InferSampleHandle_n_selected__impl, 1},
     {"savvy_InferSampleHandle_new_from_ids__impl", (DL_FUNC) &savvy_InferSampleHandle_new_from_ids__impl, 2},
     {"savvy_InferSampleHandle_new_from_table__impl", (DL_FUNC) &savvy_InferSampleHandle_new_from_table__impl, 3},
+    {"savvy_InferSampleHandle_ols_columns__impl", (DL_FUNC) &savvy_InferSampleHandle_ols_columns__impl, 5},
     {"savvy_InferSampleHandle_ols_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_ols_formula__impl, 7},
     {"savvy_InferSampleHandle_ols_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_ols_xy__impl, 4},
+    {"savvy_InferSampleHandle_residual_mean_column__impl", (DL_FUNC) &savvy_InferSampleHandle_residual_mean_column__impl, 7},
     {"savvy_InferSampleHandle_select_ids__impl", (DL_FUNC) &savvy_InferSampleHandle_select_ids__impl, 2},
     {"savvy_InferSampleHandle_verify_table_ids__impl", (DL_FUNC) &savvy_InferSampleHandle_verify_table_ids__impl, 3},
     {"savvy_KmHandle_fit__impl", (DL_FUNC) &savvy_KmHandle_fit__impl, 5},

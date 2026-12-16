@@ -1,3 +1,9 @@
+# statoxide (development version)
+
+* **Composable First-Order Multi-Stage Inference (`so$infer`, Phase 1 & Phase 2):**
+  * Added `#![forbid(unsafe_code)]` `savvy` bindings for `so-infer` root samples, composable `Ops` arithmetic (`+`, `-`, `*`, `/` with reverse scalar forms), raw `hc0` and uncorrected one-way `cr0` variance reductions, structured `explain()` audit trails, ragged-list protection, and selection-first `where` projection.
+  * Added zero-math multi-stage reverse-mode pullback bindings (`so_infer_fit_ols()`, `so_infer_fit_ols_xy()`, `so_infer_fit_logit()`, `so_infer_fit_logit_xy()`, `so_infer_predict()`, `so_infer_predict_table()`, `so_infer_mean_generated()`, `so_infer_residual_mean()`, `so_infer_residual_mean_values()`, `so_infer_ols_columns()`, plus locked `so$infer$*` bindings and `print()` / `coef()` S3 methods) supporting OLS and canonical Bernoulli Logit Stage-1 providers, counterfactual `predict_table()` without response columns, residual means with two-part offset precision, and Stage-2 generated-regressor OLS with 1-based `term_index` validation.
+
 # statoxide 0.4.0
 
 Inaugural `0.4.0` public release of **statoxide** (`r-statoxide`), bringing all **14/14 StatOxide pure-Rust statistical computing domains** to R with zero statistical algorithms re-implemented in R or C.

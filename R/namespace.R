@@ -213,6 +213,43 @@ so <- make_locked_env(list(
     mean_values = function(sample, y) {
       so_infer_mean_values(sample, y = y)
     },
+    fit_ols = function(sample, formula, data = NULL, where = NULL, unit = NULL) {
+      so_infer_fit_ols(sample, formula = formula, data = data, where = where, unit = unit)
+    },
+    fit_ols_xy = function(sample, x, y, label = "ols_stage") {
+      so_infer_fit_ols_xy(sample, x = x, y = y, label = label)
+    },
+    fit_logit = function(sample, formula, data = NULL, where = NULL, unit = NULL) {
+      so_infer_fit_logit(sample, formula = formula, data = data, where = where, unit = unit)
+    },
+    fit_logit_xy = function(sample, x, y, label = "logit_stage") {
+      so_infer_fit_logit_xy(sample, x = x, y = y, label = label)
+    },
+    predict = function(stage, sample, x) {
+      so_infer_predict(stage, sample = sample, x = x)
+    },
+    predict_table = function(stage, sample, data = NULL, where = NULL, unit = NULL) {
+      so_infer_predict_table(stage, sample = sample, data = data, where = where, unit = unit)
+    },
+    mean_generated = function(predicted) {
+      so_infer_mean_generated(predicted)
+    },
+    residual_mean = function(sample, predicted, column, where = NULL, data = NULL, unit = NULL) {
+      so_infer_residual_mean(
+        sample,
+        predicted = predicted,
+        column = column,
+        where = where,
+        data = data,
+        unit = unit
+      )
+    },
+    residual_mean_values = function(predicted, y) {
+      so_infer_residual_mean_values(predicted, y = y)
+    },
+    ols_columns = function(sample, columns, y, term_index, label = NULL) {
+      so_infer_ols_columns(sample, columns = columns, y = y, term_index = term_index, label = label)
+    },
     from_contributions = function(sample, value, signed, label = "custom") {
       so_infer_from_contributions(sample, value = value, signed = signed, label = label)
     },

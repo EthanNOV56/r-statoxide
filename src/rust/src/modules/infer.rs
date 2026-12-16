@@ -1,28 +1,30 @@
-//! Native R bindings (`so$infer`) for `so-infer`, `so-stats::mean_estimate`,
-//! and `so-reg::OlsModel::{estimate, estimate_formula}` via `savvy`.
+//! Native R bindings (`so$infer`) for `so-infer`, `so-stats` (`mean_estimate`,
+//! `mean_generated`, `residual_mean_estimate`, `residual_mean_table`), and `so-reg`
+//! (`OlsModel`, `OlsStage`, `LogitModel`, `LogitStage`) via `savvy`.
 //!
 //! Zero statistical arithmetic lives here: Rust owns all root sample identity,
-//! signed contribution buffers, scalar arithmetic, denominator tracking, and
-//! HC0/CR0 reductions. Table-backed producers re-verify selected unit IDs via
-//! `Rows::verify_table_ids` before every fit; extracted `InferEstimateHandle`
-//! objects retain purely Rust-owned state independent of R table lifetimes.
+//! signed contribution buffers, scalar arithmetic, upstream pullbacks, denominator
+//! tracking, and HC0/CR0 reductions. Table-backed producers re-verify selected unit
+//! IDs via `Rows::verify_table_ids` before every operation; extracted stage,
+//! generated-column, and estimate handles retain purely Rust-owned state independent
+//! of R table lifetimes.
 
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use savvy::{
-    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    savvy, IntegerSexp, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
     OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
 use so_core::{ColumnView, MissingPolicy, OwnedColumn, Table, TableView};
 use so_formula::{Factor, Formula};
 use so_infer::{
-    Cr0RestrictionKind, DenominatorCheck, Estimate, Explanation, Inference, InferenceRequest,
-    InferenceStatus, InferenceVcov, LeafInfo, Rows, Sample,
+    Cr0RestrictionKind, DenominatorCheck, Estimate, Explanation, GeneratedColumn, Inference,
+    InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo, Rows, Sample,
 };
-use so_reg::OlsModel;
-use so_stats::mean_estimate;
+use so_reg::{DesignColumn, LogitModel, LogitStage, OlsModel, OlsStage};
+use so_stats::{mean_estimate, mean_generated, residual_mean_estimate, residual_mean_table};
 
 use crate::convert::{scalar_bool, so_err, usize_to_i32};
 use crate::na_bridge::{
@@ -61,9 +63,66 @@ fn status_str(status: InferenceStatus) -> &'static str {
     }
 }
 
+/// Reject S3-classed atomic vectors (such as `bit64::integer64`, `Date`, `POSIXct`,
+/// `difftime`, or custom S3 wrappers) so raw underlying IEEE-754 / `i32` / `LGLSXP`
+/// payloads are never silently reinterpreted. When `allow_factor` is `true`, only
+/// standard `"factor"` / `"ordered"` class vectors are accepted.
+fn reject_unsupported_s3_class(
+    class_attr: Option<Sexp>,
+    name: &str,
+    allow_factor: bool,
+) -> savvy::Result<()> {
+    let Some(cls_sexp) = class_attr else {
+        return Ok(());
+    };
+    if let Ok(cls_strs) = StringSexp::try_from(cls_sexp) {
+        let classes: Vec<&str> = cls_strs.iter().collect();
+        if allow_factor
+            && !classes.is_empty()
+            && classes.iter().all(|&c| c == "factor" || c == "ordered")
+        {
+            return Ok(());
+        }
+        let desc = classes.join(", ");
+        return Err(savvy::Error::new(format!(
+            "InvalidInput: `{name}` has unsupported S3 class ({desc}); convert explicitly to an unclassed atomic vector"
+        )));
+    }
+    Err(savvy::Error::new(format!(
+        "InvalidInput: `{name}` has an unsupported non-character `class` attribute"
+    )))
+}
+
+/// Reject multi-dimensional (`length(dim) > 1`) atomic arrays passed into 1D vector slots.
+fn reject_multidim_vector(dim_attr: Option<Sexp>, name: &str) -> savvy::Result<()> {
+    let Some(dim_sexp) = dim_attr else {
+        return Ok(());
+    };
+    if let Ok(dims) = IntegerSexp::try_from(dim_sexp) {
+        if dims.len() > 1 {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: `{name}` must be a 1D vector, got a {}D array",
+                dims.len()
+            )));
+        }
+        return Ok(());
+    }
+    Err(savvy::Error::new(format!(
+        "InvalidInput: `{name}` has an invalid `dim` attribute"
+    )))
+}
+
+/// Validate an unclassed, 1D, finite `RealSexp` slice without copying.
+fn validate_unclassed_real_vec<'a>(sexp: &'a RealSexp, name: &str) -> savvy::Result<&'a [f64]> {
+    reject_unsupported_s3_class(sexp.get_attrib("class")?, name, false)?;
+    reject_multidim_vector(sexp.get_attrib("dim")?, name)?;
+    validate_finite_real_slice(name, sexp.as_slice())
+}
+
 /// Strictly extract lossless non-missing integer IDs (`Vec<i64>`) from an R `integer`
-/// (rejecting factors and `NA_integer_`) or exact integer-valued `double` within `±2^53`
-/// (rejecting `NA_real_`, `NaN`, `±Inf`, and fractional values).
+/// (rejecting factors, S3-classed objects, multi-dim arrays, and `NA_integer_`) or exact
+/// integer-valued `double` within `±2^53` (rejecting S3 classes such as `bit64::integer64`,
+/// `Date`/`POSIXct`, `NA_real_`, `NaN`, `±Inf`, and fractional values).
 fn extract_strict_i64_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
     match sexp.into_typed() {
         TypedSexp::Integer(int_sexp) => {
@@ -76,6 +135,8 @@ fn extract_strict_i64_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
                     "`{name}` must contain non-missing integers, not a factor"
                 )));
             }
+            reject_unsupported_s3_class(int_sexp.get_attrib("class")?, name, false)?;
+            reject_multidim_vector(int_sexp.get_attrib("dim")?, name)?;
             let raw = int_sexp.as_slice();
             let mut out = Vec::with_capacity(raw.len());
             for (idx, &v) in raw.iter().enumerate() {
@@ -90,6 +151,8 @@ fn extract_strict_i64_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
             Ok(out)
         }
         TypedSexp::Real(real_sexp) => {
+            reject_unsupported_s3_class(real_sexp.get_attrib("class")?, name, false)?;
+            reject_multidim_vector(real_sexp.get_attrib("dim")?, name)?;
             let slice = validate_finite_real_slice(name, real_sexp.as_slice())?;
             let mut out = Vec::with_capacity(slice.len());
             for (idx, &v) in slice.iter().enumerate() {
@@ -118,11 +181,13 @@ fn extract_strict_i64_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
     }
 }
 
-/// Strictly extract a non-missing logical mask (`Vec<bool>`) rejecting `NA_logical_` and
-/// any non-logical R vector type.
+/// Strictly extract a non-missing logical mask (`Vec<bool>`) rejecting `NA_logical_`,
+/// S3-classed logical vectors, multi-dimensional arrays, and any non-logical R vector type.
 fn extract_strict_logical_mask(sexp: Sexp, name: &str) -> savvy::Result<Vec<bool>> {
     match sexp.into_typed() {
         TypedSexp::Logical(lgl) => {
+            reject_unsupported_s3_class(lgl.get_attrib("class")?, name, false)?;
+            reject_multidim_vector(lgl.get_attrib("dim")?, name)?;
             process_logical_slice(name, lgl.as_slice_raw(), MissingPolicy::Raise)
         }
         other => {
@@ -243,16 +308,17 @@ fn resolve_where_mask(
     Ok(None)
 }
 
-/// Apply an optional `where` mask to `rows` and `unit_ids`, returning `(active_rows, kept_local)`
-/// after re-verifying unit ID alignment on the filtered subset.
+/// Apply an optional `where` mask to `rows` and `unit_ids`, returning
+/// `(active_rows, kept_local, active_unit_ids)` after re-verifying unit ID alignment
+/// on the filtered subset.
 fn apply_verified_where(
     rows: &Rows,
     unit_col: &str,
     unit_ids: &[i64],
     mask_opt: Option<Vec<bool>>,
-) -> savvy::Result<(Rows, Option<Vec<usize>>)> {
+) -> savvy::Result<(Rows, Option<Vec<usize>>, Vec<i64>)> {
     let Some(mask) = mask_opt else {
-        return Ok((rows.clone(), None));
+        return Ok((rows.clone(), None, unit_ids.to_vec()));
     };
     let active_rows = rows.filter(&mask).map_err(so_err)?;
     let kept_local: Vec<usize> = mask
@@ -278,7 +344,7 @@ fn apply_verified_where(
     active_rows
         .verify_table_ids(&id_view, unit_col)
         .map_err(so_err)?;
-    Ok((active_rows, Some(kept_local)))
+    Ok((active_rows, Some(kept_local), active_ids))
 }
 
 /// Extract a strictly numeric finite vector from `sexp` (`REALSXP` or non-factor `INTSXP`),
@@ -292,6 +358,8 @@ fn extract_projected_numeric_raise(
 ) -> savvy::Result<Vec<f64>> {
     match sexp.into_typed() {
         TypedSexp::Real(r) => {
+            reject_unsupported_s3_class(r.get_attrib("class")?, column, false)?;
+            reject_multidim_vector(r.get_attrib("dim")?, column)?;
             let raw = r.as_slice();
             if raw.len() != expected_len {
                 return Err(savvy::Error::new(format!(
@@ -346,6 +414,8 @@ fn extract_projected_numeric_raise(
                     "column `{column}` must be numeric, not a factor"
                 )));
             }
+            reject_unsupported_s3_class(int_sexp.get_attrib("class")?, column, false)?;
+            reject_multidim_vector(int_sexp.get_attrib("dim")?, column)?;
             let raw = int_sexp.as_slice();
             if raw.len() != expected_len {
                 return Err(savvy::Error::new(format!(
@@ -404,6 +474,8 @@ fn extract_projected_column_raise(
 ) -> savvy::Result<OwnedColumn> {
     match sexp.into_typed() {
         TypedSexp::Real(r) => {
+            reject_unsupported_s3_class(r.get_attrib("class")?, col_name, false)?;
+            reject_multidim_vector(r.get_attrib("dim")?, col_name)?;
             let raw = r.as_slice();
             if raw.len() != expected_len {
                 return Err(savvy::Error::new(format!(
@@ -449,6 +521,7 @@ fn extract_projected_column_raise(
             Ok(OwnedColumn::F64(vals))
         }
         TypedSexp::Integer(int_sexp) => {
+            reject_multidim_vector(int_sexp.get_attrib("dim")?, col_name)?;
             let raw = int_sexp.as_slice();
             if raw.len() != expected_len {
                 return Err(savvy::Error::new(format!(
@@ -460,6 +533,7 @@ fn extract_projected_column_raise(
                 .get_attrib("levels")?
                 .and_then(|lv| StringSexp::try_from(lv).ok());
             if let Some(levels_sexp) = levels_opt {
+                reject_unsupported_s3_class(int_sexp.get_attrib("class")?, col_name, true)?;
                 let mut levels = Vec::with_capacity(levels_sexp.len());
                 for (idx, lv) in levels_sexp.iter().enumerate() {
                     if lv.is_na() {
@@ -507,6 +581,7 @@ fn extract_projected_column_raise(
                 }
                 Ok(OwnedColumn::Categorical { codes, levels })
             } else {
+                reject_unsupported_s3_class(int_sexp.get_attrib("class")?, col_name, false)?;
                 let n_out = kept_local.map_or(raw.len(), <[usize]>::len);
                 let mut vals = Vec::with_capacity(n_out);
                 if let Some(indices) = kept_local {
@@ -541,6 +616,8 @@ fn extract_projected_column_raise(
             }
         }
         TypedSexp::Logical(lgl_sexp) => {
+            reject_unsupported_s3_class(lgl_sexp.get_attrib("class")?, col_name, false)?;
+            reject_multidim_vector(lgl_sexp.get_attrib("dim")?, col_name)?;
             let raw = lgl_sexp.as_slice_raw();
             if raw.len() != expected_len {
                 return Err(savvy::Error::new(format!(
@@ -581,6 +658,8 @@ fn extract_projected_column_raise(
             Ok(OwnedColumn::Bool(vals))
         }
         TypedSexp::String(str_sexp) => {
+            reject_unsupported_s3_class(str_sexp.get_attrib("class")?, col_name, false)?;
+            reject_multidim_vector(str_sexp.get_attrib("dim")?, col_name)?;
             if str_sexp.len() != expected_len {
                 return Err(savvy::Error::new(format!(
                     "InvalidInput: column `{col_name}` has length {}, expected {expected_len}",
@@ -662,6 +741,107 @@ fn collect_formula_var_names(parsed: &Formula) -> Vec<String> {
         }
     }
     ordered
+}
+
+/// Validate full table shape, verify unit IDs, apply selection-first `where`, and project
+/// ONLY columns referenced by `formula` into a fresh `Table` (always retaining `active_ids`
+/// under `unit_col` if not already projected so `projected.nrows() == active_rows.len()`).
+fn project_formula_table(
+    rows: &Rows,
+    data: &ListSexp,
+    unit_col: &str,
+    formula: &str,
+    where_col: Option<&str>,
+    where_mask: Option<Sexp>,
+) -> savvy::Result<(Rows, Table)> {
+    let full_len = rows.len();
+    let unit_ids = verify_r_table_ids(rows, data, unit_col)?;
+    let mask_opt = resolve_where_mask(data, full_len, where_col, where_mask)?;
+    let (active_rows, kept_local, active_ids) =
+        apply_verified_where(rows, unit_col, &unit_ids, mask_opt)?;
+
+    let parsed = Formula::parse(formula).map_err(so_err)?;
+    let mut projected = Table::new();
+    let mut inserted_unit = false;
+    for col_name in collect_formula_var_names(&parsed) {
+        if let Ok(col_sexp) = find_column_sexp(data, &col_name) {
+            if col_name == unit_col {
+                inserted_unit = true;
+            }
+            let col = extract_projected_column_raise(
+                col_sexp,
+                &col_name,
+                full_len,
+                kept_local.as_deref(),
+            )?;
+            projected.insert(col_name, col).map_err(so_err)?;
+        }
+    }
+    if !inserted_unit {
+        projected
+            .insert(unit_col.to_owned(), OwnedColumn::I64(active_ids))
+            .map_err(so_err)?;
+    }
+    Ok((active_rows, projected))
+}
+
+/// Validate full table shape, verify unit IDs, apply selection-first `where`, and project
+/// ONLY the stage's required `predictor_columns` (plus `active_ids` under `unit_col` if
+/// absent, so `projected.nrows() == active_rows.len()` even for intercept-only formulas or
+/// missing-predictor error reporting, while omitted/NA response columns are never touched).
+fn project_predictor_table(
+    rows: &Rows,
+    data: &ListSexp,
+    unit_col: &str,
+    predictor_cols: Option<Vec<&str>>,
+    where_col: Option<&str>,
+    where_mask: Option<Sexp>,
+) -> savvy::Result<(Rows, Table)> {
+    let full_len = rows.len();
+    let unit_ids = verify_r_table_ids(rows, data, unit_col)?;
+    let mask_opt = resolve_where_mask(data, full_len, where_col, where_mask)?;
+    let (active_rows, kept_local, active_ids) =
+        apply_verified_where(rows, unit_col, &unit_ids, mask_opt)?;
+
+    let mut projected = Table::new();
+    let mut inserted_unit = false;
+    if let Some(cols) = predictor_cols {
+        for col_name in cols {
+            if let Ok(col_sexp) = find_column_sexp(data, col_name) {
+                if col_name == unit_col {
+                    inserted_unit = true;
+                }
+                let col = extract_projected_column_raise(
+                    col_sexp,
+                    col_name,
+                    full_len,
+                    kept_local.as_deref(),
+                )?;
+                projected.insert(col_name.to_owned(), col).map_err(so_err)?;
+            }
+        }
+    }
+    if !inserted_unit {
+        projected
+            .insert(unit_col.to_owned(), OwnedColumn::I64(active_ids))
+            .map_err(so_err)?;
+    }
+    Ok((active_rows, projected))
+}
+
+/// Parse a strictly positive 1-based R integer column index into a 0-based `usize`,
+/// checking `NA_integer_` (`i32::MIN`) before any conversion.
+fn parse_1based_index(raw: i32, name: &str) -> savvy::Result<usize> {
+    if is_r_na_int(raw) || raw < 1 {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a 1-based positive integer, got {raw}"
+        )));
+    }
+    usize::try_from(raw - 1).map_err(|_| {
+        savvy::Error::new(format!(
+            "`{name}` must be a 1-based positive integer, got {raw}"
+        ))
+    })
 }
 
 fn validate_not_na_real(v: f64, name: &str) -> savvy::Result<f64> {
@@ -929,6 +1109,31 @@ struct InferEstimateHandle {
 }
 
 #[savvy]
+struct InferOlsStageHandle {
+    inner: OlsStage,
+}
+
+#[savvy]
+struct InferLogitStageHandle {
+    inner: LogitStage,
+}
+
+#[savvy]
+struct InferGeneratedColumnHandle {
+    inner: GeneratedColumn,
+}
+
+enum OwnedDesignCol {
+    Fixed(Vec<f64>),
+    Generated(GeneratedColumn),
+}
+
+#[savvy]
+struct InferDesignColumnsHandle {
+    cols: Vec<OwnedDesignCol>,
+}
+
+#[savvy]
 impl InferSampleHandle {
     fn new_from_table(
         data: ListSexp,
@@ -993,26 +1198,8 @@ impl InferSampleHandle {
         where_col: Option<&str>,
         where_mask: Option<Sexp>,
     ) -> savvy::Result<InferEstimateHandle> {
-        let full_len = self.rows.len();
-        let unit_ids = verify_r_table_ids(&self.rows, &data, unit_col)?;
-        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
-        let (active_rows, kept_local) =
-            apply_verified_where(&self.rows, unit_col, &unit_ids, mask_opt)?;
-
-        let parsed = Formula::parse(formula).map_err(so_err)?;
-        let mut projected = Table::new();
-        for col_name in collect_formula_var_names(&parsed) {
-            if let Ok(col_sexp) = find_column_sexp(&data, &col_name) {
-                let col = extract_projected_column_raise(
-                    col_sexp,
-                    &col_name,
-                    full_len,
-                    kept_local.as_deref(),
-                )?;
-                projected.insert(col_name, col).map_err(so_err)?;
-            }
-        }
-
+        let (active_rows, projected) =
+            project_formula_table(&self.rows, &data, unit_col, formula, where_col, where_mask)?;
         let est = OlsModel::estimate_formula(&active_rows, &projected.as_view(), formula, term)
             .map_err(so_err)?;
         Ok(InferEstimateHandle { inner: est })
@@ -1024,19 +1211,125 @@ impl InferSampleHandle {
         y: RealSexp,
         term_index: i32,
     ) -> savvy::Result<InferEstimateHandle> {
-        if is_r_na_int(term_index) || term_index < 1 {
-            return Err(savvy::Error::new(format!(
-                "`term_index` must be a 1-based positive integer, got {term_index}"
-            )));
-        }
-        let col_idx = usize::try_from(term_index - 1).map_err(|_| {
-            savvy::Error::new(format!(
-                "`term_index` must be a 1-based positive integer, got {term_index}"
-            ))
-        })?;
+        let col_idx = parse_1based_index(term_index, "term_index")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
         let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
         let est = OlsModel::estimate(&self.rows, x_ref, y_slice, col_idx).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn fit_ols_formula(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        formula: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferOlsStageHandle> {
+        let (active_rows, projected) =
+            project_formula_table(&self.rows, &data, unit_col, formula, where_col, where_mask)?;
+        let stage = OlsModel::fit_stage_formula(&active_rows, &projected.as_view(), formula)
+            .map_err(so_err)?;
+        Ok(InferOlsStageHandle { inner: stage })
+    }
+
+    fn fit_ols_xy(
+        &self,
+        x: RealSexp,
+        y: RealSexp,
+        label: &str,
+    ) -> savvy::Result<InferOlsStageHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let stage = OlsModel::fit_stage(&self.rows, x_ref, y_slice, label).map_err(so_err)?;
+        Ok(InferOlsStageHandle { inner: stage })
+    }
+
+    fn fit_logit_formula(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        formula: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferLogitStageHandle> {
+        let (active_rows, projected) =
+            project_formula_table(&self.rows, &data, unit_col, formula, where_col, where_mask)?;
+        let stage = LogitModel::fit_stage_formula(&active_rows, &projected.as_view(), formula)
+            .map_err(so_err)?;
+        Ok(InferLogitStageHandle { inner: stage })
+    }
+
+    fn fit_logit_xy(
+        &self,
+        x: RealSexp,
+        y: RealSexp,
+        label: &str,
+    ) -> savvy::Result<InferLogitStageHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let stage = LogitModel::fit_stage(&self.rows, x_ref, y_slice, label).map_err(so_err)?;
+        Ok(InferLogitStageHandle { inner: stage })
+    }
+
+    fn residual_mean_column(
+        &self,
+        predicted: &InferGeneratedColumnHandle,
+        data: ListSexp,
+        unit_col: &str,
+        column: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let full_len = self.rows.len();
+        let unit_ids = verify_r_table_ids(&self.rows, &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local, _) =
+            apply_verified_where(&self.rows, unit_col, &unit_ids, mask_opt)?;
+
+        if !predicted.inner.rows().same_selection(&active_rows) {
+            return Err(savvy::Error::new(
+                "InvalidInput: predicted GeneratedColumn row selection or order does not match Sample selection",
+            ));
+        }
+
+        let col_sexp = find_column_sexp(&data, column)?;
+        let active_vals =
+            extract_projected_numeric_raise(col_sexp, column, full_len, kept_local.as_deref())?;
+        let mut projected = Table::new();
+        projected
+            .insert(column.to_owned(), OwnedColumn::F64(active_vals))
+            .map_err(so_err)?;
+        let est =
+            residual_mean_table(&predicted.inner, &projected.as_view(), column).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn ols_columns(
+        &self,
+        columns: &InferDesignColumnsHandle,
+        y: RealSexp,
+        term_index: i32,
+        label: &str,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(term_index, "term_index")?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let mut design_cols = Vec::with_capacity(columns.cols.len());
+        for col in &columns.cols {
+            match col {
+                OwnedDesignCol::Fixed(vals) => {
+                    design_cols.push(DesignColumn::Fixed(vals.as_slice()));
+                }
+                OwnedDesignCol::Generated(gen_col) => {
+                    design_cols.push(DesignColumn::Generated(gen_col));
+                }
+            }
+        }
+        let est = OlsModel::estimate_columns(&self.rows, &design_cols, y_slice, col_idx, label)
+            .map_err(so_err)?;
         Ok(InferEstimateHandle { inner: est })
     }
 
@@ -1051,7 +1344,7 @@ impl InferSampleHandle {
         let full_len = self.rows.len();
         let unit_ids = verify_r_table_ids(&self.rows, &data, unit_col)?;
         let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
-        let (active_rows, kept_local) =
+        let (active_rows, kept_local, _) =
             apply_verified_where(&self.rows, unit_col, &unit_ids, mask_opt)?;
 
         let col_sexp = find_column_sexp(&data, column)?;
@@ -1062,7 +1355,7 @@ impl InferSampleHandle {
     }
 
     fn mean_values(&self, y: RealSexp) -> savvy::Result<InferEstimateHandle> {
-        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
         let est = mean_estimate(&self.rows, y_slice).map_err(so_err)?;
         Ok(InferEstimateHandle { inner: est })
     }
@@ -1074,7 +1367,7 @@ impl InferSampleHandle {
         label: &str,
     ) -> savvy::Result<InferEstimateHandle> {
         let val = validate_not_na_real(value, "value")?;
-        let signed_slice = validate_finite_real_slice("signed", signed.as_slice())?;
+        let signed_slice = validate_unclassed_real_vec(&signed, "signed")?;
         let est =
             Estimate::from_contributions(&self.rows, val, signed_slice, label).map_err(so_err)?;
         Ok(InferEstimateHandle { inner: est })
@@ -1245,5 +1538,199 @@ impl InferEstimateHandle {
         let req = InferenceRequest::new(design).with_alpha(a).with_null(h0);
         let out = self.inner.explain(&req).map_err(so_err)?;
         explanation_to_r(out)
+    }
+}
+
+#[savvy]
+impl InferOlsStageHandle {
+    fn label(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.label())?.into())
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rows().n_root()))?.into())
+    }
+
+    fn n_selected(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rows().len()))?.into())
+    }
+
+    fn n_features(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_features()))?.into())
+    }
+
+    fn coefficients(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.coefficients())?.into())
+    }
+
+    fn predictor_columns(&self) -> savvy::Result<Sexp> {
+        match self.inner.predictor_columns() {
+            Some(cols) => Ok(OwnedStringSexp::try_from_slice(&cols)?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
+    fn same_stage(&self, other: &InferOlsStageHandle) -> savvy::Result<Sexp> {
+        scalar_bool(self.inner.same_stage(&other.inner))
+    }
+
+    fn predict(
+        &self,
+        sample: &InferSampleHandle,
+        x: RealSexp,
+    ) -> savvy::Result<InferGeneratedColumnHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let col = self.inner.predict(&sample.rows, x_ref).map_err(so_err)?;
+        Ok(InferGeneratedColumnHandle { inner: col })
+    }
+
+    fn predict_table(
+        &self,
+        sample: &InferSampleHandle,
+        data: ListSexp,
+        unit_col: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferGeneratedColumnHandle> {
+        let (active_rows, projected) = project_predictor_table(
+            &sample.rows,
+            &data,
+            unit_col,
+            self.inner.predictor_columns(),
+            where_col,
+            where_mask,
+        )?;
+        let col = self
+            .inner
+            .predict_table(&active_rows, &projected.as_view())
+            .map_err(so_err)?;
+        Ok(InferGeneratedColumnHandle { inner: col })
+    }
+}
+
+#[savvy]
+impl InferLogitStageHandle {
+    fn label(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.label())?.into())
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rows().n_root()))?.into())
+    }
+
+    fn n_selected(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rows().len()))?.into())
+    }
+
+    fn n_features(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_features()))?.into())
+    }
+
+    fn coefficients(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.coefficients())?.into())
+    }
+
+    fn predictor_columns(&self) -> savvy::Result<Sexp> {
+        match self.inner.predictor_columns() {
+            Some(cols) => Ok(OwnedStringSexp::try_from_slice(&cols)?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
+    fn same_stage(&self, other: &InferLogitStageHandle) -> savvy::Result<Sexp> {
+        scalar_bool(self.inner.same_stage(&other.inner))
+    }
+
+    fn predict(
+        &self,
+        sample: &InferSampleHandle,
+        x: RealSexp,
+    ) -> savvy::Result<InferGeneratedColumnHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let col = self.inner.predict(&sample.rows, x_ref).map_err(so_err)?;
+        Ok(InferGeneratedColumnHandle { inner: col })
+    }
+
+    fn predict_table(
+        &self,
+        sample: &InferSampleHandle,
+        data: ListSexp,
+        unit_col: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferGeneratedColumnHandle> {
+        let (active_rows, projected) = project_predictor_table(
+            &sample.rows,
+            &data,
+            unit_col,
+            self.inner.predictor_columns(),
+            where_col,
+            where_mask,
+        )?;
+        let col = self
+            .inner
+            .predict_table(&active_rows, &projected.as_view())
+            .map_err(so_err)?;
+        Ok(InferGeneratedColumnHandle { inner: col })
+    }
+}
+
+#[savvy]
+impl InferGeneratedColumnHandle {
+    fn label(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.label())?.into())
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rows().n_root()))?.into())
+    }
+
+    fn n_selected(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.len()))?.into())
+    }
+
+    fn values(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.values())?.into())
+    }
+
+    fn has_two_part(&self) -> savvy::Result<Sexp> {
+        scalar_bool(self.inner.values_lo().is_some())
+    }
+
+    fn err_bound(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_scalar(self.inner.err_bound())?.into())
+    }
+
+    fn mean_generated(&self) -> savvy::Result<InferEstimateHandle> {
+        let est = mean_generated(&self.inner).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn residual_mean_values(&self, y: RealSexp) -> savvy::Result<InferEstimateHandle> {
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let est = residual_mean_estimate(&self.inner, y_slice).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+}
+
+#[savvy]
+impl InferDesignColumnsHandle {
+    fn new() -> savvy::Result<Self> {
+        Ok(Self { cols: Vec::new() })
+    }
+
+    fn push_fixed(&mut self, col: RealSexp, col_index_1based: i32) -> savvy::Result<()> {
+        let _ = parse_1based_index(col_index_1based, "col_index_1based")?;
+        let col_name = format!("columns[[{col_index_1based}]]");
+        let slice = validate_unclassed_real_vec(&col, &col_name)?;
+        self.cols.push(OwnedDesignCol::Fixed(slice.to_vec()));
+        Ok(())
+    }
+
+    fn push_generated(&mut self, col: &InferGeneratedColumnHandle) -> savvy::Result<()> {
+        self.cols.push(OwnedDesignCol::Generated(col.inner.clone()));
+        Ok(())
     }
 }
