@@ -46,7 +46,8 @@ wrap_infer_resampling_plan <- function(handle, data = NULL, unit = NULL, row_sub
       .handle = handle,
       .data = data,
       .unit = unit,
-      .row_subset = row_subset
+      .row_subset = row_subset,
+      n_time_periods = function() handle$n_time_periods()
     ),
     class = "so_infer_resampling_plan"
   )
@@ -177,6 +178,21 @@ ensure_strict_real_matrix <- function(x, name = "x") {
     return(out)
   }
   stop(sprintf("`%s` must be an unclassed 2D numeric matrix.", name), call. = FALSE)
+}
+
+ensure_strict_design_matrix <- function(x, name = "x") {
+  if (is.matrix(x)) {
+    return(ensure_strict_real_matrix(x, name))
+  }
+  vec <- ensure_strict_real_vec(x, name)
+  matrix(vec, ncol = 1L)
+}
+
+require_strict_scalar_bool <- function(x, name) {
+  if (is.object(x) || !is.logical(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be a non-missing length-1 logical scalar.", name), call. = FALSE)
+  }
+  x
 }
 
 is_strict_scalar_num <- function(x) {
@@ -964,14 +980,16 @@ so_infer_stage_infer_coefs <- function(
 #'
 #' @param sample A `"so_infer_sample"` handle.
 #' @param scheme Resampling scheme: `"iid"`, `"cluster"`, `"moving_block"`,
-#'   `"circular_block"`, or `"stationary_block"` (default `"iid"`).
+#'   `"circular_block"`, `"stationary_block"`, `"panel_moving_block"`,
+#'   `"panel_circular_block"`, or `"panel_stationary_block"` (default `"iid"`).
 #' @param n_replicates Positive integer count of bootstrap replicates (default `1000L`).
 #' @param seed Non-negative exact integer seed up to `2^53` (default `0`).
-#' @param block_length Positive integer block length for `"moving_block"` and
-#'   `"circular_block"`.
+#' @param block_length Positive integer block length for `"moving_block"`,
+#'   `"circular_block"`, `"panel_moving_block"`, and `"panel_circular_block"`.
 #' @param avg_block_len Positive numeric expected block length for
-#'   `"stationary_block"`.
-#' @returns An S3 object of class `"so_infer_resampling_plan"`.
+#'   `"stationary_block"` and `"panel_stationary_block"`.
+#' @returns An S3 object of class `"so_infer_resampling_plan"` (exposing
+#'   `$n_time_periods()` for time-block and panel-time-block plans).
 #' @export
 so_infer_resampling_plan <- function(
   sample,
@@ -1030,6 +1048,147 @@ so_infer_bootstrap_mean_values <- function(plan, y) {
   require_infer_resampling_plan(plan)
   y_vec <- ensure_strict_real_vec(y, "y")
   wrap_infer_bootstrap(plan$.handle$mean_values(y_vec))
+}
+
+#' Bootstrap a Table Column Sample Standard Deviation under a Resampling Plan (`so-infer`)
+#'
+#' Evaluates the paired bootstrap sample standard deviation (`ddof = 1`) of
+#' `column` (optionally restricted to subgroup `where`) on `plan`'s shared
+#' resampled worlds using replicate-local Sterbenz anchoring.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param column Character name of the numeric column.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param data Optional tabular override aligned with `plan`.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_sd <- function(plan, column, where = NULL, data = NULL, unit = NULL) {
+  require_infer_resampling_plan(plan)
+  col_str <- require_scalar_string(column, "column")
+  resolved <- resolve_infer_table(plan, data = data, unit = unit)
+  w <- split_where_arg(where)
+  handle <- plan$.handle$sd_column(resolved$table, resolved$unit, col_str, w$col, w$mask)
+  wrap_infer_bootstrap(handle)
+}
+
+#' Bootstrap a Numeric Vector Sample Standard Deviation under a Resampling Plan (`so-infer`)
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param y Unclassed 1D numeric vector aligned with `plan`.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_sd_values <- function(plan, y) {
+  require_infer_resampling_plan(plan)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_bootstrap(plan$.handle$sd_values(y_vec))
+}
+
+#' Bootstrap an Annualized Sharpe Ratio from a Table Column (`so-infer`)
+#'
+#' Evaluates the paired block-bootstrap annualized Sharpe ratio of return column
+#' `column` on a 1D time-block plan's shared resampled worlds.
+#'
+#' @param plan A 1D time-block `"so_infer_resampling_plan"` handle.
+#' @param column Character name of the numeric return column.
+#' @param risk_free Per-period risk-free rate (default `0.0`).
+#' @param periods_per_year Positive annualization factor (default `1.0`).
+#' @param where Optional logical selector (strict subsets are rejected because
+#'   dropping intermediate dates breaks regular time spacing).
+#' @param data Optional tabular override aligned with `plan`.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_sharpe <- function(
+  plan,
+  column,
+  risk_free = 0.0,
+  periods_per_year = 1.0,
+  where = NULL,
+  data = NULL,
+  unit = NULL
+) {
+  require_infer_resampling_plan(plan)
+  col_str <- require_scalar_string(column, "column")
+  rf <- require_strict_scalar_num(risk_free, "risk_free")
+  ppy <- require_strict_scalar_num(periods_per_year, "periods_per_year")
+  resolved <- resolve_infer_table(plan, data = data, unit = unit)
+  w <- split_where_arg(where)
+  handle <- plan$.handle$sharpe_column(
+    resolved$table,
+    resolved$unit,
+    col_str,
+    rf,
+    ppy,
+    w$col,
+    w$mask
+  )
+  wrap_infer_bootstrap(handle)
+}
+
+#' Bootstrap an Annualized Sharpe Ratio from a Numeric Returns Vector (`so-infer`)
+#'
+#' @param plan A 1D time-block `"so_infer_resampling_plan"` handle.
+#' @param returns Unclassed 1D numeric returns vector aligned with `plan`.
+#' @param risk_free Per-period risk-free rate (default `0.0`).
+#' @param periods_per_year Positive annualization factor (default `1.0`).
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_sharpe_values <- function(
+  plan,
+  returns,
+  risk_free = 0.0,
+  periods_per_year = 1.0
+) {
+  require_infer_resampling_plan(plan)
+  r_vec <- ensure_strict_real_vec(returns, "returns")
+  rf <- require_strict_scalar_num(risk_free, "risk_free")
+  ppy <- require_strict_scalar_num(periods_per_year, "periods_per_year")
+  wrap_infer_bootstrap(plan$.handle$sharpe_values(r_vec, rf, ppy))
+}
+
+#' Bootstrap Lag-k Autocorrelation via Kuensch Blocks-of-Blocks from a Table Column (`so-infer`)
+#'
+#' Evaluates the paired block-bootstrap lag-`lag` autocorrelation of `column`
+#' via Kuensch's Blocks-of-Blocks paired-lag estimator (eliminating concatenated
+#' block-boundary stitch bias).
+#'
+#' @param plan A 1D time-block `"so_infer_resampling_plan"` handle.
+#' @param column Character name of the numeric series column.
+#' @param lag Positive integer lag (default `1L`).
+#' @param where Optional logical selector (strict subsets are rejected because
+#'   dropping intermediate dates destroys physical lag spacing).
+#' @param data Optional tabular override aligned with `plan`.
+#' @param unit Optional unit ID column name override.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_acf <- function(
+  plan,
+  column,
+  lag = 1L,
+  where = NULL,
+  data = NULL,
+  unit = NULL
+) {
+  require_infer_resampling_plan(plan)
+  col_str <- require_scalar_string(column, "column")
+  resolved <- resolve_infer_table(plan, data = data, unit = unit)
+  w <- split_where_arg(where)
+  handle <- plan$.handle$acf_column(resolved$table, resolved$unit, col_str, lag, w$col, w$mask)
+  wrap_infer_bootstrap(handle)
+}
+
+#' Bootstrap Lag-k Autocorrelation via Kuensch Blocks-of-Blocks from a Numeric Vector (`so-infer`)
+#'
+#' @param plan A 1D time-block `"so_infer_resampling_plan"` handle.
+#' @param series Unclassed 1D numeric series aligned with `plan`.
+#' @param lag Positive integer lag (default `1L`).
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_acf_values <- function(plan, series, lag = 1L) {
+  require_infer_resampling_plan(plan)
+  s_vec <- ensure_strict_real_vec(series, "series")
+  wrap_infer_bootstrap(plan$.handle$acf_values(s_vec, lag))
 }
 
 #' Bootstrap a Full-Rank OLS Coefficient via Formula under a Resampling Plan (`so-infer`)
@@ -1109,6 +1268,409 @@ so_infer_bootstrap_ci <- function(bootstrap, method = "bca", conf_level = 0.95) 
   method_str <- require_scalar_string(method, "method")
   lvl <- require_strict_scalar_num(conf_level, "conf_level")
   bootstrap$.handle$ci(method_str, lvl)
+}
+
+#' Extract the Raw Bootstrap Replicate Vector (`so-infer`)
+#'
+#' Returns the numeric vector of `n_replicates` bootstrap draws stored inside
+#' `bootstrap`.
+#'
+#' @param bootstrap A `"so_infer_bootstrap"` handle.
+#' @returns A numeric vector of length `n_replicates`.
+#' @export
+so_infer_bootstrap_replicates <- function(bootstrap) {
+  require_infer_bootstrap(bootstrap)
+  bootstrap$.handle$replicates()
+}
+
+#' Fit a Composable DoubleML Partially Linear Regression Estimate (`so-infer`)
+#'
+#' Cross-fits a DoubleML PLR model aligned to `sample` (automatically using
+#' cluster-grouped cross-fitting folds when `sample` carries clusters) and
+#' returns a composable `"so_infer_estimate"` handle for 1-based treatment
+#' column `target_col`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param y Unclassed 1D numeric outcome vector aligned with `sample`.
+#' @param d Unclassed 1D numeric treatment vector or 2D treatment matrix (`m x p_d`).
+#' @param x Unclassed 2D numeric confounder matrix (`m x p_x`) or 1D vector.
+#' @param target_col Positive 1-based integer treatment column index into `d` (default `1L`).
+#' @param ml_l Nuisance regressor for `E[Y|X]` (default `"ridge"`).
+#' @param ml_m Nuisance regressor for `E[D|X]` (default `"ridge"`).
+#' @param score Neyman-orthogonal PLR score: `"partialling_out"` (default) or `"iv_type"`.
+#' @param n_folds Positive integer number of cross-fitting folds (default `5L`).
+#' @param seed Non-negative exact integer seed up to `2^53` (default `42`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_dml_plr <- function(
+  sample,
+  y,
+  d,
+  x,
+  target_col = 1L,
+  ml_l = "ridge",
+  ml_m = "ridge",
+  score = "partialling_out",
+  n_folds = 5L,
+  seed = 42
+) {
+  require_infer_sample(sample)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  d_mat <- ensure_strict_design_matrix(d, "d")
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  idx_1 <- require_pos_1based_int(target_col, "target_col")
+  ml_l_str <- require_scalar_string(ml_l, "ml_l")
+  ml_m_str <- require_scalar_string(ml_m, "ml_m")
+  score_str <- require_scalar_string(score, "score")
+  handle <- sample$.handle$dml_plr(
+    y_vec,
+    d_mat,
+    x_mat,
+    idx_1,
+    ml_l_str,
+    ml_m_str,
+    score_str,
+    n_folds,
+    seed
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable DoubleML Interactive Regression Model Estimate (`so-infer`)
+#'
+#' Cross-fits a DoubleML IRM (`"ate"` or `"atte"`) model aligned to `sample`
+#' with cluster-grouped folds when clustered and exact ATTE treatment-probability
+#' orthogonality, returning a composable `"so_infer_estimate"` handle.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param y Unclassed 1D numeric outcome vector aligned with `sample`.
+#' @param d Unclassed 1D numeric binary treatment vector (`0`/`1`) aligned with `sample`.
+#' @param x Unclassed 2D numeric confounder matrix (`m x p_x`) or 1D vector.
+#' @param ml_g Nuisance outcome regressor (default `"ridge"`).
+#' @param ml_m Nuisance propensity classifier (default `"logit"`).
+#' @param score IRM estimand score: `"ate"` (default) or `"atte"`.
+#' @param trim Propensity overlap trimming bound inside `(0, 0.5)` (default `0.01`).
+#' @param n_folds Positive integer number of cross-fitting folds (default `5L`).
+#' @param seed Non-negative exact integer seed up to `2^53` (default `42`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_dml_irm <- function(
+  sample,
+  y,
+  d,
+  x,
+  ml_g = "ridge",
+  ml_m = "logit",
+  score = "ate",
+  trim = 0.01,
+  n_folds = 5L,
+  seed = 42
+) {
+  require_infer_sample(sample)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  d_vec <- ensure_strict_real_vec(d, "d")
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  ml_g_str <- require_scalar_string(ml_g, "ml_g")
+  ml_m_str <- require_scalar_string(ml_m, "ml_m")
+  score_str <- require_scalar_string(score, "score")
+  trim_val <- require_strict_scalar_num(trim, "trim")
+  handle <- sample$.handle$dml_irm(
+    y_vec,
+    d_vec,
+    x_mat,
+    ml_g_str,
+    ml_m_str,
+    score_str,
+    trim_val,
+    n_folds,
+    seed
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable Multi-Way HDFE Panel OLS Estimate via Formula (`so-infer`)
+#'
+#' Absorbs multi-way fixed effects specified in a `fixest`-style formula (e.g.
+#' `y ~ x1 + x2 | firm + year`) verified against `sample`, enforcing Conley-Taber
+#' cluster-variation guards and returning a composable `"so_infer_estimate"` for
+#' `term`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param formula An R formula or formula string (e.g. `y ~ x1 + x2 | firm + year`).
+#' @param term Exact character name of the target slope term.
+#' @param data Optional tabular override aligned with `sample`.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param unit Optional unit ID column name override.
+#' @param weights Optional non-negative numeric observation weights vector.
+#' @param drop_singletons Logical; iteratively prune fixed-effect singletons? Default `TRUE`.
+#' @param hdfe_tol Positive numeric CG demeaning tolerance (default `1e-10`).
+#' @param hdfe_max_iter Positive integer maximum CG demeaning iterations (default `10000L`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_fe_ols <- function(
+  sample,
+  formula,
+  term,
+  data = NULL,
+  where = NULL,
+  unit = NULL,
+  weights = NULL,
+  drop_singletons = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L
+) {
+  require_infer_sample(sample)
+  f_str <- canonicalize_formula(formula)
+  term_str <- require_scalar_string(term, "term")
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  ds <- require_strict_scalar_bool(drop_singletons, "drop_singletons")
+  tol_val <- require_strict_scalar_num(hdfe_tol, "hdfe_tol")
+  handle <- sample$.handle$fe_ols_formula(
+    resolved$table,
+    resolved$unit,
+    f_str,
+    term_str,
+    ds,
+    tol_val,
+    hdfe_max_iter,
+    w$col,
+    w$mask,
+    wt_vec
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable Multi-Way HDFE Panel OLS Estimate from Arrays (`so-infer`)
+#'
+#' Direct matrix escape hatch for [so_infer_fe_ols()], converting 1-based
+#' `target_col` at the R boundary.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param y Unclassed 1D numeric response vector aligned with `sample`.
+#' @param x Unclassed 2D numeric design matrix (`m x p`) or 1D vector aligned with `sample`.
+#' @param fe_groups A grouping vector or `list` of grouping vectors (or `NULL` / empty `list()`).
+#' @param target_col Positive 1-based integer slope column index into `x` (default `1L`).
+#' @param weights Optional non-negative numeric observation weights vector.
+#' @param drop_singletons Logical; iteratively prune fixed-effect singletons? Default `TRUE`.
+#' @param hdfe_tol Positive numeric CG demeaning tolerance (default `1e-10`).
+#' @param hdfe_max_iter Positive integer maximum CG demeaning iterations (default `10000L`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_fe_ols_xy <- function(
+  sample,
+  y,
+  x,
+  fe_groups,
+  target_col = 1L,
+  weights = NULL,
+  drop_singletons = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L
+) {
+  require_infer_sample(sample)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  fe_list <- if (is.null(fe_groups)) {
+    list()
+  } else if (!is.list(fe_groups)) {
+    list(fe_groups)
+  } else {
+    fe_groups
+  }
+  idx_1 <- require_pos_1based_int(target_col, "target_col")
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  ds <- require_strict_scalar_bool(drop_singletons, "drop_singletons")
+  tol_val <- require_strict_scalar_num(hdfe_tol, "hdfe_tol")
+  handle <- sample$.handle$fe_ols_xy(
+    y_vec,
+    x_mat,
+    fe_list,
+    idx_1,
+    ds,
+    tol_val,
+    hdfe_max_iter,
+    wt_vec
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable Cox Proportional Hazards Estimate from Arrays (`so-infer`)
+#'
+#' Fits an unpenalized right-censored Cox PH model (`"efron"` or `"breslow"`)
+#' aligned to `sample` with exact Lin-Wei score residuals and returns a
+#' composable `"so_infer_estimate"` (log-hazard-ratio scale) for 1-based
+#' covariate `target_col`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param time Unclassed 1D numeric survival/censoring times aligned with `sample`.
+#' @param event Event indicator vector (`0`/`1` numeric/integer or logical) aligned with `sample`.
+#' @param x Unclassed 2D numeric covariate matrix (`m x p`) or 1D vector aligned with `sample`.
+#' @param target_col Positive 1-based integer covariate column index into `x` (default `1L`).
+#' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
+#' @param strata Optional stratification vector aligned with `sample`.
+#' @param weights Optional non-negative numeric observation weights vector.
+#' @param max_iter Positive integer maximum Newton iterations (default `100L`).
+#' @param tol Positive numeric convergence tolerance (default `1e-9`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_cox_ph <- function(
+  sample,
+  time,
+  event,
+  x,
+  target_col = 1L,
+  ties = "efron",
+  strata = NULL,
+  weights = NULL,
+  max_iter = 100L,
+  tol = 1e-9
+) {
+  require_infer_sample(sample)
+  t_vec <- ensure_strict_real_vec(time, "time")
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  idx_1 <- require_pos_1based_int(target_col, "target_col")
+  ties_str <- require_scalar_string(ties, "ties")
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  tol_val <- require_strict_scalar_num(tol, "tol")
+  handle <- sample$.handle$cox_ph_xy(
+    t_vec,
+    event,
+    x_mat,
+    idx_1,
+    ties_str,
+    max_iter,
+    tol_val,
+    strata,
+    wt_vec
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable Cox Proportional Hazards Estimate via Formula (`so-infer`)
+#'
+#' Fits an unpenalized right-censored Cox PH model (`"efron"` or `"breslow"`)
+#' using a Wilkinson-Rogers RHS formula (e.g. `~ x1 + x2` or `"x1 + x2"`) and
+#' explicit `duration_col` / `event_col` table columns verified against `sample`,
+#' returning a composable `"so_infer_estimate"` for `term`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param formula An R one-sided formula or RHS formula string (e.g. `~ age + rx`).
+#' @param duration_col Character name of the duration/time column in the table.
+#' @param event_col Character name of the event indicator column in the table.
+#' @param term Exact character name of the target covariate term.
+#' @param data Optional tabular override aligned with `sample`.
+#' @param where Optional logical column name or non-missing logical mask vector.
+#' @param unit Optional unit ID column name override.
+#' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
+#' @param strata Optional stratification vector aligned with `sample`.
+#' @param weights Optional non-negative numeric observation weights vector.
+#' @param max_iter Positive integer maximum Newton iterations (default `100L`).
+#' @param tol Positive numeric convergence tolerance (default `1e-9`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_cox_ph_formula <- function(
+  sample,
+  formula,
+  duration_col,
+  event_col,
+  term,
+  data = NULL,
+  where = NULL,
+  unit = NULL,
+  ties = "efron",
+  strata = NULL,
+  weights = NULL,
+  max_iter = 100L,
+  tol = 1e-9
+) {
+  require_infer_sample(sample)
+  f_str <- canonicalize_formula(formula)
+  dur_str <- require_scalar_string(duration_col, "duration_col")
+  ev_str <- require_scalar_string(event_col, "event_col")
+  term_str <- require_scalar_string(term, "term")
+  ties_str <- require_scalar_string(ties, "ties")
+  resolved <- resolve_infer_table(sample, data = data, unit = unit)
+  w <- split_where_arg(where)
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  tol_val <- require_strict_scalar_num(tol, "tol")
+  handle <- sample$.handle$cox_ph_formula(
+    resolved$table,
+    resolved$unit,
+    f_str,
+    dur_str,
+    ev_str,
+    term_str,
+    ties_str,
+    max_iter,
+    tol_val,
+    w$col,
+    w$mask,
+    strata,
+    wt_vec
+  )
+  wrap_infer_estimate(handle)
+}
+
+#' Fit a Composable Time-Varying (Andersen-Gill) Cox Estimate (`so-infer`)
+#'
+#' Fits an unpenalized counting-process `(start, stop, event)` Cox model
+#' (`"efron"` or `"breslow"`), aggregates weighted episode Lin-Wei score
+#' residuals onto unique root subjects in `sample` via `subject_ids`, and
+#' returns a composable `"so_infer_estimate"` for 1-based covariate `target_col`.
+#'
+#' @param sample A `"so_infer_sample"` handle indexed by unique subject IDs.
+#' @param start Unclassed 1D numeric episode start times.
+#' @param stop Unclassed 1D numeric episode stop times (`stop > start`).
+#' @param event Episode event indicator vector (`0`/`1` or logical).
+#' @param x Unclassed 2D numeric episode covariate matrix (`n_ep x p`) or 1D vector.
+#' @param subject_ids Non-missing integer subject ID vector mapping each episode
+#'   row to a known unit ID in `sample`.
+#' @param target_col Positive 1-based integer covariate column index into `x` (default `1L`).
+#' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
+#' @param strata Optional episode stratification vector.
+#' @param weights Optional non-negative numeric episode weights vector.
+#' @param max_iter Positive integer maximum Newton iterations (default `100L`).
+#' @param tol Positive numeric convergence tolerance (default `1e-9`).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_cox_time_varying <- function(
+  sample,
+  start,
+  stop,
+  event,
+  x,
+  subject_ids,
+  target_col = 1L,
+  ties = "efron",
+  strata = NULL,
+  weights = NULL,
+  max_iter = 100L,
+  tol = 1e-9
+) {
+  require_infer_sample(sample)
+  s_vec <- ensure_strict_real_vec(start, "start")
+  e_vec <- ensure_strict_real_vec(stop, "stop")
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  idx_1 <- require_pos_1based_int(target_col, "target_col")
+  ties_str <- require_scalar_string(ties, "ties")
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  tol_val <- require_strict_scalar_num(tol, "tol")
+  handle <- sample$.handle$cox_time_varying(
+    s_vec,
+    e_vec,
+    event,
+    x_mat,
+    subject_ids,
+    idx_1,
+    ties_str,
+    max_iter,
+    tol_val,
+    strata,
+    wt_vec
+  )
+  wrap_infer_estimate(handle)
 }
 
 #' Extract a Composable Bayesian Posterior Estimate from InferenceData (`so-infer`)
@@ -1614,14 +2176,17 @@ print.so_infer_generated <- function(x, ...) {
 #' @export
 print.so_infer_resampling_plan <- function(x, ...) {
   cl <- x$.handle$n_clusters()
+  tp <- x$.handle$n_time_periods()
   cl_part <- if (is.null(cl)) "" else sprintf(", clusters=%d", cl)
+  tp_part <- if (is.null(tp)) "" else sprintf(", time_periods=%d", tp)
   cat(sprintf(
-    "<so_infer_resampling_plan: scheme='%s', n_units=%d, n_replicates=%d, seed=%.0f%s>\n",
+    "<so_infer_resampling_plan: scheme='%s', n_units=%d, n_replicates=%d, seed=%.0f%s%s>\n",
     x$.handle$scheme(),
     x$.handle$n_units(),
     x$.handle$n_replicates(),
     x$.handle$seed(),
-    cl_part
+    cl_part,
+    tp_part
   ))
   invisible(x)
 }

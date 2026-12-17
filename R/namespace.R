@@ -371,6 +371,52 @@ so <- make_locked_env(list(
     bootstrap_mean_values = function(plan, y) {
       so_infer_bootstrap_mean_values(plan, y = y)
     },
+    bootstrap_sd = function(plan, column, where = NULL, data = NULL, unit = NULL) {
+      so_infer_bootstrap_sd(plan, column = column, where = where, data = data, unit = unit)
+    },
+    bootstrap_sd_values = function(plan, y) {
+      so_infer_bootstrap_sd_values(plan, y = y)
+    },
+    bootstrap_sharpe = function(
+      plan,
+      column,
+      risk_free = 0.0,
+      periods_per_year = 1.0,
+      where = NULL,
+      data = NULL,
+      unit = NULL
+    ) {
+      so_infer_bootstrap_sharpe(
+        plan,
+        column = column,
+        risk_free = risk_free,
+        periods_per_year = periods_per_year,
+        where = where,
+        data = data,
+        unit = unit
+      )
+    },
+    bootstrap_sharpe_values = function(plan, returns, risk_free = 0.0, periods_per_year = 1.0) {
+      so_infer_bootstrap_sharpe_values(
+        plan,
+        returns = returns,
+        risk_free = risk_free,
+        periods_per_year = periods_per_year
+      )
+    },
+    bootstrap_acf = function(plan, column, lag = 1L, where = NULL, data = NULL, unit = NULL) {
+      so_infer_bootstrap_acf(
+        plan,
+        column = column,
+        lag = lag,
+        where = where,
+        data = data,
+        unit = unit
+      )
+    },
+    bootstrap_acf_values = function(plan, series, lag = 1L) {
+      so_infer_bootstrap_acf_values(plan, series = series, lag = lag)
+    },
     bootstrap_ols = function(plan, formula, term, data = NULL, where = NULL, unit = NULL) {
       so_infer_bootstrap_ols(
         plan,
@@ -386,6 +432,192 @@ so <- make_locked_env(list(
     },
     bootstrap_ci = function(bootstrap, method = "bca", conf_level = 0.95) {
       so_infer_bootstrap_ci(bootstrap, method = method, conf_level = conf_level)
+    },
+    bootstrap_replicates = function(bootstrap) {
+      so_infer_bootstrap_replicates(bootstrap)
+    },
+    dml_plr = function(
+      sample,
+      y,
+      d,
+      x,
+      target_col = 1L,
+      ml_l = "ridge",
+      ml_m = "ridge",
+      score = "partialling_out",
+      n_folds = 5L,
+      seed = 42
+    ) {
+      so_infer_dml_plr(
+        sample,
+        y = y,
+        d = d,
+        x = x,
+        target_col = target_col,
+        ml_l = ml_l,
+        ml_m = ml_m,
+        score = score,
+        n_folds = n_folds,
+        seed = seed
+      )
+    },
+    dml_irm = function(
+      sample,
+      y,
+      d,
+      x,
+      ml_g = "ridge",
+      ml_m = "logit",
+      score = "ate",
+      trim = 0.01,
+      n_folds = 5L,
+      seed = 42
+    ) {
+      so_infer_dml_irm(
+        sample,
+        y = y,
+        d = d,
+        x = x,
+        ml_g = ml_g,
+        ml_m = ml_m,
+        score = score,
+        trim = trim,
+        n_folds = n_folds,
+        seed = seed
+      )
+    },
+    fe_ols = function(
+      sample,
+      formula,
+      term,
+      data = NULL,
+      where = NULL,
+      unit = NULL,
+      weights = NULL,
+      drop_singletons = TRUE,
+      hdfe_tol = 1e-10,
+      hdfe_max_iter = 10000L
+    ) {
+      so_infer_fe_ols(
+        sample,
+        formula = formula,
+        term = term,
+        data = data,
+        where = where,
+        unit = unit,
+        weights = weights,
+        drop_singletons = drop_singletons,
+        hdfe_tol = hdfe_tol,
+        hdfe_max_iter = hdfe_max_iter
+      )
+    },
+    fe_ols_xy = function(
+      sample,
+      y,
+      x,
+      fe_groups,
+      target_col = 1L,
+      weights = NULL,
+      drop_singletons = TRUE,
+      hdfe_tol = 1e-10,
+      hdfe_max_iter = 10000L
+    ) {
+      so_infer_fe_ols_xy(
+        sample,
+        y = y,
+        x = x,
+        fe_groups = fe_groups,
+        target_col = target_col,
+        weights = weights,
+        drop_singletons = drop_singletons,
+        hdfe_tol = hdfe_tol,
+        hdfe_max_iter = hdfe_max_iter
+      )
+    },
+    cox_ph = function(
+      sample,
+      time,
+      event,
+      x,
+      target_col = 1L,
+      ties = "efron",
+      strata = NULL,
+      weights = NULL,
+      max_iter = 100L,
+      tol = 1e-9
+    ) {
+      so_infer_cox_ph(
+        sample,
+        time = time,
+        event = event,
+        x = x,
+        target_col = target_col,
+        ties = ties,
+        strata = strata,
+        weights = weights,
+        max_iter = max_iter,
+        tol = tol
+      )
+    },
+    cox_ph_formula = function(
+      sample,
+      formula,
+      duration_col,
+      event_col,
+      term,
+      data = NULL,
+      where = NULL,
+      unit = NULL,
+      ties = "efron",
+      strata = NULL,
+      weights = NULL,
+      max_iter = 100L,
+      tol = 1e-9
+    ) {
+      so_infer_cox_ph_formula(
+        sample,
+        formula = formula,
+        duration_col = duration_col,
+        event_col = event_col,
+        term = term,
+        data = data,
+        where = where,
+        unit = unit,
+        ties = ties,
+        strata = strata,
+        weights = weights,
+        max_iter = max_iter,
+        tol = tol
+      )
+    },
+    cox_time_varying = function(
+      sample,
+      start,
+      stop,
+      event,
+      x,
+      subject_ids,
+      target_col = 1L,
+      ties = "efron",
+      strata = NULL,
+      weights = NULL,
+      max_iter = 100L,
+      tol = 1e-9
+    ) {
+      so_infer_cox_time_varying(
+        sample,
+        start = start,
+        stop = stop,
+        event = event,
+        x = x,
+        subject_ids = subject_ids,
+        target_col = target_col,
+        ties = ties,
+        strata = strata,
+        weights = weights,
+        max_iter = max_iter,
+        tol = tol
+      )
     },
     posterior = function(idata, param) {
       so_infer_posterior(idata, param = param)

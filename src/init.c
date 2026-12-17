@@ -1234,6 +1234,11 @@ SEXP savvy_InferBootstrapEstimateHandle_add_const__impl(SEXP self__, SEXP c_arg_
     return handle_result(res);
 }
 
+SEXP savvy_InferBootstrapEstimateHandle_bias__impl(SEXP self__) {
+    SEXP res = savvy_InferBootstrapEstimateHandle_bias__ffi(self__);
+    return handle_result(res);
+}
+
 SEXP savvy_InferBootstrapEstimateHandle_ci__impl(SEXP self__, SEXP c_arg__method, SEXP c_arg__conf_level) {
     SEXP res = savvy_InferBootstrapEstimateHandle_ci__ffi(self__, c_arg__method, c_arg__conf_level);
     return handle_result(res);
@@ -1291,6 +1296,11 @@ SEXP savvy_InferBootstrapEstimateHandle_neg__impl(SEXP self__) {
 
 SEXP savvy_InferBootstrapEstimateHandle_rdiv_const__impl(SEXP self__, SEXP c_arg__k) {
     SEXP res = savvy_InferBootstrapEstimateHandle_rdiv_const__ffi(self__, c_arg__k);
+    return handle_result(res);
+}
+
+SEXP savvy_InferBootstrapEstimateHandle_replicates__impl(SEXP self__) {
+    SEXP res = savvy_InferBootstrapEstimateHandle_replicates__ffi(self__);
     return handle_result(res);
 }
 
@@ -1779,6 +1789,16 @@ SEXP savvy_InferPosteriorEstimateHandle_summary__impl(SEXP self__) {
     return handle_result(res);
 }
 
+SEXP savvy_InferResamplingPlanHandle_acf_column__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__lag, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferResamplingPlanHandle_acf_column__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__column, c_arg__lag, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferResamplingPlanHandle_acf_values__impl(SEXP self__, SEXP c_arg__series, SEXP c_arg__lag) {
+    SEXP res = savvy_InferResamplingPlanHandle_acf_values__ffi(self__, c_arg__series, c_arg__lag);
+    return handle_result(res);
+}
+
 SEXP savvy_InferResamplingPlanHandle_mean_column__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
     SEXP res = savvy_InferResamplingPlanHandle_mean_column__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__column, c_arg__where_col, c_arg__where_mask);
     return handle_result(res);
@@ -1796,6 +1816,11 @@ SEXP savvy_InferResamplingPlanHandle_n_clusters__impl(SEXP self__) {
 
 SEXP savvy_InferResamplingPlanHandle_n_replicates__impl(SEXP self__) {
     SEXP res = savvy_InferResamplingPlanHandle_n_replicates__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferResamplingPlanHandle_n_time_periods__impl(SEXP self__) {
+    SEXP res = savvy_InferResamplingPlanHandle_n_time_periods__ffi(self__);
     return handle_result(res);
 }
 
@@ -1824,8 +1849,63 @@ SEXP savvy_InferResamplingPlanHandle_scheme__impl(SEXP self__) {
     return handle_result(res);
 }
 
+SEXP savvy_InferResamplingPlanHandle_sd_column__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferResamplingPlanHandle_sd_column__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__column, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferResamplingPlanHandle_sd_values__impl(SEXP self__, SEXP c_arg__y) {
+    SEXP res = savvy_InferResamplingPlanHandle_sd_values__ffi(self__, c_arg__y);
+    return handle_result(res);
+}
+
 SEXP savvy_InferResamplingPlanHandle_seed__impl(SEXP self__) {
     SEXP res = savvy_InferResamplingPlanHandle_seed__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_InferResamplingPlanHandle_sharpe_column__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__column, SEXP c_arg__risk_free, SEXP c_arg__periods_per_year, SEXP c_arg__where_col, SEXP c_arg__where_mask) {
+    SEXP res = savvy_InferResamplingPlanHandle_sharpe_column__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__column, c_arg__risk_free, c_arg__periods_per_year, c_arg__where_col, c_arg__where_mask);
+    return handle_result(res);
+}
+
+SEXP savvy_InferResamplingPlanHandle_sharpe_values__impl(SEXP self__, SEXP c_arg__returns, SEXP c_arg__risk_free, SEXP c_arg__periods_per_year) {
+    SEXP res = savvy_InferResamplingPlanHandle_sharpe_values__ffi(self__, c_arg__returns, c_arg__risk_free, c_arg__periods_per_year);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_cox_ph_formula__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__duration_col, SEXP c_arg__event_col, SEXP c_arg__term, SEXP c_arg__ties, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__where_col, SEXP c_arg__where_mask, SEXP c_arg__strata, SEXP c_arg__weights) {
+    SEXP res = savvy_InferSampleHandle_cox_ph_formula__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__formula, c_arg__duration_col, c_arg__event_col, c_arg__term, c_arg__ties, c_arg__max_iter, c_arg__tol, c_arg__where_col, c_arg__where_mask, c_arg__strata, c_arg__weights);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_cox_ph_xy__impl(SEXP self__, SEXP c_arg__time, SEXP c_arg__event, SEXP c_arg__x, SEXP c_arg__target_col, SEXP c_arg__ties, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__strata, SEXP c_arg__weights) {
+    SEXP res = savvy_InferSampleHandle_cox_ph_xy__ffi(self__, c_arg__time, c_arg__event, c_arg__x, c_arg__target_col, c_arg__ties, c_arg__max_iter, c_arg__tol, c_arg__strata, c_arg__weights);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_cox_time_varying__impl(SEXP self__, SEXP c_arg__start, SEXP c_arg__stop, SEXP c_arg__event, SEXP c_arg__x, SEXP c_arg__subject_ids, SEXP c_arg__target_col, SEXP c_arg__ties, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__strata, SEXP c_arg__weights) {
+    SEXP res = savvy_InferSampleHandle_cox_time_varying__ffi(self__, c_arg__start, c_arg__stop, c_arg__event, c_arg__x, c_arg__subject_ids, c_arg__target_col, c_arg__ties, c_arg__max_iter, c_arg__tol, c_arg__strata, c_arg__weights);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_dml_irm__impl(SEXP self__, SEXP c_arg__y, SEXP c_arg__d, SEXP c_arg__x, SEXP c_arg__ml_g, SEXP c_arg__ml_m, SEXP c_arg__score, SEXP c_arg__trim, SEXP c_arg__n_folds, SEXP c_arg__seed) {
+    SEXP res = savvy_InferSampleHandle_dml_irm__ffi(self__, c_arg__y, c_arg__d, c_arg__x, c_arg__ml_g, c_arg__ml_m, c_arg__score, c_arg__trim, c_arg__n_folds, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_dml_plr__impl(SEXP self__, SEXP c_arg__y, SEXP c_arg__d, SEXP c_arg__x, SEXP c_arg__target_col, SEXP c_arg__ml_l, SEXP c_arg__ml_m, SEXP c_arg__score, SEXP c_arg__n_folds, SEXP c_arg__seed) {
+    SEXP res = savvy_InferSampleHandle_dml_plr__ffi(self__, c_arg__y, c_arg__d, c_arg__x, c_arg__target_col, c_arg__ml_l, c_arg__ml_m, c_arg__score, c_arg__n_folds, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fe_ols_formula__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__unit_col, SEXP c_arg__formula, SEXP c_arg__term, SEXP c_arg__drop_singletons, SEXP c_arg__hdfe_tol, SEXP c_arg__hdfe_max_iter, SEXP c_arg__where_col, SEXP c_arg__where_mask, SEXP c_arg__weights) {
+    SEXP res = savvy_InferSampleHandle_fe_ols_formula__ffi(self__, c_arg__data, c_arg__unit_col, c_arg__formula, c_arg__term, c_arg__drop_singletons, c_arg__hdfe_tol, c_arg__hdfe_max_iter, c_arg__where_col, c_arg__where_mask, c_arg__weights);
+    return handle_result(res);
+}
+
+SEXP savvy_InferSampleHandle_fe_ols_xy__impl(SEXP self__, SEXP c_arg__y, SEXP c_arg__x, SEXP c_arg__fe_groups, SEXP c_arg__target_col, SEXP c_arg__drop_singletons, SEXP c_arg__hdfe_tol, SEXP c_arg__hdfe_max_iter, SEXP c_arg__weights) {
+    SEXP res = savvy_InferSampleHandle_fe_ols_xy__ffi(self__, c_arg__y, c_arg__x, c_arg__fe_groups, c_arg__target_col, c_arg__drop_singletons, c_arg__hdfe_tol, c_arg__hdfe_max_iter, c_arg__weights);
     return handle_result(res);
 }
 
@@ -2485,6 +2565,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_HistGbdtRegHandle_predict__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_predict__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_add__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_add__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_add_const__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_add_const__impl, 2},
+    {"savvy_InferBootstrapEstimateHandle_bias__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_bias__impl, 1},
     {"savvy_InferBootstrapEstimateHandle_ci__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_ci__impl, 3},
     {"savvy_InferBootstrapEstimateHandle_div__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_div__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_div_const__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_div_const__impl, 2},
@@ -2497,6 +2578,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_InferBootstrapEstimateHandle_n_replicates__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_n_replicates__impl, 1},
     {"savvy_InferBootstrapEstimateHandle_neg__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_neg__impl, 1},
     {"savvy_InferBootstrapEstimateHandle_rdiv_const__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_rdiv_const__impl, 2},
+    {"savvy_InferBootstrapEstimateHandle_replicates__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_replicates__impl, 1},
     {"savvy_InferBootstrapEstimateHandle_rsub_const__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_rsub_const__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_same_plan__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_same_plan__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_status__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_status__impl, 1},
@@ -2594,16 +2676,30 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_InferPosteriorEstimateHandle_sub__impl", (DL_FUNC) &savvy_InferPosteriorEstimateHandle_sub__impl, 2},
     {"savvy_InferPosteriorEstimateHandle_sub_const__impl", (DL_FUNC) &savvy_InferPosteriorEstimateHandle_sub_const__impl, 2},
     {"savvy_InferPosteriorEstimateHandle_summary__impl", (DL_FUNC) &savvy_InferPosteriorEstimateHandle_summary__impl, 1},
+    {"savvy_InferResamplingPlanHandle_acf_column__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_acf_column__impl, 7},
+    {"savvy_InferResamplingPlanHandle_acf_values__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_acf_values__impl, 3},
     {"savvy_InferResamplingPlanHandle_mean_column__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_mean_column__impl, 6},
     {"savvy_InferResamplingPlanHandle_mean_values__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_mean_values__impl, 2},
     {"savvy_InferResamplingPlanHandle_n_clusters__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_n_clusters__impl, 1},
     {"savvy_InferResamplingPlanHandle_n_replicates__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_n_replicates__impl, 1},
+    {"savvy_InferResamplingPlanHandle_n_time_periods__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_n_time_periods__impl, 1},
     {"savvy_InferResamplingPlanHandle_n_units__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_n_units__impl, 1},
     {"savvy_InferResamplingPlanHandle_ols_formula__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_ols_formula__impl, 7},
     {"savvy_InferResamplingPlanHandle_ols_xy__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_ols_xy__impl, 4},
     {"savvy_InferResamplingPlanHandle_same_plan__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_same_plan__impl, 2},
     {"savvy_InferResamplingPlanHandle_scheme__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_scheme__impl, 1},
+    {"savvy_InferResamplingPlanHandle_sd_column__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_sd_column__impl, 6},
+    {"savvy_InferResamplingPlanHandle_sd_values__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_sd_values__impl, 2},
     {"savvy_InferResamplingPlanHandle_seed__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_seed__impl, 1},
+    {"savvy_InferResamplingPlanHandle_sharpe_column__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_sharpe_column__impl, 8},
+    {"savvy_InferResamplingPlanHandle_sharpe_values__impl", (DL_FUNC) &savvy_InferResamplingPlanHandle_sharpe_values__impl, 4},
+    {"savvy_InferSampleHandle_cox_ph_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_cox_ph_formula__impl, 14},
+    {"savvy_InferSampleHandle_cox_ph_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_cox_ph_xy__impl, 10},
+    {"savvy_InferSampleHandle_cox_time_varying__impl", (DL_FUNC) &savvy_InferSampleHandle_cox_time_varying__impl, 12},
+    {"savvy_InferSampleHandle_dml_irm__impl", (DL_FUNC) &savvy_InferSampleHandle_dml_irm__impl, 10},
+    {"savvy_InferSampleHandle_dml_plr__impl", (DL_FUNC) &savvy_InferSampleHandle_dml_plr__impl, 10},
+    {"savvy_InferSampleHandle_fe_ols_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_fe_ols_formula__impl, 11},
+    {"savvy_InferSampleHandle_fe_ols_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_fe_ols_xy__impl, 9},
     {"savvy_InferSampleHandle_filter_mask__impl", (DL_FUNC) &savvy_InferSampleHandle_filter_mask__impl, 2},
     {"savvy_InferSampleHandle_fit_logit_formula__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_logit_formula__impl, 6},
     {"savvy_InferSampleHandle_fit_logit_xy__impl", (DL_FUNC) &savvy_InferSampleHandle_fit_logit_xy__impl, 4},

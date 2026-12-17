@@ -17,20 +17,22 @@ so_infer_resampling_plan(
 \item{sample}{A \code{"so_infer_sample"} handle.}
 
 \item{scheme}{Resampling scheme: \code{"iid"}, \code{"cluster"}, \code{"moving_block"},
-\code{"circular_block"}, or \code{"stationary_block"} (default \code{"iid"}).}
+\code{"circular_block"}, \code{"stationary_block"}, \code{"panel_moving_block"},
+\code{"panel_circular_block"}, or \code{"panel_stationary_block"} (default \code{"iid"}).}
 
 \item{n_replicates}{Positive integer count of bootstrap replicates (default \code{1000L}).}
 
 \item{seed}{Non-negative exact integer seed up to \code{2^53} (default \code{0}).}
 
-\item{block_length}{Positive integer block length for \code{"moving_block"} and
-\code{"circular_block"}.}
+\item{block_length}{Positive integer block length for \code{"moving_block"},
+\code{"circular_block"}, \code{"panel_moving_block"}, and \code{"panel_circular_block"}.}
 
 \item{avg_block_len}{Positive numeric expected block length for
-\code{"stationary_block"}.}
+\code{"stationary_block"} and \code{"panel_stationary_block"}.}
 }
 \value{
-An S3 object of class \code{"so_infer_resampling_plan"}.
+An S3 object of class \code{"so_infer_resampling_plan"} (exposing
+\verb{$n_time_periods()} for time-block and panel-time-block plans).
 }
 \description{
 Binds a deterministic counter-keyed resampling plan with nominal identity to

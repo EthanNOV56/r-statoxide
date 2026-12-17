@@ -48,7 +48,7 @@ fn parse_estimand(name: &str) -> savvy::Result<CausalEstimand> {
     }
 }
 
-fn parse_plr_score(name: &str) -> savvy::Result<PlrScore> {
+pub(crate) fn parse_plr_score(name: &str) -> savvy::Result<PlrScore> {
     match name.to_ascii_lowercase().as_str() {
         "partialling_out" | "partialling-out" | "robinson" => Ok(PlrScore::PartiallingOut),
         "iv_type" | "iv-type" => Ok(PlrScore::IvType),
@@ -58,7 +58,7 @@ fn parse_plr_score(name: &str) -> savvy::Result<PlrScore> {
     }
 }
 
-fn parse_irm_score(name: &str) -> savvy::Result<IrmScore> {
+pub(crate) fn parse_irm_score(name: &str) -> savvy::Result<IrmScore> {
     match name.to_ascii_lowercase().as_str() {
         "ate" => Ok(IrmScore::Ate),
         "atte" | "att" => Ok(IrmScore::Atte),

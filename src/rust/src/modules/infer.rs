@@ -21,10 +21,11 @@ use savvy::{
     savvy, IntegerSexp, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
     OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
+use so_causal::{DmlConfig, DmlIrm, DmlPlr};
 use so_core::{
     ColumnView, ConfInt, HacKernel, MissingPolicy, OwnedColumn, SoError, Table, TableView,
 };
-use so_formula::{Factor, Formula};
+use so_formula::{ArithExpr, Factor, Formula};
 use so_infer::{
     BootstrapCiMethod, BootstrapEstimate, BootstrapStatus, CheckOutcome, Cr0RestrictionKind,
     DenominatorCheck, Estimate, EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn,
@@ -32,17 +33,26 @@ use so_infer::{
     PosteriorEstimate, PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme,
     Rows, Sample, TimeBlockKind,
 };
+use so_panel::{FeOlsConfig, FeOlsModel};
 use so_reg::{DesignColumn, LogitModel, LogitStage, OlsModel, OlsStage};
 use so_stats::{
-    bootstrap_mean_with_plan, bootstrap_subgroup_mean_with_plan, mean_estimate, mean_generated,
-    residual_mean_estimate, residual_mean_table,
+    bootstrap_mean_with_plan, bootstrap_sd_with_plan, bootstrap_subgroup_mean_with_plan,
+    bootstrap_subgroup_sd_with_plan, mean_estimate, mean_generated, residual_mean_estimate,
+    residual_mean_table,
 };
+use so_survival::{CoxConfig, CoxPhModel, CoxTimeVarying};
+use so_tsa::{bootstrap_acf_with_plan, bootstrap_sharpe_with_plan};
 
-use crate::convert::{parse_hac_kernel, scalar_bool, so_err, usize_to_i32};
+use crate::convert::{
+    parse_classifier_factory, parse_hac_kernel, parse_regressor_factory, scalar_bool, so_err,
+    usize_to_i32,
+};
 use crate::modules::bayes::BayesIdataHandle;
+use crate::modules::causal::{parse_irm_score, parse_plr_score};
+use crate::modules::survival::parse_tie_method;
 use crate::na_bridge::{
-    classify_real, is_r_na_int, is_r_na_logical, process_logical_slice, real_matrix_as_mat_ref,
-    validate_finite_real_slice, RealSentinel,
+    classify_real, extract_group_ids, is_r_na_int, is_r_na_logical, process_logical_slice,
+    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice, RealSentinel,
 };
 
 const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 2^53
@@ -300,7 +310,7 @@ fn parse_resampling_scheme(
             }
             Ok(ResamplingScheme::OneWayCluster)
         }
-        "moving_block" | "circular_block" => {
+        "moving_block" | "circular_block" | "panel_moving_block" | "panel_circular_block" => {
             if has_abl {
                 return Err(savvy::Error::new(format!(
                     "InvalidInput: avg_block_len is not valid for scheme='{scheme_norm}'; pass block_length"
@@ -312,34 +322,45 @@ fn parse_resampling_scheme(
                 )));
             };
             let block_len = extract_strict_nonneg_usize_sexp(bl_sexp, "block_length")?;
-            if scheme_norm == "moving_block" {
-                Ok(ResamplingScheme::TimeBlock(TimeBlockKind::MovingBlock {
+            match scheme_norm.as_str() {
+                "moving_block" => Ok(ResamplingScheme::TimeBlock(TimeBlockKind::MovingBlock {
                     block_len,
-                }))
-            } else {
-                Ok(ResamplingScheme::TimeBlock(TimeBlockKind::CircularBlock {
+                })),
+                "circular_block" => Ok(ResamplingScheme::TimeBlock(TimeBlockKind::CircularBlock {
                     block_len,
-                }))
+                })),
+                "panel_moving_block" => Ok(ResamplingScheme::PanelTimeBlock(
+                    TimeBlockKind::MovingBlock { block_len },
+                )),
+                _ => Ok(ResamplingScheme::PanelTimeBlock(
+                    TimeBlockKind::CircularBlock { block_len },
+                )),
             }
         }
-        "stationary_block" | "stationary" => {
+        "stationary_block" | "stationary" | "panel_stationary_block" | "panel_stationary" => {
             if has_bl {
-                return Err(savvy::Error::new(
-                    "InvalidInput: block_length is not valid for scheme='stationary_block'; pass avg_block_len",
-                ));
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: block_length is not valid for scheme='{scheme_norm}'; pass avg_block_len"
+                )));
             }
             let Some(abl_sexp) = abl_opt else {
-                return Err(savvy::Error::new(
-                    "InvalidInput: scheme='stationary_block' requires `avg_block_len`",
-                ));
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: scheme='{scheme_norm}' requires `avg_block_len`"
+                )));
             };
             let abl = extract_strict_scalar_f64_sexp(abl_sexp, "avg_block_len")?;
-            Ok(ResamplingScheme::TimeBlock(TimeBlockKind::Stationary {
-                avg_block_len: abl,
-            }))
+            if scheme_norm.starts_with("panel_") {
+                Ok(ResamplingScheme::PanelTimeBlock(
+                    TimeBlockKind::Stationary { avg_block_len: abl },
+                ))
+            } else {
+                Ok(ResamplingScheme::TimeBlock(TimeBlockKind::Stationary {
+                    avg_block_len: abl,
+                }))
+            }
         }
         other => Err(savvy::Error::new(format!(
-            "InvalidInput: invalid resampling scheme '{other}' (expected 'iid', 'cluster', 'moving_block', 'circular_block', or 'stationary_block')"
+            "InvalidInput: invalid resampling scheme '{other}' (expected 'iid', 'cluster', 'moving_block', 'circular_block', 'stationary_block', 'panel_moving_block', 'panel_circular_block', or 'panel_stationary_block')"
         ))),
     }
 }
@@ -351,6 +372,13 @@ fn scheme_str(scheme: ResamplingScheme) -> &'static str {
         ResamplingScheme::TimeBlock(TimeBlockKind::MovingBlock { .. }) => "moving_block",
         ResamplingScheme::TimeBlock(TimeBlockKind::CircularBlock { .. }) => "circular_block",
         ResamplingScheme::TimeBlock(TimeBlockKind::Stationary { .. }) => "stationary_block",
+        ResamplingScheme::PanelTimeBlock(TimeBlockKind::MovingBlock { .. }) => "panel_moving_block",
+        ResamplingScheme::PanelTimeBlock(TimeBlockKind::CircularBlock { .. }) => {
+            "panel_circular_block"
+        }
+        ResamplingScheme::PanelTimeBlock(TimeBlockKind::Stationary { .. }) => {
+            "panel_stationary_block"
+        }
     }
 }
 
@@ -1115,39 +1143,106 @@ fn extract_projected_column_raise(
     }
 }
 
-/// Collect direct column names referenced in a parsed first-subset formula (`lhs` and `terms`).
-fn collect_formula_var_names(parsed: &Formula) -> Vec<String> {
+fn collect_arith_var_names(
+    expr: &ArithExpr,
+    seen: &mut BTreeSet<String>,
+    ordered: &mut Vec<String>,
+) {
+    match expr {
+        ArithExpr::Var(name) => {
+            if seen.insert(name.clone()) {
+                ordered.push(name.clone());
+            }
+        }
+        ArithExpr::Literal(_) => {}
+        ArithExpr::Unary { expr: inner, .. } => collect_arith_var_names(inner, seen, ordered),
+        ArithExpr::Binary { lhs, rhs, .. } => {
+            collect_arith_var_names(lhs, seen, ordered);
+            collect_arith_var_names(rhs, seen, ordered);
+        }
+    }
+}
+
+fn collect_factor_var_names(
+    factor: &Factor,
+    seen: &mut BTreeSet<String>,
+    ordered: &mut Vec<String>,
+    has_dot: &mut bool,
+) {
+    match factor {
+        Factor::Var(v)
+        | Factor::Categorical { var: v, .. }
+        | Factor::Lag { var: v, .. }
+        | Factor::Diff { var: v, .. } => {
+            if seen.insert(v.clone()) {
+                ordered.push(v.clone());
+            }
+        }
+        Factor::Dot => {
+            *has_dot = true;
+        }
+        Factor::Identity(e)
+        | Factor::Log(e)
+        | Factor::Exp(e)
+        | Factor::Sqrt(e)
+        | Factor::Abs(e)
+        | Factor::Center(e)
+        | Factor::Scale(e)
+        | Factor::Poly { expr: e, .. }
+        | Factor::BSpline { expr: e, .. }
+        | Factor::NaturalSpline { expr: e, .. } => collect_arith_var_names(e, seen, ordered),
+    }
+}
+
+/// Collect all column names referenced across a parsed formula (`lhs`, `terms`, `fe_terms`,
+/// `offsets`), returning `(ordered_names, has_dot_wildcard)`.
+fn collect_formula_var_names_ext(parsed: &Formula) -> (Vec<String>, bool) {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut ordered = Vec::new();
-    let mut push_var = |name: &str| {
-        if seen.insert(name.to_owned()) {
-            ordered.push(name.to_owned());
-        }
-    };
-    if let Some(Factor::Var(name)) = &parsed.lhs {
-        push_var(name);
+    let mut has_dot = false;
+    if let Some(lhs) = &parsed.lhs {
+        collect_factor_var_names(lhs, &mut seen, &mut ordered, &mut has_dot);
     }
     for term in &parsed.terms {
         for factor in &term.factors {
-            if let Factor::Var(name) = factor {
-                push_var(name);
+            collect_factor_var_names(factor, &mut seen, &mut ordered, &mut has_dot);
+        }
+    }
+    for fe in &parsed.fe_terms {
+        for var in &fe.vars {
+            if seen.insert(var.clone()) {
+                ordered.push(var.clone());
             }
         }
     }
-    ordered
+    for off in &parsed.offsets {
+        collect_arith_var_names(off, &mut seen, &mut ordered);
+    }
+    (ordered, has_dot)
+}
+
+fn collect_formula_var_names(parsed: &Formula) -> Vec<String> {
+    collect_formula_var_names_ext(parsed).0
 }
 
 /// Validate full table shape, verify unit IDs, apply selection-first `where`, and project
-/// ONLY columns referenced by `formula` into a fresh `Table` (always retaining `active_ids`
-/// under `unit_col` if not already projected so `projected.nrows() == active_rows.len()`).
-fn project_formula_table(
+/// ONLY columns referenced by `formula` plus `extra_cols` into a fresh `Table` (always
+/// retaining `active_ids` under `unit_col` if not already projected so
+/// `projected.nrows() == active_rows.len()`), also returning `kept_local` for subsetting
+/// side vectors such as `weights` and `strata`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal table-projection helper threads formula, extra columns, and selection-first where"
+)]
+fn project_formula_table_with_extras(
     rows: &Rows,
     data: &ListSexp,
     unit_col: &str,
     formula: &str,
+    extra_cols: &[&str],
     where_col: Option<&str>,
     where_mask: Option<Sexp>,
-) -> savvy::Result<(Rows, Table)> {
+) -> savvy::Result<(Rows, Table, Option<Vec<usize>>)> {
     let full_len = rows.len();
     let unit_ids = verify_r_table_ids(rows, data, unit_col)?;
     let mask_opt = resolve_where_mask(data, full_len, where_col, where_mask)?;
@@ -1155,9 +1250,24 @@ fn project_formula_table(
         apply_verified_where(rows, unit_col, &unit_ids, mask_opt)?;
 
     let parsed = Formula::parse(formula).map_err(so_err)?;
+    let (mut col_names, has_dot) = collect_formula_var_names_ext(&parsed);
+    let mut seen: BTreeSet<String> = col_names.iter().cloned().collect();
+    if has_dot {
+        for (name, _) in data.iter() {
+            if name != unit_col && seen.insert(name.to_owned()) {
+                col_names.push(name.to_owned());
+            }
+        }
+    }
+    for &extra in extra_cols {
+        if seen.insert(extra.to_owned()) {
+            col_names.push(extra.to_owned());
+        }
+    }
+
     let mut projected = Table::new();
     let mut inserted_unit = false;
-    for col_name in collect_formula_var_names(&parsed) {
+    for col_name in col_names {
         if let Ok(col_sexp) = find_column_sexp(data, &col_name) {
             if col_name == unit_col {
                 inserted_unit = true;
@@ -1176,6 +1286,29 @@ fn project_formula_table(
             .insert(unit_col.to_owned(), OwnedColumn::I64(active_ids))
             .map_err(so_err)?;
     }
+    Ok((active_rows, projected, kept_local))
+}
+
+/// Validate full table shape, verify unit IDs, apply selection-first `where`, and project
+/// ONLY columns referenced by `formula` into a fresh `Table` (always retaining `active_ids`
+/// under `unit_col` if not already projected so `projected.nrows() == active_rows.len()`).
+fn project_formula_table(
+    rows: &Rows,
+    data: &ListSexp,
+    unit_col: &str,
+    formula: &str,
+    where_col: Option<&str>,
+    where_mask: Option<Sexp>,
+) -> savvy::Result<(Rows, Table)> {
+    let (active_rows, projected, _) = project_formula_table_with_extras(
+        rows,
+        data,
+        unit_col,
+        formula,
+        &[],
+        where_col,
+        where_mask,
+    )?;
     Ok((active_rows, projected))
 }
 
@@ -1988,9 +2121,450 @@ impl InferSampleHandle {
         let parsed_scheme = parse_resampling_scheme(scheme, block_length, avg_block_len)?;
         let n_rep = extract_strict_nonneg_usize_sexp(n_replicates, "n_replicates")?;
         let seed_u64 = extract_strict_nonneg_u64_sexp(seed, "seed")?;
-        let plan =
-            ResamplingPlan::new(&self.rows, parsed_scheme, n_rep, seed_u64).map_err(so_err)?;
+        let plan = match parsed_scheme {
+            ResamplingScheme::PanelTimeBlock(kind) => {
+                ResamplingPlan::panel_time_block(&self.rows, kind, n_rep, seed_u64)
+            }
+            other => ResamplingPlan::new(&self.rows, other, n_rep, seed_u64),
+        }
+        .map_err(so_err)?;
         Ok(InferResamplingPlanHandle { inner: plan })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes canonical DoubleML PLR parameters"
+    )]
+    fn dml_plr(
+        &self,
+        y: RealSexp,
+        d: RealSexp,
+        x: RealSexp,
+        target_col: i32,
+        ml_l: &str,
+        ml_m: &str,
+        score: &str,
+        n_folds: Sexp,
+        seed: Sexp,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(target_col, "target_col")?;
+        let ys = validate_unclassed_real_vec(&y, "y")?;
+        reject_unsupported_s3_class(d.get_attrib("class")?, "d", false)?;
+        let d_ref = real_matrix_as_mat_ref(&d, "d")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let n_folds_u = extract_strict_nonneg_usize_sexp(n_folds, "n_folds")?;
+        let seed_u64 = extract_strict_nonneg_u64_sexp(seed, "seed")?;
+        let l_reg = parse_regressor_factory(ml_l, seed_u64)?;
+        let m_reg = parse_regressor_factory(ml_m, seed_u64)?;
+        let score_kind = parse_plr_score(score)?;
+        let cfg = DmlConfig {
+            n_folds: n_folds_u,
+            n_rep: 1,
+            seed: seed_u64,
+            ..DmlConfig::default()
+        };
+        let est = DmlPlr::estimate(
+            &self.rows,
+            ys,
+            d_ref,
+            x_ref,
+            col_idx,
+            l_reg.as_ref(),
+            m_reg.as_ref(),
+            score_kind,
+            &cfg,
+        )
+        .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes canonical DoubleML IRM parameters"
+    )]
+    fn dml_irm(
+        &self,
+        y: RealSexp,
+        d: RealSexp,
+        x: RealSexp,
+        ml_g: &str,
+        ml_m: &str,
+        score: &str,
+        trim: f64,
+        n_folds: Sexp,
+        seed: Sexp,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let ys = validate_unclassed_real_vec(&y, "y")?;
+        let ds = validate_unclassed_real_vec(&d, "d")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let trim_val = validate_not_na_real(trim, "trim")?;
+        let n_folds_u = extract_strict_nonneg_usize_sexp(n_folds, "n_folds")?;
+        let seed_u64 = extract_strict_nonneg_u64_sexp(seed, "seed")?;
+        let g_reg = parse_regressor_factory(ml_g, seed_u64)?;
+        let m_clf = parse_classifier_factory(ml_m, seed_u64)?;
+        let score_kind = parse_irm_score(score)?;
+        let cfg = DmlConfig {
+            n_folds: n_folds_u,
+            n_rep: 1,
+            propensity_clip: trim_val,
+            seed: seed_u64,
+            ..DmlConfig::default()
+        };
+        let est = DmlIrm::estimate(
+            &self.rows,
+            ys,
+            ds,
+            x_ref,
+            g_reg.as_ref(),
+            m_clf.as_ref(),
+            score_kind,
+            &cfg,
+        )
+        .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes table source and HDFE configuration options"
+    )]
+    fn fe_ols_formula(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        formula: &str,
+        term: &str,
+        drop_singletons: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: Sexp,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let base_nrows = self.rows.len();
+        let w_full = match weights {
+            Some(ref w) => {
+                let s = validate_unclassed_real_vec(w, "weights")?;
+                if s.len() != base_nrows {
+                    return Err(so_err(SoError::DimensionMismatch {
+                        context: "Sample::fe_ols weights".to_owned(),
+                        expected: base_nrows,
+                        actual: s.len(),
+                    }));
+                }
+                Some(s.to_vec())
+            }
+            None => None,
+        };
+        let tol_val = validate_not_na_real(hdfe_tol, "hdfe_tol")?;
+        let max_iter_u = extract_strict_nonneg_usize_sexp(hdfe_max_iter, "hdfe_max_iter")?;
+        let (active_rows, projected, kept_local_opt) = project_formula_table_with_extras(
+            &self.rows,
+            &data,
+            unit_col,
+            formula,
+            &[],
+            where_col,
+            where_mask,
+        )?;
+        let w_active = match (w_full, kept_local_opt.as_deref()) {
+            (Some(w), Some(kept)) => {
+                let mut sub = Vec::with_capacity(kept.len());
+                for &i in kept {
+                    let &v = w.get(i).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: weight index {} out of bounds for length {}",
+                            i + 1,
+                            w.len()
+                        ))
+                    })?;
+                    sub.push(v);
+                }
+                Some(sub)
+            }
+            (w, _) => w,
+        };
+        let cfg = FeOlsConfig {
+            weights: w_active,
+            drop_singletons,
+            hdfe_tol: tol_val,
+            hdfe_max_iter: max_iter_u,
+            ..FeOlsConfig::default()
+        };
+        let est = FeOlsModel::estimate_formula(
+            &active_rows,
+            formula,
+            &projected.as_view(),
+            unit_col,
+            term,
+            &cfg,
+        )
+        .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes HDFE array arguments and configuration options"
+    )]
+    fn fe_ols_xy(
+        &self,
+        y: RealSexp,
+        x: RealSexp,
+        fe_groups: ListSexp,
+        target_col: i32,
+        drop_singletons: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: Sexp,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(target_col, "target_col")?;
+        let ys = validate_unclassed_real_vec(&y, "y")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let mut fe_vecs: Vec<Vec<usize>> = Vec::with_capacity(fe_groups.len());
+        for (idx, (_, sexp)) in fe_groups.iter().enumerate() {
+            fe_vecs.push(extract_group_ids(
+                sexp,
+                &format!("fe_groups[[{}]]", idx + 1),
+            )?);
+        }
+        let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let tol_val = validate_not_na_real(hdfe_tol, "hdfe_tol")?;
+        let max_iter_u = extract_strict_nonneg_usize_sexp(hdfe_max_iter, "hdfe_max_iter")?;
+        let cfg = FeOlsConfig {
+            weights: w_vec,
+            drop_singletons,
+            hdfe_tol: tol_val,
+            hdfe_max_iter: max_iter_u,
+            ..FeOlsConfig::default()
+        };
+        let est =
+            FeOlsModel::estimate(&self.rows, ys, x_ref, &fe_refs, col_idx, &cfg).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes survival arrays and Cox configuration options"
+    )]
+    fn cox_ph_xy(
+        &self,
+        time: RealSexp,
+        event: Sexp,
+        x: RealSexp,
+        target_col: i32,
+        ties: &str,
+        max_iter: Sexp,
+        tol: f64,
+        strata: Option<Sexp>,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(target_col, "target_col")?;
+        let ts = validate_unclassed_real_vec(&time, "time")?;
+        let ev = validate_bool_event_sexp(event, "event")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let tie_method = parse_tie_method(ties)?;
+        let strata_vec = match strata {
+            Some(s) if !s.is_null() => Some(extract_group_ids(s, "strata")?),
+            _ => None,
+        };
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let max_iter_u = extract_strict_nonneg_usize_sexp(max_iter, "max_iter")?;
+        let tol_val = validate_not_na_real(tol, "tol")?;
+        let cfg = CoxConfig {
+            tie_method,
+            strata: strata_vec,
+            weights: w_vec,
+            max_iter: max_iter_u,
+            tol: tol_val,
+            ..CoxConfig::default()
+        };
+        let est =
+            CoxPhModel::estimate(&self.rows, x_ref, ts, &ev, col_idx, &cfg).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes formula, survival columns, table source, and Cox options"
+    )]
+    fn cox_ph_formula(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        formula: &str,
+        duration_col: &str,
+        event_col: &str,
+        term: &str,
+        ties: &str,
+        max_iter: Sexp,
+        tol: f64,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+        strata: Option<Sexp>,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let base_nrows = self.rows.len();
+        let tie_method = parse_tie_method(ties)?;
+        let strata_full = match strata {
+            Some(s) if !s.is_null() => {
+                let sv = extract_group_ids(s, "strata")?;
+                if sv.len() != base_nrows {
+                    return Err(so_err(SoError::DimensionMismatch {
+                        context: "Sample::cox_ph_formula strata".to_owned(),
+                        expected: base_nrows,
+                        actual: sv.len(),
+                    }));
+                }
+                Some(sv)
+            }
+            _ => None,
+        };
+        let w_full = match weights {
+            Some(ref w) => {
+                let s = validate_unclassed_real_vec(w, "weights")?;
+                if s.len() != base_nrows {
+                    return Err(so_err(SoError::DimensionMismatch {
+                        context: "Sample::cox_ph_formula weights".to_owned(),
+                        expected: base_nrows,
+                        actual: s.len(),
+                    }));
+                }
+                Some(s.to_vec())
+            }
+            None => None,
+        };
+        let max_iter_u = extract_strict_nonneg_usize_sexp(max_iter, "max_iter")?;
+        let tol_val = validate_not_na_real(tol, "tol")?;
+        let normalized = if formula.contains('~') {
+            formula.to_owned()
+        } else {
+            format!("~ {formula}")
+        };
+        let (active_rows, projected, kept_local_opt) = project_formula_table_with_extras(
+            &self.rows,
+            &data,
+            unit_col,
+            &normalized,
+            &[duration_col, event_col],
+            where_col,
+            where_mask,
+        )?;
+        let strata_active = match (strata_full, kept_local_opt.as_deref()) {
+            (Some(sv), Some(kept)) => {
+                let mut sub = Vec::with_capacity(kept.len());
+                for &i in kept {
+                    let &v = sv.get(i).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: strata index {} out of bounds for length {}",
+                            i + 1,
+                            sv.len()
+                        ))
+                    })?;
+                    sub.push(v);
+                }
+                Some(sub)
+            }
+            (sv, _) => sv,
+        };
+        let w_active = match (w_full, kept_local_opt.as_deref()) {
+            (Some(w), Some(kept)) => {
+                let mut sub = Vec::with_capacity(kept.len());
+                for &i in kept {
+                    let &v = w.get(i).ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "InvalidInput: weight index {} out of bounds for length {}",
+                            i + 1,
+                            w.len()
+                        ))
+                    })?;
+                    sub.push(v);
+                }
+                Some(sub)
+            }
+            (w, _) => w,
+        };
+        let cfg = CoxConfig {
+            tie_method,
+            strata: strata_active,
+            weights: w_active,
+            max_iter: max_iter_u,
+            tol: tol_val,
+            ..CoxConfig::default()
+        };
+        let est = CoxPhModel::estimate_formula(
+            &active_rows,
+            formula,
+            &projected.as_view(),
+            unit_col,
+            duration_col,
+            event_col,
+            term,
+            &cfg,
+        )
+        .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes counting-process survival arrays and Cox options"
+    )]
+    fn cox_time_varying(
+        &self,
+        start: RealSexp,
+        stop: RealSexp,
+        event: Sexp,
+        x: RealSexp,
+        subject_ids: Sexp,
+        target_col: i32,
+        ties: &str,
+        max_iter: Sexp,
+        tol: f64,
+        strata: Option<Sexp>,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(target_col, "target_col")?;
+        let ss = validate_unclassed_real_vec(&start, "start")?;
+        let es = validate_unclassed_real_vec(&stop, "stop")?;
+        let ev = validate_bool_event_sexp(event, "event")?;
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let subj_ids = extract_strict_i64_ids(subject_ids, "subject_ids")?;
+        let tie_method = parse_tie_method(ties)?;
+        let strata_vec = match strata {
+            Some(s) if !s.is_null() => Some(extract_group_ids(s, "strata")?),
+            _ => None,
+        };
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let max_iter_u = extract_strict_nonneg_usize_sexp(max_iter, "max_iter")?;
+        let tol_val = validate_not_na_real(tol, "tol")?;
+        let cfg = CoxConfig {
+            tie_method,
+            strata: strata_vec,
+            weights: w_vec,
+            max_iter: max_iter_u,
+            tol: tol_val,
+            ..CoxConfig::default()
+        };
+        let est =
+            CoxTimeVarying::estimate(&self.rows, x_ref, ss, es, &ev, &subj_ids, col_idx, &cfg)
+                .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
     }
 }
 
@@ -2554,6 +3128,13 @@ impl InferResamplingPlanHandle {
         }
     }
 
+    fn n_time_periods(&self) -> savvy::Result<Sexp> {
+        match self.inner.n_time_periods() {
+            Some(t) => Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(t))?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
     fn same_plan(&self, other: &InferResamplingPlanHandle) -> savvy::Result<Sexp> {
         scalar_bool(self.inner.is_same_plan(&other.inner))
     }
@@ -2593,6 +3174,142 @@ impl InferResamplingPlanHandle {
         Ok(InferBootstrapEstimateHandle {
             inner: est,
             label: "mean".to_owned(),
+        })
+    }
+
+    fn sd_column(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        column: &str,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let full_len = self.inner.rows().len();
+        let unit_ids = verify_r_table_ids(self.inner.rows(), &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local, _) =
+            apply_verified_where(self.inner.rows(), unit_col, &unit_ids, mask_opt)?;
+
+        let col_sexp = find_column_sexp(&data, column)?;
+        let active_vals =
+            extract_projected_numeric_raise(col_sexp, column, full_len, kept_local.as_deref())?;
+        let est = if active_rows.same_selection(self.inner.rows()) {
+            bootstrap_sd_with_plan(&self.inner, &active_vals).map_err(so_err)?
+        } else {
+            bootstrap_subgroup_sd_with_plan(&self.inner, &active_rows, &active_vals)
+                .map_err(so_err)?
+        };
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: format_bounded_label(format!("sd:{column}")),
+        })
+    }
+
+    fn sd_values(&self, y: RealSexp) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let est = bootstrap_sd_with_plan(&self.inner, y_slice).map_err(so_err)?;
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: "sd".to_owned(),
+        })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads Sharpe risk_free, periods_per_year, and table selection"
+    )]
+    fn sharpe_column(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        column: &str,
+        risk_free: f64,
+        periods_per_year: f64,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let rf = validate_not_na_real(risk_free, "risk_free")?;
+        let ppy = validate_not_na_real(periods_per_year, "periods_per_year")?;
+        let full_len = self.inner.rows().len();
+        let unit_ids = verify_r_table_ids(self.inner.rows(), &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local, _) =
+            apply_verified_where(self.inner.rows(), unit_col, &unit_ids, mask_opt)?;
+        if !active_rows.same_selection(self.inner.rows()) {
+            return Err(savvy::Error::new(
+                "UnsupportedOperation: bootstrap_sharpe requires the full plan frame; subgroup masks drop intermediate dates and break regular time spacing",
+            ));
+        }
+
+        let col_sexp = find_column_sexp(&data, column)?;
+        let active_vals =
+            extract_projected_numeric_raise(col_sexp, column, full_len, kept_local.as_deref())?;
+        let est = bootstrap_sharpe_with_plan(&self.inner, &active_vals, rf, ppy).map_err(so_err)?;
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: format_bounded_label(format!("sharpe:{column}")),
+        })
+    }
+
+    fn sharpe_values(
+        &self,
+        returns: RealSexp,
+        risk_free: f64,
+        periods_per_year: f64,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let r_slice = validate_unclassed_real_vec(&returns, "returns")?;
+        let rf = validate_not_na_real(risk_free, "risk_free")?;
+        let ppy = validate_not_na_real(periods_per_year, "periods_per_year")?;
+        let est = bootstrap_sharpe_with_plan(&self.inner, r_slice, rf, ppy).map_err(so_err)?;
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: "sharpe".to_owned(),
+        })
+    }
+
+    fn acf_column(
+        &self,
+        data: ListSexp,
+        unit_col: &str,
+        column: &str,
+        lag: Sexp,
+        where_col: Option<&str>,
+        where_mask: Option<Sexp>,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let lag_u = extract_strict_nonneg_usize_sexp(lag, "lag")?;
+        let full_len = self.inner.rows().len();
+        let unit_ids = verify_r_table_ids(self.inner.rows(), &data, unit_col)?;
+        let mask_opt = resolve_where_mask(&data, full_len, where_col, where_mask)?;
+        let (active_rows, kept_local, _) =
+            apply_verified_where(self.inner.rows(), unit_col, &unit_ids, mask_opt)?;
+        if !active_rows.same_selection(self.inner.rows()) {
+            return Err(savvy::Error::new(
+                "UnsupportedOperation: bootstrap_acf requires the full plan frame; subgroup masks drop intermediate dates and destroy physical lag spacing",
+            ));
+        }
+
+        let col_sexp = find_column_sexp(&data, column)?;
+        let active_vals =
+            extract_projected_numeric_raise(col_sexp, column, full_len, kept_local.as_deref())?;
+        let est = bootstrap_acf_with_plan(&self.inner, &active_vals, lag_u).map_err(so_err)?;
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: format_bounded_label(format!("acf({lag_u}):{column}")),
+        })
+    }
+
+    fn acf_values(
+        &self,
+        series: RealSexp,
+        lag: Sexp,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let s_slice = validate_unclassed_real_vec(&series, "series")?;
+        let lag_u = extract_strict_nonneg_usize_sexp(lag, "lag")?;
+        let est = bootstrap_acf_with_plan(&self.inner, s_slice, lag_u).map_err(so_err)?;
+        Ok(InferBootstrapEstimateHandle {
+            inner: est,
+            label: format!("acf({lag_u})"),
         })
     }
 
@@ -2675,6 +3392,14 @@ impl InferBootstrapEstimateHandle {
 
     fn std_error(&self) -> savvy::Result<Sexp> {
         Ok(OwnedRealSexp::try_from_scalar(self.inner.std_error())?.into())
+    }
+
+    fn bias(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_scalar(self.inner.bias())?.into())
+    }
+
+    fn replicates(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.replicates())?.into())
     }
 
     fn status(&self) -> savvy::Result<Sexp> {

@@ -2,7 +2,7 @@
 #'
 #' Returns the semantic version string of the linked pure-Rust `so-core` crate.
 #'
-#' @returns A length-1 character vector (e.g. `"0.5.0"`).
+#' @returns A length-1 character vector (e.g. `"0.6.0"`).
 #' @export
 so_version <- function() {
   rs_so_version()

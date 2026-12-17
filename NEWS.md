@@ -1,3 +1,14 @@
+# statoxide 0.6.0 (2026-12-17)
+
+* **Upgraded Pure-Rust StatOxide Core to `0.6.0` (crates.io, zero `rand` crates):**
+  * Bumped all 17 crates.io `so-*` dependencies (`so-core` through `so-bayes`) to `0.6.0`, bringing in TOMS 708 / Temme tail-accurate `betainc` & `StudentT` asymptotics up to `df = 1e200`, 3-regime saddlepoint `NoncentralF`, power-of-two equilibrated `so-stats` & `so-multivar` covariance shrinkage, continuous SVD rank truncation in `RidgeModel`, explicit-`Par` `so-linalg` decompositions with outer-Rayon nesting guard, 31 legacy numerical boundary fixes across 12 crates, and hot-loop primitives.
+* **Paired Panel/Time-Block Bootstrap & Time-Series Resampling (`so$infer`):**
+  * Extended `so_infer_resampling_plan()` with Goncalves (2011) panel time-block schemes (`"panel_moving_block"`, `"panel_circular_block"`, `"panel_stationary_block"`) and `$n_time_periods()`, plus unconditional rejection of i.i.d. BCa on serially dependent block plans.
+  * Added paired bootstrap producers `so_infer_bootstrap_sd()`, `so_infer_bootstrap_sd_values()`, `so_infer_bootstrap_sharpe()`, `so_infer_bootstrap_sharpe_values()`, Kuensch Blocks-of-Blocks `so_infer_bootstrap_acf()`, `so_infer_bootstrap_acf_values()`, and `so_infer_bootstrap_replicates()` (all bound in `so$infer`).
+* **Cross-Domain Composable Inference Bridges (`so$infer`):**
+  * Added thin `Sample` bridges for DoubleML (`so_infer_dml_plr()`, `so_infer_dml_irm()` with cluster-grouped folds and ATTE treatment-probability orthogonality), multi-way HDFE Panel OLS (`so_infer_fe_ols()`, `so_infer_fe_ols_xy()` with Conley-Taber guards), and Cox Proportional Hazards / Andersen-Gill counting-process models (`so_infer_cox_ph()`, `so_infer_cox_ph_formula()`, `so_infer_cox_time_varying()` with exact Efron & Breslow Lin-Wei score residuals matching `survival::coxph` to `< 1e-12`).
+  * Expanded `NAMESPACE` to **149** exports and locked `so$infer` to **51** bindings (**182** domain bindings across 15 domains; **185** callable entries in `so`).
+
 # statoxide 0.5.0 (2026-12-16)
 
 * **Upgraded Pure-Rust StatOxide Core to `0.5.0`:**

@@ -45,7 +45,7 @@ fn parse_km_ci_method(name: &str) -> savvy::Result<KmCiMethod> {
     }
 }
 
-fn parse_tie_method(name: &str) -> savvy::Result<TieMethod> {
+pub(crate) fn parse_tie_method(name: &str) -> savvy::Result<TieMethod> {
     match name.to_ascii_lowercase().as_str() {
         "efron" => Ok(TieMethod::Efron),
         "breslow" => Ok(TieMethod::Breslow),

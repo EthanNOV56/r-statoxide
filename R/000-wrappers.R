@@ -1919,6 +1919,12 @@ class(`HistGbdtRegHandle`) <- c("statoxide::HistGbdtRegHandle__bundle", "savvy_s
   }
 }
 
+`InferBootstrapEstimateHandle_bias` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapEstimateHandle_bias__impl, `self`)
+  }
+}
+
 `InferBootstrapEstimateHandle_ci` <- function(self) {
   function(`method`, `conf_level`) {
     .Call(savvy_InferBootstrapEstimateHandle_ci__impl, `self`, `method`, `conf_level`)
@@ -1993,6 +1999,12 @@ class(`HistGbdtRegHandle`) <- c("statoxide::HistGbdtRegHandle__bundle", "savvy_s
   }
 }
 
+`InferBootstrapEstimateHandle_replicates` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapEstimateHandle_replicates__impl, `self`)
+  }
+}
+
 `InferBootstrapEstimateHandle_rsub_const` <- function(self) {
   function(`k`) {
     .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferBootstrapEstimateHandle_rsub_const__impl, `self`, `k`))
@@ -2036,6 +2048,7 @@ class(`HistGbdtRegHandle`) <- c("statoxide::HistGbdtRegHandle__bundle", "savvy_s
   e$.ptr <- ptr
   e$`add` <- `InferBootstrapEstimateHandle_add`(ptr)
   e$`add_const` <- `InferBootstrapEstimateHandle_add_const`(ptr)
+  e$`bias` <- `InferBootstrapEstimateHandle_bias`(ptr)
   e$`ci` <- `InferBootstrapEstimateHandle_ci`(ptr)
   e$`div` <- `InferBootstrapEstimateHandle_div`(ptr)
   e$`div_const` <- `InferBootstrapEstimateHandle_div_const`(ptr)
@@ -2048,6 +2061,7 @@ class(`HistGbdtRegHandle`) <- c("statoxide::HistGbdtRegHandle__bundle", "savvy_s
   e$`n_replicates` <- `InferBootstrapEstimateHandle_n_replicates`(ptr)
   e$`neg` <- `InferBootstrapEstimateHandle_neg`(ptr)
   e$`rdiv_const` <- `InferBootstrapEstimateHandle_rdiv_const`(ptr)
+  e$`replicates` <- `InferBootstrapEstimateHandle_replicates`(ptr)
   e$`rsub_const` <- `InferBootstrapEstimateHandle_rsub_const`(ptr)
   e$`same_plan` <- `InferBootstrapEstimateHandle_same_plan`(ptr)
   e$`status` <- `InferBootstrapEstimateHandle_status`(ptr)
@@ -2898,6 +2912,18 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
 
 ### wrapper functions for InferResamplingPlanHandle
 
+`InferResamplingPlanHandle_acf_column` <- function(self) {
+  function(`data`, `unit_col`, `column`, `lag`, `where_col` = NULL, `where_mask` = NULL) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_acf_column__impl, `self`, `data`, `unit_col`, `column`, `lag`, `where_col`, `where_mask`))
+  }
+}
+
+`InferResamplingPlanHandle_acf_values` <- function(self) {
+  function(`series`, `lag`) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_acf_values__impl, `self`, `series`, `lag`))
+  }
+}
+
 `InferResamplingPlanHandle_mean_column` <- function(self) {
   function(`data`, `unit_col`, `column`, `where_col` = NULL, `where_mask` = NULL) {
     .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_mean_column__impl, `self`, `data`, `unit_col`, `column`, `where_col`, `where_mask`))
@@ -2919,6 +2945,12 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
 `InferResamplingPlanHandle_n_replicates` <- function(self) {
   function() {
     .Call(savvy_InferResamplingPlanHandle_n_replicates__impl, `self`)
+  }
+}
+
+`InferResamplingPlanHandle_n_time_periods` <- function(self) {
+  function() {
+    .Call(savvy_InferResamplingPlanHandle_n_time_periods__impl, `self`)
   }
 }
 
@@ -2953,25 +2985,56 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
   }
 }
 
+`InferResamplingPlanHandle_sd_column` <- function(self) {
+  function(`data`, `unit_col`, `column`, `where_col` = NULL, `where_mask` = NULL) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_sd_column__impl, `self`, `data`, `unit_col`, `column`, `where_col`, `where_mask`))
+  }
+}
+
+`InferResamplingPlanHandle_sd_values` <- function(self) {
+  function(`y`) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_sd_values__impl, `self`, `y`))
+  }
+}
+
 `InferResamplingPlanHandle_seed` <- function(self) {
   function() {
     .Call(savvy_InferResamplingPlanHandle_seed__impl, `self`)
   }
 }
 
+`InferResamplingPlanHandle_sharpe_column` <- function(self) {
+  function(`data`, `unit_col`, `column`, `risk_free`, `periods_per_year`, `where_col` = NULL, `where_mask` = NULL) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_sharpe_column__impl, `self`, `data`, `unit_col`, `column`, `risk_free`, `periods_per_year`, `where_col`, `where_mask`))
+  }
+}
+
+`InferResamplingPlanHandle_sharpe_values` <- function(self) {
+  function(`returns`, `risk_free`, `periods_per_year`) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_sharpe_values__impl, `self`, `returns`, `risk_free`, `periods_per_year`))
+  }
+}
+
 `.savvy_wrap_InferResamplingPlanHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`acf_column` <- `InferResamplingPlanHandle_acf_column`(ptr)
+  e$`acf_values` <- `InferResamplingPlanHandle_acf_values`(ptr)
   e$`mean_column` <- `InferResamplingPlanHandle_mean_column`(ptr)
   e$`mean_values` <- `InferResamplingPlanHandle_mean_values`(ptr)
   e$`n_clusters` <- `InferResamplingPlanHandle_n_clusters`(ptr)
   e$`n_replicates` <- `InferResamplingPlanHandle_n_replicates`(ptr)
+  e$`n_time_periods` <- `InferResamplingPlanHandle_n_time_periods`(ptr)
   e$`n_units` <- `InferResamplingPlanHandle_n_units`(ptr)
   e$`ols_formula` <- `InferResamplingPlanHandle_ols_formula`(ptr)
   e$`ols_xy` <- `InferResamplingPlanHandle_ols_xy`(ptr)
   e$`same_plan` <- `InferResamplingPlanHandle_same_plan`(ptr)
   e$`scheme` <- `InferResamplingPlanHandle_scheme`(ptr)
+  e$`sd_column` <- `InferResamplingPlanHandle_sd_column`(ptr)
+  e$`sd_values` <- `InferResamplingPlanHandle_sd_values`(ptr)
   e$`seed` <- `InferResamplingPlanHandle_seed`(ptr)
+  e$`sharpe_column` <- `InferResamplingPlanHandle_sharpe_column`(ptr)
+  e$`sharpe_values` <- `InferResamplingPlanHandle_sharpe_values`(ptr)
 
   class(e) <- c("statoxide::InferResamplingPlanHandle", "InferResamplingPlanHandle", "savvy_statoxide__sealed")
   e
@@ -2993,6 +3056,48 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
 }
 
 ### wrapper functions for InferSampleHandle
+
+`InferSampleHandle_cox_ph_formula` <- function(self) {
+  function(`data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col` = NULL, `where_mask` = NULL, `strata` = NULL, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_formula__impl, `self`, `data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col`, `where_mask`, `strata`, `weights`))
+  }
+}
+
+`InferSampleHandle_cox_ph_xy` <- function(self) {
+  function(`time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_xy__impl, `self`, `time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`))
+  }
+}
+
+`InferSampleHandle_cox_time_varying` <- function(self) {
+  function(`start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_time_varying__impl, `self`, `start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`))
+  }
+}
+
+`InferSampleHandle_dml_irm` <- function(self) {
+  function(`y`, `d`, `x`, `ml_g`, `ml_m`, `score`, `trim`, `n_folds`, `seed`) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_dml_irm__impl, `self`, `y`, `d`, `x`, `ml_g`, `ml_m`, `score`, `trim`, `n_folds`, `seed`))
+  }
+}
+
+`InferSampleHandle_dml_plr` <- function(self) {
+  function(`y`, `d`, `x`, `target_col`, `ml_l`, `ml_m`, `score`, `n_folds`, `seed`) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_dml_plr__impl, `self`, `y`, `d`, `x`, `target_col`, `ml_l`, `ml_m`, `score`, `n_folds`, `seed`))
+  }
+}
+
+`InferSampleHandle_fe_ols_formula` <- function(self) {
+  function(`data`, `unit_col`, `formula`, `term`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `where_col` = NULL, `where_mask` = NULL, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_fe_ols_formula__impl, `self`, `data`, `unit_col`, `formula`, `term`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `where_col`, `where_mask`, `weights`))
+  }
+}
+
+`InferSampleHandle_fe_ols_xy` <- function(self) {
+  function(`y`, `x`, `fe_groups`, `target_col`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_fe_ols_xy__impl, `self`, `y`, `x`, `fe_groups`, `target_col`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `weights`))
+  }
+}
 
 `InferSampleHandle_filter_mask` <- function(self) {
   function(`mask`) {
@@ -3119,6 +3224,13 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
 `.savvy_wrap_InferSampleHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`cox_ph_formula` <- `InferSampleHandle_cox_ph_formula`(ptr)
+  e$`cox_ph_xy` <- `InferSampleHandle_cox_ph_xy`(ptr)
+  e$`cox_time_varying` <- `InferSampleHandle_cox_time_varying`(ptr)
+  e$`dml_irm` <- `InferSampleHandle_dml_irm`(ptr)
+  e$`dml_plr` <- `InferSampleHandle_dml_plr`(ptr)
+  e$`fe_ols_formula` <- `InferSampleHandle_fe_ols_formula`(ptr)
+  e$`fe_ols_xy` <- `InferSampleHandle_fe_ols_xy`(ptr)
   e$`filter_mask` <- `InferSampleHandle_filter_mask`(ptr)
   e$`fit_logit_formula` <- `InferSampleHandle_fit_logit_formula`(ptr)
   e$`fit_logit_xy` <- `InferSampleHandle_fit_logit_xy`(ptr)

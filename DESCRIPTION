@@ -1,6 +1,6 @@
 Package: statoxide
 Title: Pure-Rust Statistical Computing Engine for R
-Version: 0.5.0
+Version: 0.6.0
 Authors@R:
     person("EthanNOV56", role = c("aut", "cre"),
            email = "EthanNOV56@users.noreply.github.com")
