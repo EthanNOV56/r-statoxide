@@ -1,3 +1,9 @@
+# statoxide 0.7.0 (2026-12-21)
+
+* **Upgraded Pure-Rust StatOxide Core to `0.7.0` (`LinearSpan 0.1.4` + `ArborSum 0.2.1`):**
+  * Bumped all 17 crates.io `so-*` dependencies (`so-core` through `so-bayes`) to `0.7.0`, replacing `faer` with `LinearSpan 0.1.4` behind `so-linalg` and delegating CART, Random Forests, GRF, and native `f64` HistGBDT to `ArborSum 0.2.1` behind `so-learners` (cutting external Rust dependencies from 137 to 52 while keeping the R API unchanged).
+  * Inherits all `0.7.0` numerical hardening fixes across `so-special`, `so-linalg`, `so-optim`, `so-reg`, `so-panel`, `so-tsa`, `so-survival`, and `so-multivar`, plus AVX2 split-scanning / 4-buffer histogram / hybrid `FlatArrayTree` inference improvements from `ArborSum 0.2.1`.
+
 # statoxide 0.6.0 (2026-12-17)
 
 * **Upgraded Pure-Rust StatOxide Core to `0.6.0` (crates.io, zero `rand` crates):**

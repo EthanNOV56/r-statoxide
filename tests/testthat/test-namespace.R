@@ -5,11 +5,11 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_error(so$injected <- 123)
   expect_error(so$infer <- new.env(parent = emptyenv()))
 
-  expect_equal(so$version(), "0.6.0")
-  expect_equal(so_version(), "0.6.0")
+  expect_equal(so$version(), "0.7.0")
+  expect_equal(so_version(), "0.7.0")
 
   info <- so$info()
-  expect_equal(info$version, "0.6.0")
+  expect_equal(info$version, "0.7.0")
   expect_equal(info$wave, "Waves 1-5")
   expect_equal(info$binding, "savvy")
   expect_true(all(c(
@@ -43,7 +43,7 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_error(so$infer$injected <- 123)
   expect_error(so$infer$mean <- function(...) -1)
 
-  # Exact locked domain binding counts for v0.6.0 parity.
+  # Exact locked domain binding counts for v0.7.0 parity.
   expect_identical(length(ls(so$infer, all.names = TRUE)), 51L)
   expect_identical(length(ls(so$bayes, all.names = TRUE)), 17L)
   expect_true(exists("posterior_estimate", envir = so$bayes, inherits = FALSE))

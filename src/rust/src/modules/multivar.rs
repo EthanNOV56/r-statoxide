@@ -916,7 +916,7 @@ fn rs_multivar_box_m(groups_list: ListSexp) -> savvy::Result<Sexp> {
     for (idx, (_, sexp)) in groups_list.iter().enumerate() {
         let r = RealSexp::try_from(sexp)?;
         let mat_ref = real_matrix_as_mat_ref(&r, &format!("groups[[{}]]", idx + 1))?;
-        mats.push(mat_ref.to_owned());
+        mats.push(mat_ref.to_owned_mat());
     }
     let refs: Vec<so_linalg::MatRef<'_, f64>> = mats.iter().map(|m| m.as_ref()).collect();
     let res = box_m_test(&refs).map_err(so_err)?;

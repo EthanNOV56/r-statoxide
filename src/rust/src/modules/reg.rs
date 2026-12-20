@@ -197,7 +197,7 @@ impl OlsHandle {
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let base_fit = OlsModel::fit(x_ref, y_slice, names.as_deref()).map_err(so_err)?;
-        let x_owned = x_ref.to_owned();
+        let x_owned = x_ref.to_owned_mat();
         let cluster_ids = subset_cluster_ids(cluster, None, x_ref.nrows(), base_fit.n_obs)?;
         let fit = apply_ols_vcov(&base_fit, &x_owned, vcov, lags, cluster_ids.as_deref())?;
 
@@ -464,7 +464,7 @@ impl OlsHandle {
 
     fn predict_matrix(&self, x_new: RealSexp, interval: &str, level: f64) -> savvy::Result<Sexp> {
         let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
-        let x_owned = x_ref.to_owned();
+        let x_owned = x_ref.to_owned_mat();
         ols_prediction_to_r(&self.fit, &x_owned, interval, level)
     }
 }

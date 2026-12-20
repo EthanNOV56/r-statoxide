@@ -4,11 +4,11 @@
 [![R-CMD-check & Rust CI](https://github.com/EthanNOV56/r-statoxide/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanNOV56/r-statoxide/actions/workflows/ci.yml)
 [![Release Prebuilt Static Libraries](https://github.com/EthanNOV56/r-statoxide/actions/workflows/release-binaries.yml/badge.svg)](https://github.com/EthanNOV56/r-statoxide/actions/workflows/release-binaries.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![StatOxide Rust Core](https://img.shields.io/badge/StatOxide%20Rust%20Core-0.6.0-orange.svg)](https://github.com/EthanNOV56/StatOxide)
+[![StatOxide Rust Core](https://img.shields.io/badge/StatOxide%20Rust%20Core-0.7.0-orange.svg)](https://github.com/EthanNOV56/StatOxide)
 
-Native R bindings to **[StatOxide](https://github.com/EthanNOV56/StatOxide)** (`0.6.0`), a pure-Rust statistical computing library (`kernel` -> `domain` -> `surface`), delivering **all 15/15 StatOxide domains** in a single R package. See the **[StatOxide Documentation Site](https://statoxide.ethannov56.dev)** for guides, architecture docs, and the Verification Corpus (V1–V18).
+Native R bindings to **[StatOxide](https://github.com/EthanNOV56/StatOxide)** (`0.7.0`), a pure-Rust statistical computing library (`kernel` -> `domain` -> `surface`), delivering **all 15/15 StatOxide domains** in a single R package. See the **[StatOxide Documentation Site](https://statoxide.ethannov56.dev)** for guides, architecture docs, and the Verification Corpus (V1–V18).
 
-`statoxide` bridges base R numeric vectors, natively column-major R matrices (`faer::MatRef`), `data.frame` / `{tibble}` / `{data.table}` columns, and `{nanoarrow}` S3 streams directly into StatOxide's pure-Rust numerical kernels via [`savvy`](https://yutannihilation.github.io/savvy/) — with **zero statistical algorithms re-implemented in R or C**.
+`statoxide` bridges base R numeric vectors, natively column-major R matrices (`so_linalg::MatRef`), `data.frame` / `{tibble}` / `{data.table}` columns, and `{nanoarrow}` S3 streams directly into StatOxide's pure-Rust numerical kernels via [`savvy`](https://yutannihilation.github.io/savvy/) — with **zero statistical algorithms re-implemented in R or C**.
 
 ---
 
@@ -47,7 +47,7 @@ Community binary distribution via [R-multiverse](https://community.r-multiverse.
 
 ## Dual-Layer API & Quickstarts
 
-`statoxide` (`0.6.0`) ships a **dual-layer R API** (**149** exported symbols in `NAMESPACE`):
+`statoxide` (`0.7.0`) ships a **dual-layer R API** (**149** exported symbols in `NAMESPACE`):
 
 1. **Idiomatic top-level `so_*()` estimators (147 functions + `as_so_table()`):** Return typed S3 objects (`so_ols`, `so_glm`, `so_feols`, `so_arima`, `so_penalized`, `so_causal`, `so_linear_dml`, `so_cox`, `so_aft`, `so_fine_gray`, `so_km`, `so_na`, `so_aj`, `so_learner`, `so_multivar`, `so_bayes_model`, `so_bayes_idata`, `so_causal_graph`, `so_forecast`, `so_htest`, `so_infer_sample`, `so_infer_ols_stage`, `so_infer_logit_stage`, `so_infer_generated`, `so_infer_estimate`, `so_infer_result`, `so_infer_explanation`, `so_infer_resampling_plan`, `so_infer_bootstrap`, `so_infer_posterior`, `so_infer_evidence`) with base S3 generics (`print()`, `summary()`, `coef()`, `vcov()`, `confint()`, `predict()`, `residuals()`, `fitted()`, `nobs()`, `logLik()`, `Ops`, `as_so_table()`), standalone `so_tidy()` / `so_glance()`, and lazy `{broom}` / `{generics}` registration.
 2. **Structured `so$<domain>$<fn>()` locked namespace:** Exposes **182** domain bindings across all **15** active domains plus **3** core helpers (`so$version()`, `so$info()`, `so$ingest_table_summary()` — **185** callable entries in `so`), with both environment and individual binding locks enforced on load (`.onLoad`), mirroring the Rust (`statoxide`) and Python (`so-py`) API surfaces.

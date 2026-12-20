@@ -7,7 +7,7 @@
 so_version()
 }
 \value{
-A length-1 character vector (e.g. \code{"0.6.0"}).
+A length-1 character vector (e.g. \code{"0.7.0"}).
 }
 \description{
 Returns the semantic version string of the linked pure-Rust \code{so-core} crate.
