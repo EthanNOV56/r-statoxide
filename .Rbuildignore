@@ -14,3 +14,8 @@
 
 ^src/Makevars$
 ^src/Makevars\.win$
+^benches$
+^target$
+^tools/check_r_parity\.py$
+^tools/parity_ratchet\.json$
+^tools/__pycache__$
