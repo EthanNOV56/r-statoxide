@@ -4,7 +4,7 @@
 \alias{so_forecast}
 \title{Multi-Step ARIMA Forecasting via StatOxide}
 \usage{
-so_forecast(object, h = 1L, level = 0.95)
+so_forecast(object, h = 1L, level = 0.95, exog_future = NULL)
 }
 \arguments{
 \item{object}{A fitted \code{so_arima} model.}
@@ -12,6 +12,9 @@ so_forecast(object, h = 1L, level = 0.95)
 \item{h}{Forecast horizon (positive integer, default \code{1L}).}
 
 \item{level}{Prediction interval coverage level in \verb{(0, 1)} (default \code{0.95}).}
+
+\item{exog_future}{Optional \verb{h x k} matrix (or length-\code{h} vector) of future
+exogenous regressors when the model was fit with \code{exog}.}
 }
 \value{
 An S3 object of class \code{"so_forecast"} containing \code{mean}, \code{se},
@@ -19,5 +22,6 @@ An S3 object of class \code{"so_forecast"} containing \code{mean}, \code{se},
 }
 \description{
 Generates exact h-step-ahead point forecasts, standard errors, and symmetric
-Gaussian prediction intervals from a fitted \code{\link[=so_arima]{so_arima()}} object.
+Gaussian prediction intervals from a fitted \code{\link[=so_arima]{so_arima()}} or
+\code{\link[=so_auto_arima]{so_auto_arima()}} object.
 }

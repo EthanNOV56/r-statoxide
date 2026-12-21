@@ -2,14 +2,17 @@
 % Please edit documentation in R/tsa.R
 \name{so_arima}
 \alias{so_arima}
-\title{Exact State-Space ARIMA / SARIMA Estimation via StatOxide}
+\title{Exact State-Space ARIMA / SARIMAX Estimation via StatOxide}
 \usage{
 so_arima(
   y,
   order = c(1L, 0L, 0L),
   seasonal = c(0L, 0L, 0L, 0L),
   include_constant = NULL,
-  enforce_stationarity = TRUE
+  enforce_stationarity = TRUE,
+  exog = NULL,
+  max_iter = 250L,
+  compute_se = TRUE
 )
 }
 \arguments{
@@ -26,12 +29,20 @@ when \code{d + D == 0}, \code{FALSE} otherwise).}
 
 \item{enforce_stationarity}{Logical; enforce stationarity and invertibility
 via PACF transforms? Default \code{TRUE}.}
+
+\item{exog}{Optional exogenous regressor vector or numeric matrix with
+\code{length(y)} rows.}
+
+\item{max_iter}{Maximum optimizer iterations (default \code{250L}).}
+
+\item{compute_se}{Logical; compute observed-Hessian standard errors and
+covariance matrix? Default \code{TRUE}.}
 }
 \value{
 An S3 object of class \code{c("so_arima", "so_fit")}.
 }
 \description{
-Fits an \code{ARIMA(p, d, q)} or seasonal \code{SARIMA(p, d, q)(P, D, Q)[s]} model via
+Fits an \code{ARIMA(p, d, q)} or seasonal \code{SARIMAX(p, d, q)(P, D, Q)[s]} model via
 exact Harvey-Gardner Kalman MLE and Jones-Monahan stationarity/invertibility
 transforms in \code{so-tsa}.
 }

@@ -35,7 +35,7 @@ unbounded coordinates).}
 }
 \value{
 A named list with \code{par}, \code{value}, \code{grad}, \code{grad_norm}, \code{iterations},
-\code{n_evals}, \code{converged}, and \code{status}.
+\code{n_evals}, \code{converged}, \code{status}, and \code{inv_hessian}.
 }
 \description{
 Minimizes a smooth objective \code{fn(x)} subject to optional box constraints

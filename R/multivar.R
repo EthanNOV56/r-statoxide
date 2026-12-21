@@ -312,10 +312,17 @@ so_fast_ica <- function(
 #' Ledoit-Wolf Optimal Shrinkage Covariance Estimator via StatOxide
 #'
 #' @param x Numeric data matrix (`n x p`).
+#' @param ddof Optional non-negative integer degrees-of-freedom adjustment
+#'   (`NULL` uses the default `ddof = 0` MLE Ledoit-Wolf convention; pass `1L`
+#'   for unbiased `n - 1` scaling).
 #' @returns A named list with `covariance`, `shrinkage`, and `target_scale`.
 #' @export
-so_ledoit_wolf <- function(x) {
-  rs_multivar_ledoit_wolf(ensure_real_matrix(x, "x"))
+so_ledoit_wolf <- function(x, ddof = NULL) {
+  x_mat <- ensure_real_matrix(x, "x")
+  if (is.null(ddof)) {
+    return(rs_multivar_ledoit_wolf(x_mat))
+  }
+  rs_multivar_ledoit_wolf_with_ddof(x_mat, as.integer(ddof)[1L])
 }
 
 #' Graphical Lasso Sparse Precision Matrix Estimator via StatOxide
@@ -496,6 +503,66 @@ print.so_multivar <- function(x, ...) {
       x$cfi,
       x$rmsea
     ))
+  } else if (inherits(x, "so_randomized_pca")) {
+    cat(sprintf(
+      "StatOxide Randomized PCA (n = %d, components = %d, cumulative var = %.2f%%)\n",
+      x$nobs,
+      x$n_components,
+      100 * sum(x$explained_variance_ratio)
+    ))
+  } else if (inherits(x, "so_probabilistic_pca")) {
+    cat(sprintf(
+      "StatOxide Probabilistic PCA (n = %d, components = %d, noise_var = %.4g, BIC = %.2f)\n",
+      x$nobs,
+      x$n_components,
+      x$noise_variance,
+      x$bic
+    ))
+  } else if (inherits(x, "so_sparse_pca")) {
+    cat(sprintf(
+      "StatOxide Sparse PCA (n = %d, components = %d, alpha = %g, converged = %s)\n",
+      x$nobs,
+      x$n_components,
+      x$alpha,
+      x$converged
+    ))
+  } else if (inherits(x, "so_bivariate_copula")) {
+    cat(sprintf(
+      "StatOxide BivariateCopula (family = %s, tau = %.4f)\n",
+      x$family,
+      x$kendall_tau
+    ))
+  } else if (inherits(x, "so_gaussian_copula")) {
+    cat(sprintf("StatOxide GaussianCopula (dim = %d)\n", x$dim))
+  } else if (inherits(x, "so_student_t_copula")) {
+    cat(sprintf("StatOxide StudentTCopula (dim = %d, df = %.4f)\n", x$dim, x$df))
+  } else if (inherits(x, "so_vine_copula")) {
+    cat(sprintf(
+      "StatOxide VineCopula (dim = %d, structure = %s, logLik = %.2f, AIC = %.2f)\n",
+      x$dim,
+      x$structure,
+      x$log_likelihood,
+      x$aic
+    ))
+  } else if (inherits(x, "so_gev")) {
+    cat(sprintf(
+      "StatOxide GEV Fit (%s, n = %d, loc = %.4f, scale = %.4f, shape = %.4f)\n",
+      x$method,
+      x$nobs,
+      x$loc,
+      x$scale,
+      x$shape
+    ))
+  } else if (inherits(x, "so_gpd")) {
+    cat(sprintf(
+      "StatOxide GPD Fit (%s, n_exceed = %d/%d, u = %.4f, scale = %.4f, shape = %.4f)\n",
+      x$method,
+      x$n_exceed,
+      x$n_total,
+      x$threshold,
+      x$scale,
+      x$shape
+    ))
   } else {
     cat(sprintf("StatOxide multivariate object (%s)\n", x$kind))
   }
@@ -504,7 +571,7 @@ print.so_multivar <- function(x, ...) {
 
 #' @export
 summary.so_multivar <- function(object, ...) {
-  if (inherits(object, "so_pca")) {
+  if (inherits(object, c("so_pca", "so_randomized_pca"))) {
     return(data.frame(
       component = paste0("PC", seq_len(object$n_components)),
       sdev = object$sdev,
@@ -532,17 +599,27 @@ summary.so_multivar <- function(object, ...) {
 }
 
 #' @export
-predict.so_multivar <- function(object, newdata, type = c("class", "prob"), ...) {
+predict.so_multivar <- function(object, newdata, type = c("class", "prob", "loglik"), ...) {
   x_mat <- ensure_real_matrix(newdata, "newdata")
-  if (inherits(object, "so_pca")) {
+  if (inherits(object, c("so_pca", "so_randomized_pca", "so_probabilistic_pca", "so_sparse_pca"))) {
     return(object$.handle$transform(x_mat))
   }
   if (inherits(object, "so_fa")) {
     method <- if (length(list(...)) > 0L && !is.null(list(...)$method)) list(...)$method else "regression"
     return(object$.handle$scores(x_mat, as.character(method)[1L]))
   }
-  if (inherits(object, c("so_gmm", "so_lda", "so_qda"))) {
+  if (inherits(object, "so_gmm")) {
     type <- match.arg(type)
+    if (type == "prob") {
+      return(object$.handle$predict_proba(x_mat))
+    }
+    if (type == "loglik") {
+      return(object$.handle$score_samples(x_mat))
+    }
+    return(object$.handle$predict(x_mat))
+  }
+  if (inherits(object, c("so_lda", "so_qda"))) {
+    type <- match.arg(type, c("class", "prob"))
     if (type == "prob") {
       return(object$.handle$predict_proba(x_mat))
     }
@@ -554,5 +631,601 @@ predict.so_multivar <- function(object, newdata, type = c("class", "prob"), ...)
   stop(
     sprintf("`predict()` is not supported for objects of class `%s`.", class(object)[1L]),
     call. = FALSE
+  )
+}
+
+# ============================================================================
+# Phase 2: GMM score_samples, PLS transform / transform_y, PCA Variants,
+# Copulas, Extreme Value Theory, Henze-Zirkler & High-Dim Covariance
+# ============================================================================
+
+#' Per-Observation GMM Log-Likelihood Scores
+#'
+#' Evaluates the marginal log-density at each row of `newdata` under a fitted
+#' Gaussian Mixture Model (`so-multivar`).
+#'
+#' @param object An `"so_gmm"` object returned by `so_gmm()`.
+#' @param newdata Numeric matrix (`m x p`).
+#' @returns Numeric vector of length `m` giving per-observation log-likelihoods.
+#' @export
+so_gmm_score_samples <- function(object, newdata) {
+  if (!inherits(object, "so_gmm")) {
+    stop("`object` must be an object of class `so_gmm`.", call. = FALSE)
+  }
+  object$.handle$score_samples(ensure_real_matrix(newdata, "newdata"))
+}
+
+#' Project Predictors onto Fitted PLS Latent Scores
+#'
+#' @param object An `"so_pls"` object returned by `so_pls()`.
+#' @param newdata Numeric predictor matrix (`m x p`).
+#' @returns Numeric matrix (`m x n_components`) of X latent scores.
+#' @export
+so_pls_transform <- function(object, newdata) {
+  if (!inherits(object, "so_pls")) {
+    stop("`object` must be an object of class `so_pls`.", call. = FALSE)
+  }
+  object$.handle$transform(ensure_real_matrix(newdata, "newdata"))
+}
+
+#' Project Responses onto Fitted PLS Y Latent Scores
+#'
+#' @param object An `"so_pls"` object returned by `so_pls()`.
+#' @param y_new Numeric response vector or matrix (`m x q`).
+#' @returns Numeric matrix (`m x n_components`) of Y latent scores.
+#' @export
+so_pls_transform_y <- function(object, y_new) {
+  if (!inherits(object, "so_pls")) {
+    stop("`object` must be an object of class `so_pls`.", call. = FALSE)
+  }
+  y_mat <- if (is.matrix(y_new)) {
+    ensure_real_matrix(y_new, "y_new")
+  } else {
+    matrix(ensure_real_vec(y_new, "y_new"), ncol = 1L)
+  }
+  object$.handle$transform_y(y_mat)
+}
+
+#' Randomized Principal Component Analysis (Halko-Martinsson-Tropp)
+#'
+#' Fits fast randomized SVD-based PCA with power iterations (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x p`).
+#' @param n_components Positive integer number of components.
+#' @param n_oversamples Oversampling count (default `10L`).
+#' @param n_power_iter Subspace power iterations (default `4L`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_randomized_pca", "so_multivar")`.
+#' @export
+so_randomized_pca <- function(
+  x,
+  n_components,
+  n_oversamples = 10L,
+  n_power_iter = 4L,
+  seed = 42L
+) {
+  handle <- RandomizedPcaHandle$fit(
+    ensure_real_matrix(x, "x"),
+    as.integer(n_components)[1L],
+    as.integer(n_oversamples)[1L],
+    as.integer(n_power_iter)[1L],
+    as.integer(seed)[1L]
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "randomized_pca",
+        inverse_transform = function(scores) handle$inverse_transform(ensure_real_matrix(scores, "scores"))
+      ),
+      d
+    ),
+    class = c("so_randomized_pca", "so_multivar")
+  )
+}
+
+#' Probabilistic Principal Component Analysis (Tipping & Bishop 1999)
+#'
+#' Fits closed-form MLE Probabilistic PCA with marginal log-likelihood, AIC,
+#' BIC, and implied covariance (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x p`).
+#' @param n_components Positive integer latent dimension `q < p`.
+#' @returns An S3 object of class `c("so_probabilistic_pca", "so_multivar")`.
+#' @export
+so_probabilistic_pca <- function(x, n_components) {
+  handle <- ProbabilisticPcaHandle$fit(
+    ensure_real_matrix(x, "x"),
+    as.integer(n_components)[1L]
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "probabilistic_pca",
+        covariance = function() handle$covariance()
+      ),
+      d
+    ),
+    class = c("so_probabilistic_pca", "so_multivar")
+  )
+}
+
+#' Sparse Principal Component Analysis (Zou-Hastie-Tibshirani 2006)
+#'
+#' Fits L1-penalized Sparse PCA with QR-decorrelated adjusted explained
+#' variance (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x p`).
+#' @param n_components Positive integer number of sparse components.
+#' @param alpha Non-negative L1 sparsity penalty (default `1.0`).
+#' @param max_iter Maximum alternating iterations (default `200L`).
+#' @param tol Optional convergence tolerance.
+#' @returns An S3 object of class `c("so_sparse_pca", "so_multivar")`.
+#' @export
+so_sparse_pca <- function(x, n_components, alpha = 1.0, max_iter = 200L, tol = NULL) {
+  handle <- SparsePcaHandle$fit(
+    ensure_real_matrix(x, "x"),
+    as.integer(n_components)[1L],
+    as.double(alpha)[1L],
+    as.integer(max_iter)[1L],
+    if (is.null(tol)) NULL else as.double(tol)[1L]
+  )
+  d <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call(), kind = "sparse_pca"), d),
+    class = c("so_sparse_pca", "so_multivar")
+  )
+}
+
+#' Rank-Based Copula Pseudo-Observations
+#'
+#' Transforms each column of `x` to `(rank_i) / (n + 1)` in `(0, 1)`
+#' (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @returns Numeric matrix (`n x d`) of pseudo-observations in `(0, 1)`.
+#' @export
+so_pseudo_observations <- function(x) {
+  rs_multivar_pseudo_observations(ensure_real_matrix(x, "x"))
+}
+
+wrap_bivariate_copula <- function(handle, call) {
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = call,
+        kind = "bivariate_copula",
+        log_pdf = function(u, v) handle$log_pdf(ensure_real_vec(u, "u"), ensure_real_vec(v, "v")),
+        pdf = function(u, v) handle$pdf(ensure_real_vec(u, "u"), ensure_real_vec(v, "v")),
+        cdf = function(u, v) handle$cdf(ensure_real_vec(u, "u"), ensure_real_vec(v, "v")),
+        h_func = function(u, v) handle$h_func(ensure_real_vec(u, "u"), ensure_real_vec(v, "v")),
+        h_inv = function(p, v) handle$h_inv(ensure_real_vec(p, "p"), ensure_real_vec(v, "v")),
+        total_log_likelihood = function(u, v) {
+          handle$total_log_likelihood(ensure_real_vec(u, "u"), ensure_real_vec(v, "v"))
+        },
+        sample = function(n, seed = 42L) handle$sample(as.integer(n)[1L], as.integer(seed)[1L])
+      ),
+      d
+    ),
+    class = c("so_bivariate_copula", "so_copula", "so_multivar")
+  )
+}
+
+#' Construct a Bivariate Parametric Copula
+#'
+#' Builds an Independence, Gaussian, Student-t, Clayton, Gumbel, Frank, or Joe
+#' bivariate copula supporting `pdf`, `log_pdf`, `cdf`, conditional `h_func`,
+#' inverse conditional `h_inv`, `total_log_likelihood`, and `sample`
+#' (`so-multivar`).
+#'
+#' @param family Copula family: `"independence"`, `"gaussian"`, `"student_t"`,
+#'   `"clayton"`, `"gumbel"`, `"frank"`, or `"joe"`.
+#' @param theta Optional dependence parameter for Archimedean families.
+#' @param rho Optional linear correlation parameter in `(-1, 1)` for Gaussian
+#'   and Student-t families.
+#' @param df Optional degrees of freedom `> 0` for Student-t family.
+#' @returns An S3 object of class `c("so_bivariate_copula", "so_copula", "so_multivar")`.
+#' @export
+so_bivariate_copula <- function(
+  family = c("gaussian", "student_t", "clayton", "gumbel", "frank", "joe", "independence"),
+  theta = NULL,
+  rho = NULL,
+  df = NULL
+) {
+  family <- match.arg(family)
+  handle <- BivariateCopulaHandle$new_copula(
+    family,
+    if (is.null(theta)) NULL else as.double(theta)[1L],
+    if (is.null(rho)) NULL else as.double(rho)[1L],
+    if (is.null(df)) NULL else as.double(df)[1L]
+  )
+  wrap_bivariate_copula(handle, match.call())
+}
+
+#' Fit a Bivariate Parametric Copula via MLE or Kendall's Tau Inversion
+#'
+#' @param u Numeric vector of first pseudo-observations in `(0, 1)`.
+#' @param v Numeric vector of second pseudo-observations in `(0, 1)`.
+#' @param family Copula family: `"gaussian"`, `"student_t"`, `"clayton"`,
+#'   `"gumbel"`, `"frank"`, `"joe"`, or `"independence"`.
+#' @param method Fitting method: `"mle"` (default) or `"itau"`.
+#' @returns An S3 object of class `c("so_bivariate_copula", "so_copula", "so_multivar")`.
+#' @export
+so_fit_bivariate_copula <- function(
+  u,
+  v,
+  family = c("gaussian", "student_t", "clayton", "gumbel", "frank", "joe", "independence"),
+  method = c("mle", "itau")
+) {
+  family <- match.arg(family)
+  method <- match.arg(method)
+  handle <- BivariateCopulaHandle$fit(
+    ensure_real_vec(u, "u"),
+    ensure_real_vec(v, "v"),
+    family,
+    method
+  )
+  wrap_bivariate_copula(handle, match.call())
+}
+
+#' Multivariate Gaussian Copula
+#'
+#' Fits a `d`-dimensional Gaussian copula from pseudo-observations `u`, or
+#' constructs one from a correlation matrix `corr` (`so-multivar`).
+#'
+#' @param u Optional `n x d` matrix of pseudo-observations in `(0, 1)` to fit.
+#' @param corr Optional `d x d` SPD correlation matrix (used when `u = NULL`).
+#' @returns An S3 object of class `c("so_gaussian_copula", "so_copula", "so_multivar")`
+#'   with methods `$log_pdf(u)`, `$total_log_likelihood(u)`, and
+#'   `$sample(n, seed = 42L)`.
+#' @export
+so_gaussian_copula <- function(u = NULL, corr = NULL) {
+  handle <- if (!is.null(u)) {
+    GaussianCopulaHandle$fit(ensure_real_matrix(u, "u"))
+  } else if (!is.null(corr)) {
+    GaussianCopulaHandle$new_copula(ensure_real_matrix(corr, "corr"))
+  } else {
+    stop("Provide either `u` (to fit) or `corr` (to construct).", call. = FALSE)
+  }
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "gaussian_copula",
+        log_pdf = function(u_eval) {
+          arg <- if (is.matrix(u_eval)) ensure_real_matrix(u_eval, "u") else ensure_real_vec(u_eval, "u")
+          handle$log_pdf(arg)
+        },
+        total_log_likelihood = function(u_eval) handle$total_log_likelihood(ensure_real_matrix(u_eval, "u")),
+        sample = function(n, seed = 42L) handle$sample(as.integer(n)[1L], as.integer(seed)[1L])
+      ),
+      d
+    ),
+    class = c("so_gaussian_copula", "so_copula", "so_multivar")
+  )
+}
+
+#' Multivariate Student-t Copula
+#'
+#' Fits a `d`-dimensional Student-t copula from pseudo-observations `u`, or
+#' constructs one from `(corr, df)` (`so-multivar`).
+#'
+#' @param u Optional `n x d` matrix of pseudo-observations in `(0, 1)` to fit.
+#' @param corr Optional `d x d` SPD correlation matrix (used when `u = NULL`).
+#' @param df Optional degrees of freedom `> 0` (required when `u = NULL`).
+#' @returns An S3 object of class `c("so_student_t_copula", "so_copula", "so_multivar")`
+#'   with methods `$log_pdf(u)`, `$total_log_likelihood(u)`, and
+#'   `$sample(n, seed = 42L)`.
+#' @export
+so_student_t_copula <- function(u = NULL, corr = NULL, df = NULL) {
+  handle <- if (!is.null(u)) {
+    StudentTCopulaHandle$fit(ensure_real_matrix(u, "u"))
+  } else if (!is.null(corr) && !is.null(df)) {
+    StudentTCopulaHandle$new_copula(ensure_real_matrix(corr, "corr"), as.double(df)[1L])
+  } else {
+    stop("Provide either `u` (to fit) or both `corr` and `df` (to construct).", call. = FALSE)
+  }
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "student_t_copula",
+        log_pdf = function(u_eval) {
+          arg <- if (is.matrix(u_eval)) ensure_real_matrix(u_eval, "u") else ensure_real_vec(u_eval, "u")
+          handle$log_pdf(arg)
+        },
+        total_log_likelihood = function(u_eval) handle$total_log_likelihood(ensure_real_matrix(u_eval, "u")),
+        sample = function(n, seed = 42L) handle$sample(as.integer(n)[1L], as.integer(seed)[1L])
+      ),
+      d
+    ),
+    class = c("so_student_t_copula", "so_copula", "so_multivar")
+  )
+}
+
+#' Vine Copula (R-Vine / C-Vine / D-Vine) via Dissmann Sequential Selection
+#'
+#' Fits an R-Vine, C-Vine, or D-Vine pair-copula decomposition selecting pair
+#' families by AIC or BIC (`so-multivar`).
+#'
+#' @param u Numeric `n x d` matrix of pseudo-observations in `(0, 1)`.
+#' @param structure Vine structure: `"rvine"` (default), `"cvine"`, or `"dvine"`.
+#' @param criterion Pair-copula selection criterion: `"aic"` (default) or `"bic"`.
+#' @param families Optional character vector of candidate bivariate copula
+#'   families (e.g., `c("gaussian", "clayton", "gumbel")`).
+#' @returns An S3 object of class `c("so_vine_copula", "so_copula", "so_multivar")`
+#'   with methods `$log_pdf(u)`, `$total_log_likelihood(u)`, and
+#'   `$sample(n, seed = 42L)`.
+#' @export
+so_vine_copula <- function(
+  u,
+  structure = c("rvine", "cvine", "dvine"),
+  criterion = c("aic", "bic"),
+  families = NULL
+) {
+  structure <- match.arg(structure)
+  criterion <- match.arg(criterion)
+  fams <- if (is.null(families)) NULL else as.character(families)
+  handle <- VineCopulaHandle$fit(ensure_real_matrix(u, "u"), structure, criterion, fams)
+  d <- handle$details()
+  storage.mode(d$matrix) <- "integer"
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "vine_copula",
+        log_pdf = function(u_eval) {
+          arg <- if (is.matrix(u_eval)) ensure_real_matrix(u_eval, "u") else ensure_real_vec(u_eval, "u")
+          handle$log_pdf(arg)
+        },
+        total_log_likelihood = function(u_eval) handle$total_log_likelihood(ensure_real_matrix(u_eval, "u")),
+        sample = function(n, seed = 42L) handle$sample(as.integer(n)[1L], as.integer(seed)[1L])
+      ),
+      d
+    ),
+    class = c("so_vine_copula", "so_copula", "so_multivar")
+  )
+}
+
+#' Generalized Extreme Value (GEV) Block-Maxima Fit
+#'
+#' Fits a GEV distribution to block maxima via MLE or Probability-Weighted
+#' Moments (PWM) with delta-method and profile-likelihood return levels
+#' (`so-multivar`).
+#'
+#' @param block_maxima Numeric vector of block maxima (length `>= 3`).
+#' @param method Estimation method: `"mle"` (default) or `"pwm"`.
+#' @returns An S3 object of class `c("so_gev", "so_multivar")` with methods
+#'   `$return_level(return_period, level = 0.95)` and
+#'   `$profile_return_level_ci(block_maxima, return_period, level = 0.95)`.
+#' @export
+so_gev_fit <- function(block_maxima, method = c("mle", "pwm", "mom")) {
+  method <- match.arg(method)
+  handle <- GevFitHandle$fit(ensure_real_vec(block_maxima, "block_maxima"), method)
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "gev",
+        return_level = function(return_period, level = 0.95) {
+          handle$return_level(as.double(return_period)[1L], as.double(level)[1L])
+        },
+        profile_return_level_ci = function(block_maxima_arg, return_period, level = 0.95) {
+          handle$profile_return_level_ci(
+            ensure_real_vec(block_maxima_arg, "block_maxima"),
+            as.double(return_period)[1L],
+            as.double(level)[1L]
+          )
+        }
+      ),
+      d
+    ),
+    class = c("so_gev", "so_multivar")
+  )
+}
+
+#' Generalized Pareto Distribution (GPD) Peaks-Over-Threshold Fit
+#'
+#' Fits a GPD model to strict exceedances above `threshold` via MLE, PWM, or
+#' Method of Moments (`so-multivar`).
+#'
+#' @param data Numeric observation vector.
+#' @param threshold Numeric threshold `u`.
+#' @param method Estimation method: `"mle"` (default), `"pwm"`, or `"mom"`.
+#' @returns An S3 object of class `c("so_gpd", "so_multivar")` with method
+#'   `$return_level(m_periods, level = 0.95)`.
+#' @export
+so_gpd_fit <- function(data, threshold, method = c("mle", "pwm", "mom")) {
+  method <- match.arg(method)
+  handle <- GpdFitHandle$fit(
+    ensure_real_vec(data, "data"),
+    as.double(threshold)[1L],
+    method
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "gpd",
+        return_level = function(m_periods, level = 0.95) {
+          handle$return_level(as.double(m_periods)[1L], as.double(level)[1L])
+        }
+      ),
+      d
+    ),
+    class = c("so_gpd", "so_multivar")
+  )
+}
+
+#' Mean Residual Life (MRL) Threshold Diagnostic
+#'
+#' Computes sample mean excess and confidence bounds across candidate
+#' thresholds for GPD threshold selection (`so-multivar`).
+#'
+#' @param data Numeric observation vector.
+#' @param thresholds Numeric vector of candidate thresholds.
+#' @param level Confidence level (default `0.95`).
+#' @returns A `data.frame` with columns `threshold`, `n_exceed`, `mean_excess`,
+#'   `std_error`, `ci_lower`, and `ci_upper`.
+#' @export
+so_mean_residual_life <- function(data, thresholds, level = 0.95) {
+  raw <- rs_multivar_mean_residual_life(
+    ensure_real_vec(data, "data"),
+    ensure_real_vec(thresholds, "thresholds"),
+    as.double(level)[1L]
+  )
+  as.data.frame(raw, stringsAsFactors = FALSE)
+}
+
+#' Hill Tail-Index Estimator
+#'
+#' Estimates the heavy-tail extreme value index `gamma` and Pareto exponent
+#' `1 / gamma` from the `k` largest order statistics (`so-multivar`).
+#'
+#' @param data Numeric positive tail data vector.
+#' @param k Positive integer number of upper order statistics.
+#' @returns A named list with `k`, `gamma`, `tail_alpha`, `std_error`,
+#'   `ci_lower`, and `ci_upper`.
+#' @export
+so_hill_estimator <- function(data, k) {
+  rs_multivar_hill_estimator(ensure_real_vec(data, "data"), as.integer(k)[1L])
+}
+
+#' Pickands Extreme Value Index Estimator
+#'
+#' Estimates the general extreme value index `gamma` across Frechet, Gumbel,
+#' and Weibull domains from upper order statistics (`so-multivar`).
+#'
+#' @param data Numeric observation vector.
+#' @param k Positive integer order-statistic parameter (`4 * k <= n`).
+#' @returns A named list with `k`, `gamma`, `tail_alpha`, `std_error`,
+#'   `ci_lower`, and `ci_upper`.
+#' @export
+so_pickands_estimator <- function(data, k) {
+  rs_multivar_pickands_estimator(ensure_real_vec(data, "data"), as.integer(k)[1L])
+}
+
+#' Henze-Zirkler Multivariate Normality Test
+#'
+#' Tests multivariate normality using the affine-invariant Henze-Zirkler
+#' characteristic-function statistic (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x p`).
+#' @returns A named list with `statistic`, `beta`, `p_value`, `lognorm_mu`,
+#'   and `lognorm_sigma`.
+#' @export
+so_henze_zirkler_test <- function(x) {
+  rs_multivar_henze_zirkler_test(ensure_real_matrix(x, "x"))
+}
+
+#' Exponentially Weighted Moving Average (EWMA) Covariance
+#'
+#' Computes causal exponentially weighted covariance with optional diagonal
+#' shrinkage (`so-multivar`).
+#'
+#' @param x Numeric matrix (`T x p`).
+#' @param half_life Positive decay half-life.
+#' @param diag_shrinkage Shrinkage toward diagonal in `[0, 1]` (default `0.0`).
+#' @returns Numeric `p x p` covariance matrix.
+#' @export
+so_ewma_cov <- function(x, half_life, diag_shrinkage = 0.0) {
+  rs_multivar_ewma_cov(
+    ensure_real_matrix(x, "x"),
+    as.double(half_life)[1L],
+    as.double(diag_shrinkage)[1L]
+  )
+}
+
+#' Oracle Approximating Shrinkage (OAS) Covariance Estimator
+#'
+#' Computes Chen-Wiesel-Eldar-Hero (2010) analytical OAS shrinkage covariance
+#' (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`n x p`).
+#' @returns A named list with `covariance`, `shrinkage`, and `target_scale`.
+#' @export
+so_oas_cov <- function(x) {
+  rs_multivar_oas_cov(ensure_real_matrix(x, "x"))
+}
+
+#' Low-Rank Plus Diagonal Ledoit-Wolf Covariance Factor
+#'
+#' Computes compact `O(T * N)` low-rank factor `B` and `diag_shift` such that
+#' `Sigma = t(B) %*% B + diag_shift * I` without materializing an `N x N`
+#' matrix (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`T x N`).
+#' @param ddof Optional non-negative integer degrees-of-freedom adjustment.
+#' @returns A named list with `factor`, `diag_shift`, `shrinkage`, and
+#'   `target_scale`.
+#' @export
+so_ledoit_wolf_low_rank <- function(x, ddof = NULL) {
+  rs_multivar_ledoit_wolf_low_rank(
+    ensure_real_matrix(x, "x"),
+    as_opt_int(ddof, "ddof")
+  )
+}
+
+#' Pairwise-Complete NaN-Aware Ledoit-Wolf Shrinkage Covariance
+#'
+#' Estimates PSD-floored Ledoit-Wolf shrinkage covariance in the presence of
+#' missing (`NA`/`NaN`) entries (`so-multivar`).
+#'
+#' @param x Numeric matrix (`T x N`, may contain `NA` / `NaN`, rejects `Inf`).
+#' @param min_periods Minimum jointly observed pairs per entry (default `2L`).
+#' @param ddof Optional non-negative integer degrees-of-freedom adjustment
+#'   (`0L` or `1L`).
+#' @param low_overlap Optional off-diagonal policy when overlap `< min_periods`:
+#'   `"error"` or `"zero_off_diag"`.
+#' @returns A named list with `covariance`, `shrinkage`, and `target_scale`.
+#' @export
+so_ledoit_wolf_pairwise_nan <- function(
+  x,
+  min_periods = 2L,
+  ddof = NULL,
+  low_overlap = NULL
+) {
+  lo <- if (is.null(low_overlap)) {
+    NULL
+  } else {
+    match.arg(low_overlap, c("error", "zero_off_diag"))
+  }
+  rs_multivar_ledoit_wolf_pairwise_nan(
+    ensure_real_matrix(x, "x"),
+    as.integer(min_periods)[1L],
+    as_opt_int(ddof, "ddof"),
+    lo
+  )
+}
+
+#' Compact Low-Rank Sample Covariance Factor
+#'
+#' Returns the `T x N` centered scaled factor `B` satisfying
+#' `t(B) %*% B = cov(x)` without materializing `N x N` (`so-multivar`).
+#'
+#' @param x Numeric data matrix (`T x N`).
+#' @param ddof Non-negative integer degrees-of-freedom adjustment (default `1L`).
+#' @returns Numeric `T x N` matrix `B`.
+#' @export
+so_sample_cov_low_rank <- function(x, ddof = 1L) {
+  rs_multivar_sample_cov_low_rank(
+    ensure_real_matrix(x, "x"),
+    as.integer(ddof)[1L]
   )
 }

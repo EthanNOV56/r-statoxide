@@ -1,6 +1,85 @@
-#' Exact State-Space ARIMA / SARIMA Estimation via StatOxide
+# Time series estimation, diagnostics, state-space modeling, multivariate
+# econometrics, regime switching, volatility models, and dependent time-series
+# inference (`so-tsa`).
+
+# Internal helpers -------------------------------------------------------------
+
+tsa_as_matrix_or_vec <- function(x, name = "x") {
+  if (is.matrix(x)) {
+    return(ensure_real_matrix(x, name))
+  }
+  if (is.data.frame(x)) {
+    return(ensure_real_matrix(as.matrix(x), name))
+  }
+  xv <- ensure_real_vec(as.numeric(x), name)
+  matrix(xv, ncol = 1L)
+}
+
+tsa_as_opt_matrix <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  tsa_as_matrix_or_vec(x, name)
+}
+
+tsa_as_opt_double <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+    stop(sprintf("`%s` must be a single finite numeric scalar or NULL.", name), call. = FALSE)
+  }
+  as.double(x)[1L]
+}
+
+tsa_level_to_alpha <- function(level, name = "level") {
+  lv <- as.double(level)[1L]
+  if (!is.finite(lv) || lv <= 0.0 || lv >= 1.0) {
+    stop(sprintf("`%s` must be finite and strictly inside (0, 1).", name), call. = FALSE)
+  }
+  1.0 - lv
+}
+
+tsa_prepare_time_matrix <- function(x, name) {
+  if (is.list(x) && !is.data.frame(x)) {
+    return(lapply(x, function(el) tsa_as_matrix_or_vec(el, name)))
+  }
+  tsa_as_matrix_or_vec(x, name)
+}
+
+tsa_prepare_time_vector <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (is.matrix(x)) {
+    return(ensure_real_matrix(x, name))
+  }
+  if (is.data.frame(x)) {
+    return(ensure_real_matrix(as.matrix(x), name))
+  }
+  ensure_real_vec(as.numeric(x), name)
+}
+
+tsa_as_mask_matrix <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.matrix(x)) {
+    stop(sprintf("`%s` must be a numeric matrix (use NA for free entries).", name), call. = FALSE)
+  }
+  storage.mode(x) <- "double"
+  x
+}
+
+tsa_default_nlags <- function(n) {
+  min(n - 1L, max(1L, as.integer(floor(10 * log10(n)))))
+}
+
+# ARIMA / SARIMAX & Auto-ARIMA -------------------------------------------------
+
+#' Exact State-Space ARIMA / SARIMAX Estimation via StatOxide
 #'
-#' Fits an `ARIMA(p, d, q)` or seasonal `SARIMA(p, d, q)(P, D, Q)[s]` model via
+#' Fits an `ARIMA(p, d, q)` or seasonal `SARIMAX(p, d, q)(P, D, Q)[s]` model via
 #' exact Harvey-Gardner Kalman MLE and Jones-Monahan stationarity/invertibility
 #' transforms in `so-tsa`.
 #'
@@ -13,6 +92,11 @@
 #'   when `d + D == 0`, `FALSE` otherwise).
 #' @param enforce_stationarity Logical; enforce stationarity and invertibility
 #'   via PACF transforms? Default `TRUE`.
+#' @param exog Optional exogenous regressor vector or numeric matrix with
+#'   `length(y)` rows.
+#' @param max_iter Maximum optimizer iterations (default `250L`).
+#' @param compute_se Logical; compute observed-Hessian standard errors and
+#'   covariance matrix? Default `TRUE`.
 #' @returns An S3 object of class `c("so_arima", "so_fit")`.
 #' @export
 so_arima <- function(
@@ -20,7 +104,10 @@ so_arima <- function(
   order = c(1L, 0L, 0L),
   seasonal = c(0L, 0L, 0L, 0L),
   include_constant = NULL,
-  enforce_stationarity = TRUE
+  enforce_stationarity = TRUE,
+  exog = NULL,
+  max_iter = 250L,
+  compute_se = TRUE
 ) {
   if (!is.numeric(order) || length(order) != 3L || anyNA(order)) {
     stop("`order` must be a length-3 non-negative integer vector c(p, d, q).", call. = FALSE)
@@ -45,7 +132,10 @@ so_arima <- function(
     seas[3L],
     seas[4L],
     isTRUE(enforce_stationarity),
-    inc_c
+    inc_c,
+    tsa_as_opt_matrix(exog, "exog"),
+    as_opt_int(max_iter, "max_iter"),
+    isTRUE(compute_se)
   )
   structure(
     list(
@@ -58,22 +148,96 @@ so_arima <- function(
   )
 }
 
+#' Hyndman-Khandakar Stepwise Auto-ARIMA Selection via StatOxide
+#'
+#' Automatically selects non-seasonal and seasonal differencing orders and runs
+#' stepwise information-criterion search (`AICc`, `AIC`, or `BIC`) to fit the
+#' optimal `ARIMA` / `SARIMA` model in `so-tsa`.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param max_p Maximum non-seasonal AR order (default `5L`).
+#' @param max_d Maximum non-seasonal differencing order (default `2L`).
+#' @param max_q Maximum non-seasonal MA order (default `5L`).
+#' @param d Optional fixed non-seasonal differencing order (`NULL` selects
+#'   automatically).
+#' @param period Seasonal period (`0L` for non-seasonal, default `0L`).
+#' @param max_sp Maximum seasonal AR order (default `2L`).
+#' @param max_sd Maximum seasonal differencing order (default `1L`).
+#' @param max_sq Maximum seasonal MA order (default `2L`).
+#' @param sd Optional fixed seasonal differencing order (`NULL` selects
+#'   automatically).
+#' @param criterion Information criterion for model selection: `"aicc"`
+#'   (default), `"aic"`, or `"bic"`.
+#' @param max_models Maximum candidate models evaluated during stepwise search
+#'   (default `40L`).
+#' @returns An S3 object of class `c("so_arima", "so_fit")` supporting `coef()`,
+#'   `vcov()`, `confint()`, `summary()`, `residuals()`, `logLik()`, `predict()`,
+#'   and [so_forecast()].
+#' @export
+so_auto_arima <- function(
+  y,
+  max_p = 5L,
+  max_d = 2L,
+  max_q = 5L,
+  d = NULL,
+  period = 0L,
+  max_sp = 2L,
+  max_sd = 1L,
+  max_sq = 2L,
+  sd = NULL,
+  criterion = c("aicc", "aic", "bic"),
+  max_models = 40L
+) {
+  criterion <- match.arg(criterion)
+  handle <- ArimaHandle$fit_auto(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(max_p)[1L],
+    as.integer(max_d)[1L],
+    as.integer(max_q)[1L],
+    as.integer(period)[1L],
+    as.integer(max_sp)[1L],
+    as.integer(max_sd)[1L],
+    as.integer(max_sq)[1L],
+    criterion,
+    as.integer(max_models)[1L],
+    as_opt_int(d, "d"),
+    as_opt_int(sd, "sd")
+  )
+  diag <- handle$diagnostics()
+  structure(
+    list(
+      .handle = handle,
+      call = match.call(),
+      order = as.integer(diag$order),
+      seasonal = as.integer(diag$seasonal)
+    ),
+    class = c("so_arima", "so_fit")
+  )
+}
+
 #' Multi-Step ARIMA Forecasting via StatOxide
 #'
 #' Generates exact h-step-ahead point forecasts, standard errors, and symmetric
-#' Gaussian prediction intervals from a fitted [so_arima()] object.
+#' Gaussian prediction intervals from a fitted [so_arima()] or
+#' [so_auto_arima()] object.
 #'
 #' @param object A fitted `so_arima` model.
 #' @param h Forecast horizon (positive integer, default `1L`).
 #' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @param exog_future Optional `h x k` matrix (or length-`h` vector) of future
+#'   exogenous regressors when the model was fit with `exog`.
 #' @returns An S3 object of class `"so_forecast"` containing `mean`, `se`,
 #'   `lower`, `upper`, and `level`.
 #' @export
-so_forecast <- function(object, h = 1L, level = 0.95) {
+so_forecast <- function(object, h = 1L, level = 0.95, exog_future = NULL) {
   if (!inherits(object, "so_arima")) {
     stop("`object` must be a fitted `so_arima` model.", call. = FALSE)
   }
-  res <- object$.handle$forecast(as.integer(h)[1L], as.double(level)[1L])
+  res <- object$.handle$forecast(
+    as.integer(h)[1L],
+    as.double(level)[1L],
+    tsa_as_opt_matrix(exog_future, "exog_future")
+  )
   class(res) <- "so_forecast"
   res
 }
@@ -87,10 +251,125 @@ print.so_forecast <- function(x, ...) {
     lower = x$lower,
     upper = x$upper
   )
-  cat(sprintf("StatOxide ARIMA Forecast (%.0f%% intervals):\n", 100 * x$level))
+  cat(sprintf("StatOxide Forecast (%.0f%% intervals):\n", 100 * x$level))
   print(df, row.names = FALSE, ...)
   invisible(x)
 }
+
+#' Schur-Cohn AR Stationarity Check via StatOxide
+#'
+#' Tests whether an `AR(p)` lag polynomial `1 - sum(phi_k * z^k)` has all roots
+#' strictly outside the unit circle via step-down Levinson-Durbin recursion.
+#'
+#' @param phi Numeric vector of AR coefficients `(phi_1, ..., phi_p)`.
+#' @returns Logical scalar (`TRUE` if stationary, `FALSE` otherwise).
+#' @export
+so_is_ar_stationary <- function(phi) {
+  rs_tsa_is_ar_stationary(ensure_real_vec(as.numeric(phi), "phi"))
+}
+
+#' Two-Stage Hannan-Rissanen ARMA Estimation via StatOxide
+#'
+#' Fast two-stage Hannan-Rissanen (1982) `ARMA(p, q)` estimator via sequential
+#' pivoted QR in `so-tsa`.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param p Non-negative integer AR order (default `1L`).
+#' @param q Non-negative integer MA order (default `1L`).
+#' @param enforce_stability Logical; project unstable AR/MA roots inside the
+#'   stationary/invertible region? Default `TRUE`.
+#' @returns A named list with `ar`, `ma`, `intercept`, `sigma2`, and `residuals`.
+#' @export
+so_hannan_rissanen_arma <- function(y, p = 1L, q = 1L, enforce_stability = TRUE) {
+  rs_tsa_hannan_rissanen_arma(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(p)[1L],
+    as.integer(q)[1L],
+    isTRUE(enforce_stability)
+  )
+}
+
+#' Innovations State-Space Exponential Smoothing (ETS) via StatOxide
+#'
+#' Fits an `ETS(error, trend, seasonal)` innovations state-space exponential
+#' smoothing model via maximum likelihood with optional multi-step forecasting.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param error Error component: `"additive"` (default) or `"multiplicative"`.
+#' @param trend Trend component: `"none"` (default), `"additive"`, or
+#'   `"additive_damped"`.
+#' @param seasonal Seasonal component: `"none"` (default), `"additive"`, or
+#'   `"multiplicative"`.
+#' @param period Optional positive integer seasonal period (required when
+#'   `seasonal != "none"`).
+#' @param max_iter Maximum optimizer iterations (default `250L`).
+#' @param forecast_steps Number of forecast steps to compute (`0L` skips
+#'   forecasting, default `0L`).
+#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_ets"` with smoothing parameters, states,
+#'   `fitted`, `residuals`, information criteria, and optional `forecast`.
+#' @export
+so_ets <- function(
+  y,
+  error = c("additive", "multiplicative"),
+  trend = c("none", "additive", "additive_damped"),
+  seasonal = c("none", "additive", "multiplicative"),
+  period = NULL,
+  max_iter = 250L,
+  forecast_steps = 0L,
+  level = 0.95
+) {
+  error <- match.arg(error)
+  trend <- match.arg(trend)
+  seasonal <- match.arg(seasonal)
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_ets(
+    ensure_real_vec(as.numeric(y), "y"),
+    error,
+    trend,
+    seasonal,
+    as.integer(max_iter)[1L],
+    as.integer(forecast_steps)[1L],
+    alpha,
+    as_opt_int(period, "period")
+  )
+  if (!is.null(res$forecast)) {
+    class(res$forecast) <- "so_forecast"
+  }
+  class(res) <- "so_ets"
+  res
+}
+
+#' Assimakopoulos-Nikolopoulos Theta Forecasting Model via StatOxide
+#'
+#' Fits the Theta forecasting model (with optional seasonal adjustment when
+#' `period > 1`) and optionally produces multi-step point and interval forecasts.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param period Seasonal period (`1L` for non-seasonal, default `1L`).
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_theta"` containing `alpha`, `b0`,
+#'   `final_level`, `sigma2`, `period`, `seasonal_cycle`,
+#'   `multiplicative_seasonal`, `nobs`, and optional `forecast`.
+#' @export
+so_theta <- function(y, period = 1L, forecast_steps = 0L, level = 0.95) {
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_theta(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(period)[1L],
+    as.integer(forecast_steps)[1L],
+    alpha
+  )
+  if (!is.null(res$forecast)) {
+    class(res$forecast) <- "so_forecast"
+  }
+  class(res) <- "so_theta"
+  res
+}
+
+# Autocorrelation, Diagnostics, Unit-Root & Cointegration Tests ----------------
 
 #' Augmented Dickey-Fuller Unit-Root Test via StatOxide
 #'
@@ -157,7 +436,7 @@ so_adf_test <- function(
 so_acf <- function(x, nlags = NULL, adjusted = FALSE) {
   xv <- ensure_real_vec(as.numeric(x), "x")
   if (is.null(nlags)) {
-    nlags <- min(length(xv) - 1L, max(1L, as.integer(floor(10 * log10(length(xv))))))
+    nlags <- tsa_default_nlags(length(xv))
   }
   res <- rs_tsa_acf(xv, as.integer(nlags)[1L], isTRUE(adjusted))
   res$lags <- seq.int(0L, as.integer(nlags)[1L])
@@ -176,7 +455,1717 @@ so_acf <- function(x, nlags = NULL, adjusted = FALSE) {
 so_pacf <- function(x, nlags = NULL) {
   xv <- ensure_real_vec(as.numeric(x), "x")
   if (is.null(nlags)) {
-    nlags <- min(length(xv) - 1L, max(1L, as.integer(floor(10 * log10(length(xv))))))
+    nlags <- tsa_default_nlags(length(xv))
   }
   rs_tsa_pacf(xv, as.integer(nlags)[1L])
+}
+
+#' FFT-Accelerated Sample Cross-Correlation Function via StatOxide
+#'
+#' Computes sample cross-correlations `Corr(x[t + k], y[t])` for lags
+#' `k = 0..nlags` via `so-tsa`.
+#'
+#' @param x Numeric time series vector.
+#' @param y Numeric time series vector of the same length as `x`.
+#' @param nlags Maximum lag (defaults to `min(length(x) - 1L, floor(10 * log10(length(x))))`).
+#' @returns Numeric vector of length `nlags + 1` corresponding to lags `0..nlags`.
+#' @export
+so_ccf <- function(x, y, nlags = NULL) {
+  xv <- ensure_real_vec(as.numeric(x), "x")
+  yv <- ensure_real_vec(as.numeric(y), "y")
+  if (is.null(nlags)) {
+    nlags <- tsa_default_nlags(length(xv))
+  }
+  rs_tsa_ccf(xv, yv, as.integer(nlags)[1L])
+}
+
+#' Ljung-Box Portmanteau White-Noise Test via StatOxide
+#'
+#' Runs the Ljung-Box (1978) portmanteau autocorrelation test on a univariate
+#' series or model residual vector.
+#'
+#' @param x Numeric time series or residual vector.
+#' @param lags Positive integer number of lags (default `10L`).
+#' @param model_df Non-negative integer degrees-of-freedom adjustment for fitted
+#'   ARMA parameters (default `0L`).
+#' @returns An S3 object of class `c("so_ljung_box", "so_htest")`.
+#' @export
+so_ljung_box_test <- function(x, lags = 10L, model_df = 0L) {
+  raw <- rs_tsa_ljung_box_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(lags)[1L],
+    as.integer(model_df)[1L]
+  )
+  new_so_htest(raw, data_name = deparse(substitute(x)), extra_class = "so_ljung_box")
+}
+
+#' Box-Pierce Portmanteau White-Noise Test via StatOxide
+#'
+#' Runs the Box-Pierce (1970) portmanteau autocorrelation test on a univariate
+#' series or model residual vector.
+#'
+#' @param x Numeric time series or residual vector.
+#' @param lags Positive integer number of lags (default `10L`).
+#' @param model_df Non-negative integer degrees-of-freedom adjustment for fitted
+#'   ARMA parameters (default `0L`).
+#' @returns An S3 object of class `c("so_box_pierce", "so_htest")`.
+#' @export
+so_box_pierce_test <- function(x, lags = 10L, model_df = 0L) {
+  raw <- rs_tsa_box_pierce_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(lags)[1L],
+    as.integer(model_df)[1L]
+  )
+  new_so_htest(raw, data_name = deparse(substitute(x)), extra_class = "so_box_pierce")
+}
+
+#' Engle ARCH-LM Heteroskedasticity Test via StatOxide
+#'
+#' Tests for autoregressive conditional heteroskedasticity (ARCH) effects in a
+#' residual series via Lagrange Multiplier and F statistics.
+#'
+#' @param resid Numeric residual vector.
+#' @param lags Positive integer lag order (default `5L`).
+#' @returns An S3 object of class `c("so_arch_lm_test", "so_htest")` containing
+#'   `statistic` (LM), `p.value`, `lm_statistic`, `lm_p_value`, `f_statistic`,
+#'   `f_p_value`, `lags`, and `nobs`.
+#' @export
+so_arch_lm_test <- function(resid, lags = 5L) {
+  raw <- rs_tsa_arch_lm_test(ensure_real_vec(as.numeric(resid), "resid"), as.integer(lags)[1L])
+  structure(
+    list(
+      method = "Engle ARCH-LM test",
+      statistic = raw$lm_statistic,
+      p.value = raw$lm_p_value,
+      parameter = raw$lags,
+      lm_statistic = raw$lm_statistic,
+      lm_p_value = raw$lm_p_value,
+      f_statistic = raw$f_statistic,
+      f_p_value = raw$f_p_value,
+      lags = raw$lags,
+      nobs = raw$nobs,
+      alternative = "ARCH effects present",
+      data.name = deparse(substitute(resid))
+    ),
+    class = c("so_arch_lm_test", "so_htest")
+  )
+}
+
+#' KPSS Stationarity Test via StatOxide
+#'
+#' Runs the Kwiatkowski-Phillips-Schmidt-Shin (1992) test of the null hypothesis
+#' of level (`"c"`) or trend (`"ct"`) stationarity.
+#'
+#' @param x Numeric time series vector.
+#' @param trend Deterministic specification: `"c"` (level stationarity, default)
+#'   or `"ct"` (trend stationarity).
+#' @param lags Optional non-negative integer Newey-West truncation lag (`NULL`
+#'   uses the Schwert/Hobijn automatic bandwidth rule).
+#' @returns An S3 object of class `c("so_kpss_test", "so_htest")`.
+#' @export
+so_kpss_test <- function(x, trend = c("c", "ct"), lags = NULL) {
+  trend <- match.arg(trend)
+  raw <- rs_tsa_kpss_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    trend,
+    as_opt_int(lags, "lags")
+  )
+  structure(
+    list(
+      method = "KPSS stationarity test",
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      parameter = raw$used_lags,
+      used_lags = raw$used_lags,
+      nobs = raw$nobs,
+      critical_values = raw$critical_values,
+      trend = raw$trend,
+      alternative = "non-stationary (unit root)",
+      data.name = deparse(substitute(x))
+    ),
+    class = c("so_kpss_test", "so_htest")
+  )
+}
+
+#' Phillips-Perron Unit-Root Test via StatOxide
+#'
+#' Runs the Phillips-Perron (1988) nonparametric unit-root test returning both
+#' `z_t` and `z_alpha` statistics with Newey-West long-run variance adjustment.
+#'
+#' @param x Numeric time series vector.
+#' @param trend Deterministic trend specification: `"c"` (default), `"n"`, or
+#'   `"ct"`.
+#' @param lags Optional non-negative integer truncation lag (`NULL` uses the
+#'   automatic Schwert bandwidth rule).
+#' @returns An S3 object of class `c("so_phillips_perron_test", "so_htest")`.
+#' @export
+so_phillips_perron_test <- function(x, trend = c("c", "n", "ct"), lags = NULL) {
+  trend <- match.arg(trend)
+  raw <- rs_tsa_phillips_perron_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    trend,
+    as_opt_int(lags, "lags")
+  )
+  structure(
+    list(
+      method = "Phillips-Perron unit-root test",
+      statistic = raw$z_t,
+      p.value = raw$p_value,
+      parameter = raw$used_lags,
+      z_t = raw$z_t,
+      z_alpha = raw$z_alpha,
+      used_lags = raw$used_lags,
+      nobs = raw$nobs,
+      critical_values = raw$critical_values,
+      trend = raw$trend,
+      alternative = "stationary",
+      data.name = deparse(substitute(x))
+    ),
+    class = c("so_phillips_perron_test", "so_htest")
+  )
+}
+
+#' Elliott-Rothenberg-Stock DF-GLS Unit-Root Test via StatOxide
+#'
+#' Runs the GLS-detrended Dickey-Fuller (DF-GLS) unit-root test with automatic
+#' or fixed lag selection.
+#'
+#' @param x Numeric time series vector.
+#' @param trend Deterministic GLS detrending: `"c"` (constant, default) or `"ct"`
+#'   (constant + linear trend).
+#' @param lag_rule Automatic lag selection rule when `lags` is `NULL`: `"aic"`
+#'   (default), `"bic"`, or `"tstat"`.
+#' @param max_lags Optional integer cap for automatic lag selection.
+#' @param lags Optional fixed non-negative integer lag order.
+#' @returns An S3 object of class `c("so_df_gls_test", "so_htest")`.
+#' @export
+so_df_gls_test <- function(
+  x,
+  trend = c("c", "ct"),
+  lag_rule = c("aic", "bic", "tstat"),
+  max_lags = NULL,
+  lags = NULL
+) {
+  trend <- match.arg(trend)
+  lag_rule <- match.arg(lag_rule)
+  raw <- rs_tsa_df_gls_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    trend,
+    lag_rule,
+    as_opt_int(max_lags, "max_lags"),
+    as_opt_int(lags, "lags")
+  )
+  structure(
+    list(
+      method = "Elliott-Rothenberg-Stock DF-GLS unit-root test",
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      parameter = raw$used_lags,
+      used_lags = raw$used_lags,
+      nobs = raw$nobs,
+      critical_values = raw$critical_values,
+      trend = raw$trend,
+      alternative = "stationary",
+      data.name = deparse(substitute(x))
+    ),
+    class = c("so_df_gls_test", "so_htest")
+  )
+}
+
+#' Zivot-Andrews Endogenous Structural-Break Unit-Root Test via StatOxide
+#'
+#' Tests for a unit root allowing a single endogenous structural break in
+#' intercept (`"c"`), trend (`"t"`), or both (`"both"`). `break_index` is
+#' returned as a 1-based R index into `x`.
+#'
+#' @param x Numeric time series vector.
+#' @param break_kind Break specification: `"c"` (intercept, default), `"t"`
+#'   (trend), or `"both"` (intercept and trend).
+#' @param lag_rule Automatic lag selection rule when `lags` is `NULL`: `"aic"`
+#'   (default), `"bic"`, or `"tstat"`.
+#' @param max_lags Optional integer cap for automatic lag selection.
+#' @param lags Optional fixed non-negative integer lag order.
+#' @param trim Trimming fraction on each end of the sample (default `0.15`).
+#' @returns A named list of class `"so_zivot_andrews_test"` with `statistic`,
+#'   `break_index` (1-based), `used_lags`, `nobs`, `critical_values`, and
+#'   `break_kind`.
+#' @export
+so_zivot_andrews_test <- function(
+  x,
+  break_kind = c("c", "t", "both"),
+  lag_rule = c("aic", "bic", "tstat"),
+  max_lags = NULL,
+  lags = NULL,
+  trim = 0.15
+) {
+  break_kind <- match.arg(break_kind)
+  lag_rule <- match.arg(lag_rule)
+  res <- rs_tsa_zivot_andrews_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    break_kind,
+    lag_rule,
+    as.double(trim)[1L],
+    as_opt_int(max_lags, "max_lags"),
+    as_opt_int(lags, "lags")
+  )
+  class(res) <- "so_zivot_andrews_test"
+  res
+}
+
+#' Lo-MacKinlay Variance Ratio Random-Walk Test via StatOxide
+#'
+#' Computes the Lo-MacKinlay (1988) variance ratio test statistic and both
+#' homoskedastic and heteroskedastic-robust z-statistics and p-values.
+#'
+#' @param x Numeric price/level series vector (differenced internally).
+#' @param period Holding period integer `q >= 2` (default `2L`).
+#' @returns An S3 object of class `c("so_variance_ratio_test", "so_htest")`.
+#' @export
+so_variance_ratio_test <- function(x, period = 2L) {
+  raw <- rs_tsa_variance_ratio_test(ensure_real_vec(as.numeric(x), "x"), as.integer(period)[1L])
+  structure(
+    list(
+      method = "Lo-MacKinlay Variance Ratio test",
+      statistic = raw$z_heteroskedastic,
+      p.value = raw$p_heteroskedastic,
+      parameter = raw$period,
+      estimate = raw$ratio,
+      ratio = raw$ratio,
+      z_homoskedastic = raw$z_homoskedastic,
+      p_homoskedastic = raw$p_homoskedastic,
+      z_heteroskedastic = raw$z_heteroskedastic,
+      p_heteroskedastic = raw$p_heteroskedastic,
+      period = raw$period,
+      nobs = raw$nobs,
+      alternative = "not a random walk",
+      data.name = deparse(substitute(x))
+    ),
+    class = c("so_variance_ratio_test", "so_htest")
+  )
+}
+
+#' Engle-Granger Two-Step Cointegration Test via StatOxide
+#'
+#' Runs the Engle-Granger (1987) residual-based cointegration test with
+#' MacKinnon (1994/2010) critical values and p-values.
+#'
+#' @param y Numeric dependent I(1) series vector.
+#' @param x Numeric vector or matrix of I(1) regressors with `length(y)` rows.
+#' @param trend Deterministic trend specification: `"c"` (default), `"n"`, or
+#'   `"ct"`.
+#' @param lag_rule Automatic lag selection rule when `lags` is `NULL`: `"aic"`
+#'   (default), `"bic"`, or `"tstat"`.
+#' @param max_lags Optional integer cap for automatic lag selection.
+#' @param lags Optional fixed non-negative integer lag order.
+#' @returns An S3 object of class `c("so_engle_granger_test", "so_htest")`.
+#' @export
+so_engle_granger_test <- function(
+  y,
+  x,
+  trend = c("c", "n", "ct"),
+  lag_rule = c("aic", "bic", "tstat"),
+  max_lags = NULL,
+  lags = NULL
+) {
+  trend <- match.arg(trend)
+  lag_rule <- match.arg(lag_rule)
+  raw <- rs_tsa_engle_granger_test(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x, "x"),
+    trend,
+    lag_rule,
+    as_opt_int(max_lags, "max_lags"),
+    as_opt_int(lags, "lags")
+  )
+  structure(
+    list(
+      method = "Engle-Granger cointegration test",
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      parameter = raw$used_lags,
+      critical_values = raw$critical_values,
+      coint_coefficients = raw$coint_coefficients,
+      residuals = raw$residuals,
+      used_lags = raw$used_lags,
+      n_vars = raw$n_vars,
+      nobs = raw$nobs,
+      trend = raw$trend,
+      alternative = "cointegrated",
+      data.name = paste(deparse(substitute(y)), "~", deparse(substitute(x)))
+    ),
+    class = c("so_engle_granger_test", "so_htest")
+  )
+}
+
+#' Brock-Dechert-Scheinkman-LeBaron (BDS) Independence Test via StatOxide
+#'
+#' Tests the null hypothesis that a univariate series is i.i.d. against linear
+#' or nonlinear serial dependence across embedding dimensions `2..max_dim`.
+#'
+#' @param x Numeric time series vector.
+#' @param max_dim Maximum embedding dimension (`>= 2L`, default `2L`).
+#' @param epsilon Optional proximity threshold (`NULL` uses `distance * sd(x)`).
+#' @param distance Multiplier of sample standard deviation used when `epsilon`
+#'   is `NULL` (default `1.5`).
+#' @returns A named list of class `"so_bds_test"` with `dimensions`,
+#'   `statistics`, `p_values`, `correlation_integrals`, `epsilon`, and `nobs`.
+#' @export
+so_bds_test <- function(x, max_dim = 2L, epsilon = NULL, distance = 1.5) {
+  res <- rs_tsa_bds_test(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(max_dim)[1L],
+    as.double(distance)[1L],
+    tsa_as_opt_double(epsilon, "epsilon")
+  )
+  class(res) <- "so_bds_test"
+  res
+}
+
+#' Yule-Walker AR(p) Estimation via StatOxide
+#'
+#' Estimates an autoregressive `AR(p)` model via the Yule-Walker equations and
+#' Levinson-Durbin recursion.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param order Positive integer AR order `p` (default `1L`).
+#' @param adjusted Logical; use unbiased `n - k` autocovariance scaling? Default
+#'   `FALSE`.
+#' @param demean Logical; subtract sample mean before estimation? Default `TRUE`.
+#' @returns A named list with `rho`, `sigma`, `mean`, `pacf`, `order`, and `nobs`.
+#' @export
+so_yule_walker <- function(x, order = 1L, adjusted = FALSE, demean = TRUE) {
+  rs_tsa_yule_walker(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(order)[1L],
+    isTRUE(adjusted),
+    isTRUE(demean)
+  )
+}
+
+#' Burg Maximum-Entropy AR(p) Estimation via StatOxide
+#'
+#' Estimates a guaranteed-stationary `AR(p)` model via Burg's harmonic-mean
+#' reflection-coefficient recursion.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param order Positive integer AR order `p` (default `1L`).
+#' @param demean Logical; subtract sample mean before estimation? Default `TRUE`.
+#' @returns A named list with `rho`, `sigma`, `mean`, `pacf`, `order`, and `nobs`.
+#' @export
+so_burg <- function(x, order = 1L, demean = TRUE) {
+  rs_tsa_burg(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(order)[1L],
+    isTRUE(demean)
+  )
+}
+
+#' Andrews (1991) Automatic HAC Bandwidth Selection via StatOxide
+#'
+#' Computes Andrews' (1991) AR(1) plug-in optimal HAC kernel bandwidth for a
+#' univariate vector or multivariate residual matrix.
+#'
+#' @param u Numeric residual vector or matrix.
+#' @param kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"`.
+#' @returns Numeric scalar bandwidth.
+#' @export
+so_andrews_bandwidth <- function(
+  u,
+  kernel = c("bartlett", "parzen", "quadratic_spectral")
+) {
+  kernel <- match.arg(kernel)
+  rs_tsa_andrews_bandwidth(tsa_as_matrix_or_vec(u, "u"), kernel)
+}
+
+#' Phillips-Ouliaris Residual-Based Cointegration Test via StatOxide
+#'
+#' Runs the Phillips-Ouliaris (1990) `Z_t` or `Z_alpha` residual-based
+#' cointegration test using nonparametric HAC long-run variance estimation.
+#'
+#' @param y Numeric dependent I(1) series vector.
+#' @param x Numeric vector or matrix of I(1) regressors with `length(y)` rows.
+#' @param trend Deterministic trend specification: `"c"` (default), `"n"`, or
+#'   `"ct"`.
+#' @param test_type Statistic variant: `"zt"` (default) or `"za"`.
+#' @param lags Optional numeric bandwidth alias (mutually exclusive with
+#'   `bandwidth`).
+#' @param kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"`.
+#' @param bandwidth Optional explicit positive kernel bandwidth (`NULL` uses
+#'   Andrews' automatic bandwidth).
+#' @returns An S3 object of class `c("so_phillips_ouliaris_test", "so_htest")`.
+#' @export
+so_phillips_ouliaris_test <- function(
+  y,
+  x,
+  trend = c("c", "n", "ct"),
+  test_type = c("zt", "za"),
+  lags = NULL,
+  kernel = c("bartlett", "parzen", "quadratic_spectral"),
+  bandwidth = NULL
+) {
+  if (!is.null(lags) && !is.null(bandwidth)) {
+    stop("Pass either `lags` or `bandwidth`, not both.", call. = FALSE)
+  }
+  trend <- match.arg(trend)
+  test_type <- match.arg(test_type)
+  kernel <- match.arg(kernel)
+  bw <- if (!is.null(bandwidth)) bandwidth else lags
+  raw <- rs_tsa_phillips_ouliaris_test(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x, "x"),
+    trend,
+    test_type,
+    kernel,
+    tsa_as_opt_double(bw, "bandwidth")
+  )
+  structure(
+    list(
+      method = sprintf("Phillips-Ouliaris cointegration test (%s)", raw$test_type),
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      parameter = raw$bandwidth,
+      critical_values = raw$critical_values,
+      test_type = raw$test_type,
+      trend = raw$trend,
+      kernel = raw$kernel,
+      bandwidth = raw$bandwidth,
+      coint_coefficients = raw$coint_coefficients,
+      residuals = raw$residuals,
+      n_vars = raw$n_vars,
+      nobs = raw$nobs,
+      alternative = "cointegrated",
+      data.name = paste(deparse(substitute(y)), "~", deparse(substitute(x)))
+    ),
+    class = c("so_phillips_ouliaris_test", "so_htest")
+  )
+}
+
+#' Stock-Watson Dynamic OLS (DOLS) Cointegrating Regression via StatOxide
+#'
+#' Estimates a cointegrating vector via Stock & Watson (1993) Dynamic OLS with
+#' leads and lags of first-differenced I(1) regressors and HAC inference.
+#'
+#' @param y Numeric dependent I(1) series vector.
+#' @param x Numeric vector or matrix of I(1) regressors.
+#' @param trend Deterministic trend: `"c"` (default), `"n"`, or `"ct"`.
+#' @param lags Optional non-negative integer number of lags of differenced `x`.
+#' @param leads Optional non-negative integer number of leads of differenced `x`.
+#' @param kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"`.
+#' @param bandwidth Optional explicit positive kernel bandwidth (`NULL` selects
+#'   automatically via Andrews' rule).
+#' @param df_adjust Logical; apply finite-sample degrees-of-freedom adjustment?
+#'   Default `FALSE`.
+#' @param level Confidence interval level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_coint_reg"`.
+#' @export
+so_dols <- function(
+  y,
+  x,
+  trend = c("c", "n", "ct"),
+  lags = NULL,
+  leads = NULL,
+  kernel = c("bartlett", "parzen", "quadratic_spectral"),
+  bandwidth = NULL,
+  df_adjust = FALSE,
+  level = 0.95
+) {
+  trend <- match.arg(trend)
+  kernel <- match.arg(kernel)
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_fit_dols(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x, "x"),
+    trend,
+    kernel,
+    isTRUE(df_adjust),
+    alpha,
+    as_opt_int(lags, "lags"),
+    as_opt_int(leads, "leads"),
+    tsa_as_opt_double(bandwidth, "bandwidth")
+  )
+  class(res) <- "so_coint_reg"
+  res
+}
+
+#' Phillips-Hansen Fully Modified OLS (FMOLS) Cointegrating Regression via StatOxide
+#'
+#' Estimates a cointegrating vector via Phillips & Hansen (1990) Fully Modified
+#' OLS correcting for endogeneity and serial correlation via nonparametric
+#' long-run covariance matrices.
+#'
+#' @param y Numeric dependent I(1) series vector.
+#' @param x Numeric vector or matrix of I(1) regressors.
+#' @param trend Deterministic trend: `"c"` (default), `"n"`, or `"ct"`.
+#' @param kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"`.
+#' @param bandwidth Optional explicit positive kernel bandwidth (`NULL` selects
+#'   automatically via Andrews' rule).
+#' @param df_adjust Logical; apply finite-sample degrees-of-freedom adjustment?
+#'   Default `FALSE`.
+#' @param level Confidence interval level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_coint_reg"`.
+#' @export
+so_fmols <- function(
+  y,
+  x,
+  trend = c("c", "n", "ct"),
+  kernel = c("bartlett", "parzen", "quadratic_spectral"),
+  bandwidth = NULL,
+  df_adjust = FALSE,
+  level = 0.95
+) {
+  trend <- match.arg(trend)
+  kernel <- match.arg(kernel)
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_fit_fmols(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x, "x"),
+    trend,
+    kernel,
+    isTRUE(df_adjust),
+    alpha,
+    tsa_as_opt_double(bandwidth, "bandwidth")
+  )
+  class(res) <- "so_coint_reg"
+  res
+}
+
+#' Park Canonical Cointegrating Regression (CCR) via StatOxide
+#'
+#' Estimates a cointegrating vector via Park's (1992) Canonical Cointegrating
+#' Regression transformation removing asymptotic endogeneity and second-order
+#' bias.
+#'
+#' @param y Numeric dependent I(1) series vector.
+#' @param x Numeric vector or matrix of I(1) regressors.
+#' @param trend Deterministic trend: `"c"` (default), `"n"`, or `"ct"`.
+#' @param kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"`.
+#' @param bandwidth Optional explicit positive kernel bandwidth (`NULL` selects
+#'   automatically via Andrews' rule).
+#' @param df_adjust Logical; apply finite-sample degrees-of-freedom adjustment?
+#'   Default `FALSE`.
+#' @param level Confidence interval level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_coint_reg"`.
+#' @export
+so_ccr <- function(
+  y,
+  x,
+  trend = c("c", "n", "ct"),
+  kernel = c("bartlett", "parzen", "quadratic_spectral"),
+  bandwidth = NULL,
+  df_adjust = FALSE,
+  level = 0.95
+) {
+  trend <- match.arg(trend)
+  kernel <- match.arg(kernel)
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_fit_ccr(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x, "x"),
+    trend,
+    kernel,
+    isTRUE(df_adjust),
+    alpha,
+    tsa_as_opt_double(bandwidth, "bandwidth")
+  )
+  class(res) <- "so_coint_reg"
+  res
+}
+
+# Decomposition, Macroeconomic Filters & Spectral Density ----------------------
+
+#' Classical Moving-Average Seasonal Decomposition via StatOxide
+#'
+#' Decomposes a univariate time series into `trend`, `seasonal`, and `resid`
+#' components using centered moving averages.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param period Positive integer seasonal period (`>= 2L`).
+#' @param kind Decomposition model: `"additive"` (default) or
+#'   `"multiplicative"`.
+#' @returns A named list with `trend`, `seasonal`, `resid`, and `weights`.
+#' @export
+so_classical_decompose <- function(x, period, kind = c("additive", "multiplicative")) {
+  kind <- match.arg(kind)
+  rs_tsa_classical_decompose(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(period)[1L],
+    kind
+  )
+}
+
+#' STL (Seasonal-Trend Decomposition using LOESS) via StatOxide
+#'
+#' Runs Cleveland et al. (1990) STL decomposition with configurable seasonal,
+#' trend, and low-pass LOESS smoothers and optional robustness iterations.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param period Positive integer seasonal period (`>= 2L`).
+#' @param seasonal Odd integer seasonal smoother window (`>= 7L`, default `7L`).
+#' @param trend Optional odd integer trend smoother window.
+#' @param low_pass Optional odd integer low-pass filter window.
+#' @param seasonal_deg Degree of seasonal LOESS polynomial (`0L` or `1L`,
+#'   default `1L`).
+#' @param trend_deg Degree of trend LOESS polynomial (`0L` or `1L`, default `1L`).
+#' @param low_pass_deg Degree of low-pass LOESS polynomial (`0L` or `1L`,
+#'   default `1L`).
+#' @param robust Logical; enable bisquare robustness outer iterations? Default
+#'   `TRUE`.
+#' @param inner_iter Optional integer number of inner loop passes.
+#' @param outer_iter Optional integer number of outer robustness passes.
+#' @returns A named list with `trend`, `seasonal`, `resid`, and `weights`.
+#' @export
+so_stl_decompose <- function(
+  x,
+  period,
+  seasonal = 7L,
+  trend = NULL,
+  low_pass = NULL,
+  seasonal_deg = 1L,
+  trend_deg = 1L,
+  low_pass_deg = 1L,
+  robust = TRUE,
+  inner_iter = NULL,
+  outer_iter = NULL
+) {
+  rs_tsa_stl_decompose(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(period)[1L],
+    as.integer(seasonal)[1L],
+    as.integer(seasonal_deg)[1L],
+    as.integer(trend_deg)[1L],
+    as.integer(low_pass_deg)[1L],
+    isTRUE(robust),
+    as_opt_int(trend, "trend"),
+    as_opt_int(low_pass, "low_pass"),
+    as_opt_int(inner_iter, "inner_iter"),
+    as_opt_int(outer_iter, "outer_iter")
+  )
+}
+
+#' Multiple-Seasonal STL (MSTL) Decomposition via StatOxide
+#'
+#' Decomposes a time series with multiple seasonal periods (e.g., daily and
+#' weekly) by iteratively applying STL across sorted seasonal periods.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param periods Integer vector of seasonal periods (each `>= 2L`).
+#' @param iterate Positive integer number of MSTL outer iterations (default `2L`).
+#' @param robust Logical; use robust STL iterations? Default `TRUE`.
+#' @param seasonal Odd integer seasonal LOESS smoother window (default `7L`).
+#' @returns A named list with `periods`, `trend`, `seasonals` (matrix with one
+#'   row per period), and `resid`.
+#' @export
+so_mstl_decompose <- function(x, periods, iterate = 2L, robust = TRUE, seasonal = 7L) {
+  rs_tsa_mstl_decompose(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(periods),
+    as.integer(iterate)[1L],
+    isTRUE(robust),
+    as.integer(seasonal)[1L]
+  )
+}
+
+#' Hodrick-Prescott (HP) Trend-Cycle Filter via StatOxide
+#'
+#' Applies the exact O(T) banded Cholesky Hodrick-Prescott (1997) trend-cycle
+#' filter.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param lambda Positive smoothing parameter (default `1600.0` for quarterly
+#'   data; `6.25` annual, `129600` monthly).
+#' @returns A named list with `trend` and `cycle` (`x == trend + cycle`).
+#' @export
+so_hp_filter <- function(x, lambda = 1600.0) {
+  rs_tsa_hp_filter(ensure_real_vec(as.numeric(x), "x"), as.double(lambda)[1L])
+}
+
+#' Baxter-King Symmetric Band-Pass Filter via StatOxide
+#'
+#' Applies the Baxter-King (1999) fixed-length symmetric band-pass filter,
+#' returning the cyclical component of length `length(x) - 2 * k`.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param low Minimum oscillation period (default `6.0`).
+#' @param high Maximum oscillation period (default `32.0`).
+#' @param k Positive integer lead/lag truncation length (default `12L`).
+#' @returns Numeric vector of filtered cycle values.
+#' @export
+so_bk_filter <- function(x, low = 6.0, high = 32.0, k = 12L) {
+  rs_tsa_bk_filter(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.double(low)[1L],
+    as.double(high)[1L],
+    as.integer(k)[1L]
+  )
+}
+
+#' Christiano-Fitzgerald Asymmetric Band-Pass Filter via StatOxide
+#'
+#' Applies the Christiano-Fitzgerald (2003) full-sample asymmetric random-walk
+#' band-pass filter.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param low Minimum oscillation period (default `6.0`).
+#' @param high Maximum oscillation period (default `32.0`).
+#' @param drift Logical; remove linear drift prior to filtering? Default `TRUE`.
+#' @returns A named list with `trend` and `cycle`.
+#' @export
+so_cf_filter <- function(x, low = 6.0, high = 32.0, drift = TRUE) {
+  rs_tsa_cf_filter(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.double(low)[1L],
+    as.double(high)[1L],
+    isTRUE(drift)
+  )
+}
+
+#' Hamilton (2018) Regression Trend-Cycle Filter via StatOxide
+#'
+#' Decomposes a time series via Hamilton's (2018) OLS projection of `x[t + h]`
+#' onto a constant and `p` lags `x[t], ..., x[t - p + 1]`. `start_index` is
+#' returned as a 1-based R index aligning `trend` and `cycle` with `x`.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param h Positive integer forecast horizon (default `8L`).
+#' @param p Positive integer number of lags (default `4L`).
+#' @returns A named list with `trend`, `cycle`, `coefficients`, and
+#'   `start_index` (1-based).
+#' @export
+so_hamilton_filter <- function(x, h = 8L, p = 4L) {
+  rs_tsa_hamilton_filter(
+    ensure_real_vec(as.numeric(x), "x"),
+    as.integer(h)[1L],
+    as.integer(p)[1L]
+  )
+}
+
+#' One-Sided FFT Periodogram Power Spectral Density via StatOxide
+#'
+#' Computes the one-sided FFT periodogram power spectral density over
+#' frequencies in `[0, 0.5]`.
+#'
+#' @param x Numeric univariate time series vector.
+#' @returns A named list with `frequencies` and `psd`.
+#' @export
+so_periodogram <- function(x) {
+  rs_tsa_periodogram(ensure_real_vec(as.numeric(x), "x"))
+}
+
+#' Welch Overlapped Power Spectral Density via StatOxide
+#'
+#' Estimates power spectral density using Welch's overlapped Hann-windowed
+#' averaged periodograms.
+#'
+#' @param x Numeric univariate time series vector.
+#' @param nperseg Segment length (positive integer, default `256L`).
+#' @param noverlap Number of overlapping samples between segments (default
+#'   `floor(nperseg / 2)`).
+#' @returns A named list with `frequencies` and `psd`.
+#' @export
+so_welch_psd <- function(x, nperseg = 256L, noverlap = NULL) {
+  nps <- as.integer(nperseg)[1L]
+  nov <- if (is.null(noverlap)) as.integer(floor(nps / 2L)) else as.integer(noverlap)[1L]
+  rs_tsa_welch_psd(ensure_real_vec(as.numeric(x), "x"), nps, nov)
+}
+
+# State-Space Kalman Filter / Smoother / Simulation Smoother, UCM & DFM --------
+
+#' Exact Joseph-Form Linear Gaussian Kalman Filter via StatOxide
+#'
+#' Runs the exact linear Gaussian Kalman filter with missing-observation (`NA`)
+#' support, constant or time-varying system matrices/intercepts, and optional
+#' multi-step forecasting.
+#'
+#' @param y Numeric observation vector (univariate) or `T x p` matrix (`NA`
+#'   entries mark missing observations; `Inf`/`-Inf` are rejected).
+#' @param z Design matrix `p x m`, or a list of `T` matrices for time-varying
+#'   design.
+#' @param t_mat State transition matrix `m x m`, or a list of `T` matrices.
+#' @param r_mat State disturbance selection matrix `m x r`, or a list of `T`
+#'   matrices.
+#' @param q_mat State disturbance covariance matrix (`r`-by-`r`), or a list of `T`
+#'   matrices.
+#' @param h_mat Observation noise covariance matrix `p x p`, or a list of `T`
+#'   matrices.
+#' @param d Optional observation intercept (length-`p` vector or `T x p` matrix).
+#' @param c Optional state intercept (length-`m` vector or `T x m` matrix).
+#' @param init Initial state prior: `"diffuse"` (default), `"stationary"`, or
+#'   `"known"`.
+#' @param init_mean Optional initial state mean vector (required when
+#'   `init = "known"`).
+#' @param init_cov Optional initial state covariance matrix (required when
+#'   `init = "known"`).
+#' @param diffuse_kappa Large finite diffuse variance scalar used when
+#'   `init = "diffuse"` (default `1e6`).
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @returns A named list of class `"so_kalman_filter"` with `log_likelihood`,
+#'   `n_obs_valid`, `predicted_states`, `predicted_covs`, `filtered_states`,
+#'   `filtered_covs`, `next_state`, `next_cov`, `innovations`,
+#'   `innovation_covs`, `standardized_innovations`, and optional `forecast`.
+#' @export
+so_kalman_filter <- function(
+  y,
+  z,
+  t_mat,
+  r_mat,
+  q_mat,
+  h_mat,
+  d = NULL,
+  c = NULL,
+  init = c("diffuse", "stationary", "known"),
+  init_mean = NULL,
+  init_cov = NULL,
+  diffuse_kappa = 1e6,
+  forecast_steps = 0L
+) {
+  init <- match.arg(init)
+  ym <- if (is.matrix(y)) {
+    storage.mode(y) <- "double"
+    y
+  } else if (is.data.frame(y)) {
+    m <- as.matrix(y)
+    storage.mode(m) <- "double"
+    m
+  } else {
+    matrix(as.double(y), ncol = 1L)
+  }
+  res <- rs_tsa_kalman_filter(
+    ym,
+    tsa_prepare_time_matrix(z, "z"),
+    tsa_prepare_time_matrix(t_mat, "t_mat"),
+    tsa_prepare_time_matrix(r_mat, "r_mat"),
+    tsa_prepare_time_matrix(q_mat, "q_mat"),
+    tsa_prepare_time_matrix(h_mat, "h_mat"),
+    init,
+    as.double(diffuse_kappa)[1L],
+    as.integer(forecast_steps)[1L],
+    tsa_prepare_time_vector(d, "d"),
+    tsa_prepare_time_vector(c, "c"),
+    if (is.null(init_mean)) NULL else ensure_real_vec(as.numeric(init_mean), "init_mean"),
+    tsa_as_opt_matrix(init_cov, "init_cov")
+  )
+  class(res) <- "so_kalman_filter"
+  res
+}
+
+#' Durbin-Koopman Backward State and Disturbance Smoother via StatOxide
+#'
+#' Runs the forward Kalman filter followed by the exact Durbin-Koopman backward
+#' state, disturbance, and lag-one covariance smoother.
+#'
+#' @inheritParams so_kalman_filter
+#' @returns A named list of class `"so_kalman_smoother"` containing `filter`,
+#'   `smoothed_states`, `smoothed_covs`, `smoothed_state_disturbances`,
+#'   `smoothed_obs_disturbances`, and `lag_one_covs`.
+#' @export
+so_kalman_smoother <- function(
+  y,
+  z,
+  t_mat,
+  r_mat,
+  q_mat,
+  h_mat,
+  d = NULL,
+  c = NULL,
+  init = c("diffuse", "stationary", "known"),
+  init_mean = NULL,
+  init_cov = NULL,
+  diffuse_kappa = 1e6
+) {
+  init <- match.arg(init)
+  ym <- if (is.matrix(y)) {
+    storage.mode(y) <- "double"
+    y
+  } else if (is.data.frame(y)) {
+    m <- as.matrix(y)
+    storage.mode(m) <- "double"
+    m
+  } else {
+    matrix(as.double(y), ncol = 1L)
+  }
+  res <- rs_tsa_kalman_smoother(
+    ym,
+    tsa_prepare_time_matrix(z, "z"),
+    tsa_prepare_time_matrix(t_mat, "t_mat"),
+    tsa_prepare_time_matrix(r_mat, "r_mat"),
+    tsa_prepare_time_matrix(q_mat, "q_mat"),
+    tsa_prepare_time_matrix(h_mat, "h_mat"),
+    init,
+    as.double(diffuse_kappa)[1L],
+    tsa_prepare_time_vector(d, "d"),
+    tsa_prepare_time_vector(c, "c"),
+    if (is.null(init_mean)) NULL else ensure_real_vec(as.numeric(init_mean), "init_mean"),
+    tsa_as_opt_matrix(init_cov, "init_cov")
+  )
+  class(res) <- "so_kalman_smoother"
+  res
+}
+
+#' Durbin-Koopman (2002) Exact State-Space Simulation Smoother via StatOxide
+#'
+#' Draws deterministic joint posterior state trajectories from a linear Gaussian
+#' state-space model (preserving missing-observation `NA` masks).
+#'
+#' @inheritParams so_kalman_filter
+#' @param n_draws Positive integer number of posterior trajectory draws (default
+#'   `1L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns A named list containing `draws` (3D array of shape
+#'   `c(n_draws, nobs, state_dim)`), `n_draws`, `nobs`, and `state_dim`.
+#' @export
+so_simulation_smoother <- function(
+  y,
+  z,
+  t_mat,
+  r_mat,
+  q_mat,
+  h_mat,
+  d = NULL,
+  c = NULL,
+  init = c("diffuse", "stationary", "known"),
+  init_mean = NULL,
+  init_cov = NULL,
+  n_draws = 1L,
+  seed = 42L,
+  diffuse_kappa = 1e6
+) {
+  init <- match.arg(init)
+  ym <- if (is.matrix(y)) {
+    storage.mode(y) <- "double"
+    y
+  } else if (is.data.frame(y)) {
+    m <- as.matrix(y)
+    storage.mode(m) <- "double"
+    m
+  } else {
+    matrix(as.double(y), ncol = 1L)
+  }
+  rs_tsa_simulation_smoother(
+    ym,
+    tsa_prepare_time_matrix(z, "z"),
+    tsa_prepare_time_matrix(t_mat, "t_mat"),
+    tsa_prepare_time_matrix(r_mat, "r_mat"),
+    tsa_prepare_time_matrix(q_mat, "q_mat"),
+    tsa_prepare_time_matrix(h_mat, "h_mat"),
+    init,
+    as.double(diffuse_kappa)[1L],
+    as.integer(n_draws)[1L],
+    as.integer(seed)[1L],
+    tsa_prepare_time_vector(d, "d"),
+    tsa_prepare_time_vector(c, "c"),
+    if (is.null(init_mean)) NULL else ensure_real_vec(as.numeric(init_mean), "init_mean"),
+    tsa_as_opt_matrix(init_cov, "init_cov")
+  )
+}
+
+#' Structural Time Series / Unobserved Components Model (UCM) via StatOxide
+#'
+#' Estimates a Harvey structural time series model (local level, local linear
+#' trend, or random walk with drift, with optional stochastic seasonal and
+#' damped cycle components) via Kalman MLE.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param level Level/trend specification: `"local_linear_trend"` (default),
+#'   `"local_level"`, or `"random_walk_with_drift"`.
+#' @param seasonal Optional positive integer seasonal period (`>= 2L`).
+#' @param cycle Logical; include a stochastic trigonometric cycle? Default
+#'   `FALSE`.
+#' @param max_iter Maximum optimizer iterations (default `200L`).
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @returns An S3 object of class `"so_ucm"` with smoothed components, variance
+#'   hyperparameters, information criteria, and optional `forecast`.
+#' @export
+so_ucm <- function(
+  y,
+  level = c("local_linear_trend", "local_level", "random_walk_with_drift"),
+  seasonal = NULL,
+  cycle = FALSE,
+  max_iter = 200L,
+  forecast_steps = 0L
+) {
+  level <- match.arg(level)
+  res <- rs_tsa_ucm(
+    ensure_real_vec(as.numeric(y), "y"),
+    level,
+    isTRUE(cycle),
+    as.integer(max_iter)[1L],
+    as.integer(forecast_steps)[1L],
+    as_opt_int(seasonal, "seasonal")
+  )
+  class(res) <- "so_ucm"
+  res
+}
+
+#' Dynamic Factor Model (DFM) via StatOxide
+#'
+#' Estimates a multivariate Dynamic Factor Model via Shumway-Stoffer EM and
+#' exact Durbin-Koopman smoothing.
+#'
+#' @param y Numeric `T x N` matrix of observed time series.
+#' @param n_factors Positive integer number of latent factors (default `1L`).
+#' @param factor_order Positive integer VAR lag order of latent factors (default
+#'   `1L`).
+#' @param max_iter Maximum EM iterations (default `100L`).
+#' @param tol Log-likelihood convergence tolerance (default `1e-6`).
+#' @returns An S3 object of class `"so_dfm"` containing `loadings`, `factor_ar`,
+#'   `factor_cov`, `obs_noise_var`, `means`, `smoothed_factors`,
+#'   `log_likelihood`, `aic`, `bic`, `iterations`, and `converged`.
+#' @export
+so_dfm <- function(y, n_factors = 1L, factor_order = 1L, max_iter = 100L, tol = 1e-6) {
+  res <- rs_tsa_dfm(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(n_factors)[1L],
+    as.integer(factor_order)[1L],
+    as.integer(max_iter)[1L],
+    as.double(tol)[1L]
+  )
+  class(res) <- "so_dfm"
+  res
+}
+
+# VAR, SVAR, Johansen Cointegration, VECM & Local Projections ------------------
+
+#' Reduced-Form Vector Autoregression (VAR) via StatOxide
+#'
+#' Estimates a multivariate `VAR(p)` model by equation-by-equation OLS with
+#' companion stability diagnostics and optional multi-step forecasts, impulse
+#' responses (IRF/OIRF with optional residual bootstrap CIs), forecast error
+#' variance decomposition (FEVD), and pairwise Granger causality tests.
+#'
+#' @param y Numeric `T x K` matrix of endogenous variables.
+#' @param lags Positive integer VAR lag order `p` (default `1L`).
+#' @param trend Deterministic term: `"c"` (constant, default), `"n"` (none), or
+#'   `"ct"` (constant + linear trend).
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @param irf_steps Maximum IRF/OIRF horizon (`0L` skips IRF/OIRF, default `0L`).
+#' @param fevd_steps Maximum FEVD horizon (`0L` skips FEVD, default `0L`).
+#' @param irf_boot Number of residual bootstrap replications for IRF/OIRF CIs
+#'   (`0L` disables bootstrap bands, default `0L`).
+#' @param irf_level Confidence level in `(0, 1)` for IRF/OIRF bootstrap bands
+#'   (default `0.95`).
+#' @param irf_seed Deterministic RNG seed for IRF/OIRF bootstrap (default `42L`).
+#' @param granger_pairs Optional list of Granger causality specifications, each
+#'   a list `list(caused = c(...), causing = c(...))` using 1-based column
+#'   indices of `y`.
+#' @returns An S3 object of class `"so_var"`.
+#' @export
+so_var <- function(
+  y,
+  lags = 1L,
+  trend = c("c", "n", "ct"),
+  forecast_steps = 0L,
+  irf_steps = 0L,
+  fevd_steps = 0L,
+  irf_boot = 0L,
+  irf_level = 0.95,
+  irf_seed = 42L,
+  granger_pairs = NULL
+) {
+  trend <- match.arg(trend)
+  irf_alpha <- tsa_level_to_alpha(irf_level, "irf_level")
+  res <- rs_tsa_var(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(lags)[1L],
+    trend,
+    as.integer(forecast_steps)[1L],
+    as.integer(irf_steps)[1L],
+    as.integer(fevd_steps)[1L],
+    as.integer(irf_boot)[1L],
+    irf_alpha,
+    as.integer(irf_seed)[1L],
+    granger_pairs
+  )
+  res$companion_eigenvalues <- complex(
+    real = res$companion_eigenvalues_re,
+    imaginary = res$companion_eigenvalues_im
+  )
+  class(res) <- "so_var"
+  res
+}
+
+#' VAR Lag Order Selection via StatOxide
+#'
+#' Evaluates `VAR(0)` through `VAR(max_lags)` on a common effective sample and
+#' selects optimal lag orders under AIC, BIC, HQIC, and FPE.
+#'
+#' @param y Numeric `T x K` matrix of endogenous variables.
+#' @param max_lags Maximum lag order to evaluate (default `8L`).
+#' @param trend Deterministic term: `"c"` (default), `"n"`, or `"ct"`.
+#' @returns A named list containing `scores` (data.frame), `best_aic`,
+#'   `best_bic`, `best_hqic`, `best_fpe`, and `nobs`.
+#' @export
+so_select_var_order <- function(y, max_lags = 8L, trend = c("c", "n", "ct")) {
+  trend <- match.arg(trend)
+  res <- rs_tsa_select_var_order(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(max_lags)[1L],
+    trend
+  )
+  res$scores <- as.data.frame(res$scores, stringsAsFactors = FALSE)
+  res
+}
+
+#' Structural Vector Autoregression (SVAR) via StatOxide
+#'
+#' Fits a Structural VAR under recursive Cholesky identification, Amisano-
+#' Giannini AB-model equality/free constraints, or Blanchard-Quah long-run
+#' identification, with optional structural IRF and FEVD.
+#'
+#' @param y Numeric `T x K` matrix of endogenous variables.
+#' @param lags Positive integer VAR lag order (default `1L`).
+#' @param trend Deterministic term: `"c"` (default), `"n"`, or `"ct"`.
+#' @param ident Structural identification scheme: `"cholesky"` (default), `"ab"`,
+#'   or `"blanchard_quah"`.
+#' @param a_mask Optional `K x K` numeric constraint matrix for `A` when
+#'   `ident = "ab"` (`NA` marks free parameters; finite numbers fix entries).
+#' @param b_mask Optional `K x K` numeric constraint matrix for `B` when
+#'   `ident = "ab"` (`NA` marks free parameters; finite numbers fix entries).
+#' @param irf_steps Maximum structural IRF horizon (`0L` skips IRF, default `0L`).
+#' @param fevd_steps Maximum structural FEVD horizon (`0L` skips FEVD, default
+#'   `0L`).
+#' @returns An S3 object of class `"so_svar"`.
+#' @export
+so_svar <- function(
+  y,
+  lags = 1L,
+  trend = c("c", "n", "ct"),
+  ident = c("cholesky", "ab", "blanchard_quah"),
+  a_mask = NULL,
+  b_mask = NULL,
+  irf_steps = 0L,
+  fevd_steps = 0L
+) {
+  trend <- match.arg(trend)
+  ident <- match.arg(ident)
+  res <- rs_tsa_svar(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(lags)[1L],
+    trend,
+    ident,
+    as.integer(irf_steps)[1L],
+    as.integer(fevd_steps)[1L],
+    tsa_as_mask_matrix(a_mask, "a_mask"),
+    tsa_as_mask_matrix(b_mask, "b_mask")
+  )
+  if (!is.null(res$var_fit)) {
+    res$var_fit$companion_eigenvalues <- complex(
+      real = res$var_fit$companion_eigenvalues_re,
+      imaginary = res$var_fit$companion_eigenvalues_im
+    )
+    class(res$var_fit) <- "so_var"
+  }
+  class(res) <- "so_svar"
+  res
+}
+
+#' Johansen Reduced-Rank Cointegration Test via StatOxide
+#'
+#' Computes Johansen's (1991, 1995) trace and maximum-eigenvalue cointegration
+#' rank tests across all five deterministic specifications.
+#'
+#' @param y Numeric `T x K` matrix of I(1) variables.
+#' @param lags Positive integer number of lagged differences in the VECM
+#'   (default `1L`).
+#' @param det_order Deterministic specification: `"const"` (default), `"no_det"`,
+#'   `"restricted_const"`, `"restricted_trend"`, or `"trend"`.
+#' @returns An S3 object of class `"so_johansen_test"`.
+#' @export
+so_johansen_test <- function(
+  y,
+  lags = 1L,
+  det_order = c("const", "no_det", "restricted_const", "restricted_trend", "trend")
+) {
+  det_order <- match.arg(det_order)
+  res <- rs_tsa_johansen_test(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(lags)[1L],
+    det_order
+  )
+  class(res) <- "so_johansen_test"
+  res
+}
+
+#' Vector Error Correction Model (VECM) via StatOxide
+#'
+#' Estimates a Vector Error Correction Model of cointegration rank `coint_rank`
+#' by Johansen reduced-rank maximum likelihood, with optional multi-step level
+#' forecasting.
+#'
+#' @param y Numeric `T x K` matrix of I(1) variables.
+#' @param lags Positive integer number of lagged difference terms (default `1L`).
+#' @param coint_rank Positive integer cointegration rank `r` (default `1L`).
+#' @param det_order Deterministic specification: `"const"` (default), `"no_det"`,
+#'   `"restricted_const"`, `"restricted_trend"`, or `"trend"`.
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @returns An S3 object of class `"so_vecm"`.
+#' @export
+so_vecm <- function(
+  y,
+  lags = 1L,
+  coint_rank = 1L,
+  det_order = c("const", "no_det", "restricted_const", "restricted_trend", "trend"),
+  forecast_steps = 0L
+) {
+  det_order <- match.arg(det_order)
+  res <- rs_tsa_vecm(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(lags)[1L],
+    as.integer(coint_rank)[1L],
+    det_order,
+    as.integer(forecast_steps)[1L]
+  )
+  class(res) <- "so_vecm"
+  res
+}
+
+#' Jorda (2005) Local Projections Impulse Responses via StatOxide
+#'
+#' Estimates dynamic impulse response functions by horizon-by-horizon direct
+#' regressions with Newey-West HAC standard errors and confidence intervals.
+#'
+#' @param y Numeric outcome series vector.
+#' @param shock Numeric structural shock or impulse vector (same length as `y`).
+#' @param controls Optional numeric vector or matrix of contemporaneous/lagged
+#'   control variables.
+#' @param max_horizon Non-negative integer maximum horizon `H` (default `12L`).
+#' @param lags Non-negative integer number of own lags of `y` and `shock`
+#'   (default `4L`).
+#' @param level Confidence interval coverage level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_local_projections"`.
+#' @export
+so_local_projections <- function(
+  y,
+  shock,
+  controls = NULL,
+  max_horizon = 12L,
+  lags = 4L,
+  level = 0.95
+) {
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_local_projections(
+    ensure_real_vec(as.numeric(y), "y"),
+    ensure_real_vec(as.numeric(shock), "shock"),
+    as.integer(max_horizon)[1L],
+    as.integer(lags)[1L],
+    alpha,
+    tsa_as_opt_matrix(controls, "controls")
+  )
+  class(res) <- "so_local_projections"
+  res
+}
+
+# Markov Regime-Switching ------------------------------------------------------
+
+#' Hamilton (1989) Markov Regime-Switching Regression / AR via StatOxide
+#'
+#' Estimates a `K`-regime Markov-switching regression or autoregressive model
+#' via EM with the Hamilton filter, Kim smoother, and optional L-BFGS direct
+#' likelihood polishing.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param x Optional numeric regressor vector or matrix.
+#' @param k_regimes Positive integer number of latent regimes (`>= 2L`, default
+#'   `2L`).
+#' @param ar_order Non-negative integer autoregressive lag order (default `0L`).
+#' @param switching_variance Logical; allow regime-specific innovation
+#'   variances? Default `FALSE`.
+#' @param max_em_iter Maximum EM iterations (default `200L`).
+#' @param em_tol EM log-likelihood convergence tolerance (default `1e-7`).
+#' @param polish_lbfgs Logical; run L-BFGS direct MLE polish after EM? Default
+#'   `TRUE`.
+#' @param lbfgs_max_iter Maximum L-BFGS polish iterations (default `150L`).
+#' @returns An S3 object of class `"so_markov_switching"`.
+#' @export
+so_markov_switching <- function(
+  y,
+  x = NULL,
+  k_regimes = 2L,
+  ar_order = 0L,
+  switching_variance = FALSE,
+  max_em_iter = 200L,
+  em_tol = 1e-7,
+  polish_lbfgs = TRUE,
+  lbfgs_max_iter = 150L
+) {
+  res <- rs_tsa_markov_switching(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(k_regimes)[1L],
+    as.integer(ar_order)[1L],
+    isTRUE(switching_variance),
+    as.integer(max_em_iter)[1L],
+    as.double(em_tol)[1L],
+    isTRUE(polish_lbfgs),
+    as.integer(lbfgs_max_iter)[1L],
+    tsa_as_opt_matrix(x, "x")
+  )
+  class(res) <- "so_markov_switching"
+  res
+}
+
+# Financial Volatility (GARCH, DCC-GARCH & Realized Measures) ------------------
+
+#' Univariate GARCH-Family Volatility Modeling via StatOxide
+#'
+#' Fits `ARCH`, `GARCH`, `GJR-GARCH`, `TARCH`, `EGARCH`, `APARCH`, `FIGARCH`,
+#' or RiskMetrics `EWMA` volatility models with `zero`, `constant`, `arx`, or
+#' `harx` mean specifications and `normal`, `student_t`, `hansen_skew_t`, or
+#' `ged` innovation distributions, Bollerslev-Wooldridge QML robust standard
+#' errors, and analytic, simulation, or filtered historical bootstrap forecasts.
+#'
+#' @param y Numeric return series vector.
+#' @param mean Mean model: `"constant"` (default), `"zero"`, `"arx"`, or
+#'   `"harx"`.
+#' @param vol Volatility specification: `"garch"` (default), `"arch"`,
+#'   `"gjr_garch"`, `"tarch"`, `"egarch"`, `"aparch"`, `"figarch"`, or `"ewma"`.
+#' @param p Non-negative integer lagged variance order (default `1L`).
+#' @param o Optional asymmetric shock order (defaults to `1L` for asymmetric
+#'   models).
+#' @param q Non-negative integer ARCH shock order (default `1L`).
+#' @param dist Innovation distribution: `"normal"` (default), `"student_t"`,
+#'   `"hansen_skew_t"`, or `"ged"`.
+#' @param ar_lags Lag order for `mean = "arx"` (default `1L`).
+#' @param har_lags Optional integer vector of HAR aggregation horizons for
+#'   `mean = "harx"` (`NULL` uses daily/weekly/monthly `c(1L, 5L, 22L)`).
+#' @param d_trunc Fractional differencing truncation lag for `vol = "figarch"`
+#'   (default `500L`).
+#' @param ewma_lambda Decay factor for `vol = "ewma"` (default `0.94`).
+#' @param exog Optional exogenous regressor vector or matrix for the mean
+#'   equation.
+#' @param max_iter Maximum optimizer iterations (default `300L`).
+#' @param forecast_steps Number of forecast steps (`0L` skips forecasting,
+#'   default `0L`).
+#' @param forecast_method Forecast method: `"analytic"` (default),
+#'   `"simulation"`, or `"bootstrap"`.
+#' @param forecast_sims Number of Monte Carlo / bootstrap paths (default `1000L`).
+#' @param forecast_seed Deterministic RNG seed for simulation/bootstrap
+#'   forecasts (default `42L`).
+#' @returns An S3 object of class `"so_garch"`.
+#' @export
+so_garch <- function(
+  y,
+  mean = c("constant", "zero", "arx", "harx"),
+  vol = c("garch", "arch", "gjr_garch", "tarch", "egarch", "aparch", "figarch", "ewma"),
+  p = 1L,
+  o = NULL,
+  q = 1L,
+  dist = c("normal", "student_t", "hansen_skew_t", "ged"),
+  ar_lags = 1L,
+  har_lags = NULL,
+  d_trunc = 500L,
+  ewma_lambda = 0.94,
+  exog = NULL,
+  max_iter = 300L,
+  forecast_steps = 0L,
+  forecast_method = c("analytic", "simulation", "bootstrap"),
+  forecast_sims = 1000L,
+  forecast_seed = 42L
+) {
+  mean <- match.arg(mean)
+  vol <- match.arg(vol)
+  dist <- match.arg(dist)
+  forecast_method <- match.arg(forecast_method)
+  res <- rs_tsa_garch(
+    ensure_real_vec(as.numeric(y), "y"),
+    mean,
+    vol,
+    as.integer(p)[1L],
+    as.integer(q)[1L],
+    dist,
+    as.integer(ar_lags)[1L],
+    as.integer(d_trunc)[1L],
+    as.double(ewma_lambda)[1L],
+    as.integer(max_iter)[1L],
+    as.integer(forecast_steps)[1L],
+    forecast_method,
+    as.integer(forecast_sims)[1L],
+    as.integer(forecast_seed)[1L],
+    as_opt_int(o, "o"),
+    if (is.null(har_lags)) NULL else as.integer(har_lags),
+    tsa_as_opt_matrix(exog, "exog")
+  )
+  class(res) <- "so_garch"
+  res
+}
+
+#' Engle (2002) Dynamic Conditional Correlation (DCC-GARCH) via StatOxide
+#'
+#' Fits two-step Dynamic Conditional Correlation (`DCC(1, 1)`) multivariate
+#' volatility models with univariate GARCH-family marginals.
+#'
+#' @param returns Numeric `T x N` matrix of multivariate asset returns.
+#' @param mean Marginal mean model: `"constant"` (default), `"zero"`, `"arx"`,
+#'   or `"harx"`.
+#' @param vol Marginal volatility model: `"garch"` (default), `"arch"`,
+#'   `"gjr_garch"`, `"tarch"`, `"egarch"`, `"aparch"`, `"figarch"`, or `"ewma"`.
+#' @param p Marginal variance lag order (default `1L`).
+#' @param o Optional asymmetric shock order.
+#' @param q Marginal ARCH lag order (default `1L`).
+#' @param dist Marginal innovation distribution: `"normal"` (default),
+#'   `"student_t"`, `"hansen_skew_t"`, or `"ged"`.
+#' @param max_iter Maximum optimizer iterations (default `200L`).
+#' @returns An S3 object of class `"so_dcc_garch"` containing `marginals`, `a`,
+#'   `b`, `q_bar`, `correlations`, `covariances`, log-likelihoods, and ICs.
+#' @export
+so_dcc_garch <- function(
+  returns,
+  mean = c("constant", "zero", "arx", "harx"),
+  vol = c("garch", "arch", "gjr_garch", "tarch", "egarch", "aparch", "figarch", "ewma"),
+  p = 1L,
+  o = NULL,
+  q = 1L,
+  dist = c("normal", "student_t", "hansen_skew_t", "ged"),
+  max_iter = 200L
+) {
+  mean <- match.arg(mean)
+  vol <- match.arg(vol)
+  dist <- match.arg(dist)
+  res <- rs_tsa_dcc_garch(
+    ensure_real_matrix(as.matrix(returns), "returns"),
+    mean,
+    vol,
+    as.integer(p)[1L],
+    as.integer(q)[1L],
+    dist,
+    as.integer(max_iter)[1L],
+    as_opt_int(o, "o")
+  )
+  class(res) <- "so_dcc_garch"
+  res
+}
+
+#' Realized Variance from High-Frequency Returns via StatOxide
+#'
+#' Computes realized variance `sum(r_i^2)` from high-frequency intraday returns.
+#'
+#' @param returns Numeric vector of intraday returns.
+#' @returns Numeric scalar realized variance.
+#' @export
+so_realized_variance <- function(returns) {
+  rs_tsa_realized_variance(ensure_real_vec(as.numeric(returns), "returns"))
+}
+
+#' Barndorff-Nielsen & Shephard Bipower Variation via StatOxide
+#'
+#' Computes the jump-robust bipower variation estimator of integrated variance
+#' from high-frequency intraday returns.
+#'
+#' @param returns Numeric vector of intraday returns.
+#' @returns Numeric scalar bipower variation.
+#' @export
+so_bipower_variation <- function(returns) {
+  rs_tsa_bipower_variation(ensure_real_vec(as.numeric(returns), "returns"))
+}
+
+#' Barndorff-Nielsen & Shephard (2006) Jump Test via StatOxide
+#'
+#' Tests for price jumps in high-frequency returns by comparing realized
+#' variance against jump-robust bipower variation with tripower quarticity
+#' scaling.
+#'
+#' @param returns Numeric vector of intraday returns.
+#' @returns An S3 object of class `c("so_bns_jump_test", "so_htest")`.
+#' @export
+so_bns_jump_test <- function(returns) {
+  raw <- rs_tsa_bns_jump_test(ensure_real_vec(as.numeric(returns), "returns"))
+  structure(
+    list(
+      method = "Barndorff-Nielsen & Shephard jump test",
+      statistic = raw$z_statistic,
+      p.value = raw$p_value,
+      realized_variance = raw$realized_variance,
+      bipower_variation = raw$bipower_variation,
+      tripower_quarticity = raw$tripower_quarticity,
+      jump_component = raw$jump_component,
+      z_statistic = raw$z_statistic,
+      nobs = raw$nobs,
+      alternative = "jumps present",
+      data.name = deparse(substitute(returns))
+    ),
+    class = c("so_bns_jump_test", "so_htest")
+  )
+}
+
+#' Barndorff-Nielsen et al. (2008) Realized Kernel Variance via StatOxide
+#'
+#' Computes the Parzen-kernel microstructure-noise-robust realized kernel
+#' variance estimator from high-frequency intraday returns.
+#'
+#' @param returns Numeric vector of intraday returns.
+#' @param bandwidth Non-negative integer Parzen kernel bandwidth (default `5L`).
+#' @returns Numeric scalar realized kernel variance estimate.
+#' @export
+so_realized_kernel <- function(returns, bandwidth = 5L) {
+  rs_tsa_realized_kernel(
+    ensure_real_vec(as.numeric(returns), "returns"),
+    as.integer(bandwidth)[1L]
+  )
+}
+
+# Dependent Time-Series Bootstrap, Hansen SPA & Model Confidence Set -----------
+
+#' Politis-Romano Circular Block Bootstrap Indices via StatOxide
+#'
+#' Generates a deterministic `n_boot x n` integer matrix of 1-based R indices
+#' (`1..n`) using the Politis-Romano (1992) circular block bootstrap.
+#'
+#' @param n Positive integer series length.
+#' @param block_len Positive integer fixed block length.
+#' @param n_boot Positive integer number of bootstrap replications (default
+#'   `1000L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An `n_boot x n` integer matrix of 1-based R indices.
+#' @export
+so_circular_block_bootstrap <- function(n, block_len, n_boot = 1000L, seed = 42L) {
+  rs_tsa_circular_block_bootstrap(
+    as.integer(n)[1L],
+    as.integer(block_len)[1L],
+    as.integer(n_boot)[1L],
+    as.integer(seed)[1L]
+  )
+}
+
+#' Kunsch Moving Block Bootstrap Indices via StatOxide
+#'
+#' Generates a deterministic `n_boot x n` integer matrix of 1-based R indices
+#' (`1..n`) using the Kunsch (1989) moving block bootstrap.
+#'
+#' @param n Positive integer series length.
+#' @param block_len Positive integer fixed block length.
+#' @param n_boot Positive integer number of bootstrap replications (default
+#'   `1000L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An `n_boot x n` integer matrix of 1-based R indices.
+#' @export
+so_moving_block_bootstrap <- function(n, block_len, n_boot = 1000L, seed = 42L) {
+  rs_tsa_moving_block_bootstrap(
+    as.integer(n)[1L],
+    as.integer(block_len)[1L],
+    as.integer(n_boot)[1L],
+    as.integer(seed)[1L]
+  )
+}
+
+#' Politis-Romano Stationary Bootstrap Indices via StatOxide
+#'
+#' Generates a deterministic `n_boot x n` integer matrix of 1-based R indices
+#' (`1..n`) using the Politis-Romano (1994) stationary bootstrap with
+#' geometrically distributed random block lengths.
+#'
+#' @param n Positive integer series length.
+#' @param avg_block_len Positive numeric expected block length (default `10.0`).
+#' @param n_boot Positive integer number of bootstrap replications (default
+#'   `1000L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An `n_boot x n` integer matrix of 1-based R indices.
+#' @export
+so_stationary_bootstrap <- function(n, avg_block_len = 10.0, n_boot = 1000L, seed = 42L) {
+  rs_tsa_stationary_bootstrap(
+    as.integer(n)[1L],
+    as.double(avg_block_len)[1L],
+    as.integer(n_boot)[1L],
+    as.integer(seed)[1L]
+  )
+}
+
+#' Hansen (2005) Superior Predictive Ability (SPA) Test via StatOxide
+#'
+#' Tests whether any competing forecast model outperforms a benchmark model
+#' using stationary bootstrap lower, consistent, and upper p-values.
+#' `best_model_index` is returned as a 1-based column index of `model_losses`.
+#'
+#' @param benchmark_loss Numeric vector of length `T` of benchmark forecast
+#'   losses.
+#' @param model_losses Numeric `T x M` matrix (or length-`T` vector) of
+#'   competing model losses.
+#' @param avg_block_len Expected stationary bootstrap block length (default
+#'   `10.0`).
+#' @param n_boot Number of stationary bootstrap replications (default `1000L`).
+#' @param studentized Logical; studentize loss differentials by HAC standard
+#'   errors? Default `TRUE`.
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_spa_test", "so_htest")`.
+#' @export
+so_spa_test <- function(
+  benchmark_loss,
+  model_losses,
+  avg_block_len = 10.0,
+  n_boot = 1000L,
+  studentized = TRUE,
+  seed = 42L
+) {
+  raw <- rs_tsa_spa_test(
+    ensure_real_vec(as.numeric(benchmark_loss), "benchmark_loss"),
+    tsa_as_matrix_or_vec(model_losses, "model_losses"),
+    as.double(avg_block_len)[1L],
+    as.integer(n_boot)[1L],
+    isTRUE(studentized),
+    as.integer(seed)[1L]
+  )
+  structure(
+    list(
+      method = "Hansen Superior Predictive Ability (SPA) test",
+      statistic = raw$statistic,
+      p.value = raw$p_consistent,
+      p_lower = raw$p_lower,
+      p_consistent = raw$p_consistent,
+      p_upper = raw$p_upper,
+      mean_diff = raw$mean_diff,
+      omega_hat = raw$omega_hat,
+      best_model_index = raw$best_model_index,
+      nobs = raw$nobs,
+      n_models = raw$n_models,
+      alternative = "at least one model beats benchmark",
+      data.name = paste(deparse(substitute(benchmark_loss)), "vs", deparse(substitute(model_losses)))
+    ),
+    class = c("so_spa_test", "so_htest")
+  )
+}
+
+#' Hansen-Lunde-Nason (2011) Model Confidence Set (MCS) via StatOxide
+#'
+#' Identifies the set of superior forecasting models at significance level
+#' `alpha` via sequential stationary-bootstrap elimination. Returned model
+#' indices (`included`, `excluded`, `elimination_order`) are 1-based column
+#' indices of `losses`.
+#'
+#' @param losses Numeric `T x M` matrix of forecast losses across `M >= 2`
+#'   models.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param avg_block_len Expected stationary bootstrap block length (default
+#'   `10.0`).
+#' @param n_boot Number of stationary bootstrap replications (default `1000L`).
+#' @param stat Equivalence test statistic: `"range"` (default) or `"max"`.
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_mcs"` containing `included`, `excluded`,
+#'   `p_values`, `elimination_order`, `mean_losses`, `alpha`, `stat`, `nobs`,
+#'   and `n_models`.
+#' @export
+so_model_confidence_set <- function(
+  losses,
+  alpha = 0.05,
+  avg_block_len = 10.0,
+  n_boot = 1000L,
+  stat = c("range", "max"),
+  seed = 42L
+) {
+  stat <- match.arg(stat)
+  res <- rs_tsa_model_confidence_set(
+    ensure_real_matrix(as.matrix(losses), "losses"),
+    as.double(alpha)[1L],
+    as.double(avg_block_len)[1L],
+    as.integer(n_boot)[1L],
+    stat,
+    as.integer(seed)[1L]
+  )
+  class(res) <- "so_mcs"
+  res
 }

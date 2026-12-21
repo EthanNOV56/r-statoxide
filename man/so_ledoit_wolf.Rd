@@ -4,10 +4,14 @@
 \alias{so_ledoit_wolf}
 \title{Ledoit-Wolf Optimal Shrinkage Covariance Estimator via StatOxide}
 \usage{
-so_ledoit_wolf(x)
+so_ledoit_wolf(x, ddof = NULL)
 }
 \arguments{
 \item{x}{Numeric data matrix (\verb{n x p}).}
+
+\item{ddof}{Optional non-negative integer degrees-of-freedom adjustment
+(\code{NULL} uses the default \code{ddof = 0} MLE Ledoit-Wolf convention; pass \code{1L}
+for unbiased \code{n - 1} scaling).}
 }
 \value{
 A named list with \code{covariance}, \code{shrinkage}, and \code{target_scale}.

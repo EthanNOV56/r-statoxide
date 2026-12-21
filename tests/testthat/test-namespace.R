@@ -43,12 +43,21 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_error(so$infer$injected <- 123)
   expect_error(so$infer$mean <- function(...) -1)
 
-  # Exact locked domain binding counts for v0.7.0 Phase-1 parity.
+  # Exact locked domain binding counts for v0.7.0 full Phase-2 parity.
+  expect_identical(length(ls(so$special, all.names = TRUE)), 85L)
+  expect_identical(length(ls(so$dist, all.names = TRUE)), 21L)
+  expect_identical(length(ls(so$linalg, all.names = TRUE)), 41L)
+  expect_identical(length(ls(so$formula, all.names = TRUE)), 12L)
+  expect_identical(length(ls(so$optim, all.names = TRUE)), 24L)
   expect_identical(length(ls(so$infer, all.names = TRUE)), 62L)
+  expect_identical(length(ls(so$stats, all.names = TRUE)), 121L)
   expect_identical(length(ls(so$reg, all.names = TRUE)), 56L)
   expect_identical(length(ls(so$panel, all.names = TRUE)), 28L)
+  expect_identical(length(ls(so$tsa, all.names = TRUE)), 60L)
   expect_identical(length(ls(so$learners, all.names = TRUE)), 15L)
+  expect_identical(length(ls(so$causal, all.names = TRUE)), 45L)
   expect_identical(length(ls(so$survival, all.names = TRUE)), 18L)
+  expect_identical(length(ls(so$multivar, all.names = TRUE)), 38L)
   expect_identical(length(ls(so$bayes, all.names = TRUE)), 30L)
   expect_true(exists("posterior_estimate", envir = so$bayes, inherits = FALSE))
 
