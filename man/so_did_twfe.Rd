@@ -11,7 +11,8 @@ so_did_twfe(
   time_id,
   x = NULL,
   vcov = "Cluster",
-  cluster = NULL
+  cluster = NULL,
+  lags = NULL
 )
 }
 \arguments{
@@ -26,15 +27,20 @@ so_did_twfe(
 \item{x}{Optional numeric matrix of time-varying covariates (\verb{n x p}).}
 
 \item{vcov}{Covariance estimator: \code{"Cluster"} (default, clusters by \code{unit_id}
-when \code{cluster = NULL}), \code{"OLS"}, or \code{"HC0"}-\code{"HC4"}.}
+when \code{cluster = NULL}), \code{"MultiWayCluster"} (defaults to \code{list(unit_id, time_id)}
+when \code{cluster = NULL}), \code{"DriscollKraay"} (uses \code{time_id}), \code{"HAC"},
+\code{"OLS"}, or \code{"HC0"}-\code{"HC4"}.}
 
-\item{cluster}{Optional custom cluster grouping vector.}
+\item{cluster}{Optional custom cluster grouping vector or list of vectors.}
+
+\item{lags}{Optional non-negative lag bandwidth for \code{"HAC"} or
+\code{"DriscollKraay"} covariance.}
 }
 \value{
 An S3 object of class \code{c("so_causal", "so_fit")}.
 }
 \description{
 Absorbs unit and time fixed effects via StatOxide's HDFE alternating
-projections (\code{so-panel}) and estimates the treatment effect with unit-clustered
-or classical/HC standard errors.
+projections (\code{so-panel}) and estimates the treatment effect with unit-,
+multi-way-, Driscoll-Kraay, HAC, HC, or classical standard errors.
 }

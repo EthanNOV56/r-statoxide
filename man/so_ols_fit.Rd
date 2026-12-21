@@ -12,11 +12,15 @@ so_ols_fit(x, y, vcov = "OLS", cluster = NULL, lags = NULL, col_names = NULL)
 \item{y}{Numeric response vector of length \code{n}.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}, \code{"HC1"},
-\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, or \code{"Cluster"}.}
+\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, \code{"Cluster"}, \code{"DriscollKraay"}, or
+\code{"Bootstrap"}.}
 
-\item{cluster}{Optional cluster grouping vector of length \code{n}.}
+\item{cluster}{Optional cluster grouping vector (or list of vectors for
+multi-way clustering, or time-period vector for \code{"DriscollKraay"}) of
+length \code{n}.}
 
-\item{lags}{Optional integer lag truncation for \code{vcov = "HAC"}.}
+\item{lags}{Optional integer lag truncation for \code{vcov = "HAC"} or
+\code{"DriscollKraay"}.}
 
 \item{col_names}{Optional character vector of predictor names (defaults to
 \code{colnames(x)} if present).}

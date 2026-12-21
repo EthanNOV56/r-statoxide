@@ -20,18 +20,113 @@ wrap_bayes_idata <- function(handle, call) {
   )
 }
 
+wrap_bayes_compiled_model <- function(handle) {
+  structure(
+    list(
+      .handle = handle,
+      param_names = function() handle$param_names(),
+      unconstrained_names = function() handle$unconstrained_names(),
+      obs_names = function() handle$obs_names(),
+      unconstrained_dim = function() handle$unconstrained_dim(),
+      n_obs = function() handle$n_obs(),
+      eval_logp = function(z) handle$eval_logp(ensure_real_vec(z, "z")),
+      eval_logp_and_grad = function(z) handle$eval_logp_and_grad(ensure_real_vec(z, "z")),
+      constrain_draw = function(z) handle$constrain_draw(ensure_real_vec(z, "z")),
+      sample_prior_predictive = function(n_draws = 500L, seed = 42L) {
+        handle$sample_prior_predictive(as.integer(n_draws)[1L], as.integer(seed)[1L])
+      },
+      sample_posterior_predictive = function(idata, seed = 42L) {
+        if (!inherits(idata, "so_bayes_idata")) {
+          stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+        }
+        handle$sample_posterior_predictive(idata$.handle, as.integer(seed)[1L])
+      }
+    ),
+    class = "so_bayes_compiled_model"
+  )
+}
+
+check_bayes_model <- function(model) {
+  if (!inherits(model, c("so_bayes_model", "so_bayes_compiled_model"))) {
+    stop(
+      "`model` must be created with `so_bayes_model()`, `$compile()`, or `so_hierarchical_normal_model()`.",
+      call. = FALSE
+    )
+  }
+  model
+}
+
+coerce_chains_matrix <- function(chains, name = "chains") {
+  if (is.list(chains)) {
+    return(do.call(rbind, lapply(chains, ensure_real_vec, name = name)))
+  }
+  if (is.matrix(chains)) {
+    return(ensure_real_matrix(chains, name))
+  }
+  if (is.numeric(chains)) {
+    v <- ensure_real_vec(chains, name)
+    return(matrix(v, nrow = 1L))
+  }
+  ensure_real_matrix(chains, name)
+}
+
+coerce_flat_draws <- function(x, name = "samples") {
+  raw <- if (is.matrix(x) || is.array(x)) as.vector(x) else x
+  ensure_real_vec(raw, name)
+}
+
+extract_log_z_scalar <- function(x, name) {
+  if (inherits(x, "so_bayes_idata")) {
+    if (is.null(x$log_marginal_likelihood)) {
+      stop(
+        sprintf(
+          "`%s` has no `log_marginal_likelihood` (requires SMC or Laplace output).",
+          name
+        ),
+        call. = FALSE
+      )
+    }
+    return(as.double(x$log_marginal_likelihood)[1L])
+  }
+  if (!is.numeric(x) || length(x) != 1L) {
+    stop(
+      sprintf(
+        "`%s` must be a scalar numeric log marginal likelihood or `so_bayes_idata` with `log_marginal_likelihood`.",
+        name
+      ),
+      call. = FALSE
+    )
+  }
+  as.double(x)[1L]
+}
+
 #' Create a Native Rust Bayesian Probabilistic Model (`so-bayes`)
 #'
 #' Constructs a mutable `ModelBuilder` backed by StatOxide's compiled
 #' reverse-mode AD engine (`so-autodiff`) and unconstrained bijectors
-#' (`so-bayes`). Supports priors (`$normal()`, `$half_normal()`, `$student_t()`,
-#' `$cauchy()`, `$half_cauchy()`, `$exponential()`, `$gamma()`, `$beta()`,
-#' `$log_normal()`, `$uniform()`, `$normal_vec()`, `$half_normal_vec()`,
-#' `$dirichlet()`), deterministic transforms (`$deterministic()`), and
-#' likelihoods (`$observe_normal()`, `$observe_linear_normal()`,
-#' `$observe_bernoulli()`, `$observe_binomial()`,
-#' `$observe_linear_bernoulli_logit()`, `$observe_poisson()`,
-#' `$observe_linear_poisson_log()`).
+#' (`so-bayes`), covering the full 63/63 `ModelBuilder` DSL:
+#'
+#' - **Scalar priors:** `$normal()`, `$half_normal()`, `$student_t()`,
+#'   `$cauchy()`, `$half_cauchy()`, `$exponential()`, `$gamma()`,
+#'   `$inverse_gamma()`, `$beta()`, `$log_normal()`, `$uniform()`, `$laplace()`
+#' - **Vector & structured priors:** `$normal_vec()`, `$ordered_normal()`,
+#'   `$half_normal_vec()`, `$student_t_vec()`, `$exponential_vec()`,
+#'   `$gamma_vec()`, `$beta_vec()`, `$dirichlet()`, `$dirichlet_vars()`,
+#'   `$lkj_cholesky()`
+#' - **Deterministics & algebra:** `$deterministic()` (`add`, `sub`, `mul`,
+#'   `div`, `neg`, `abs`, `exp`, `ln`, `ln_1p`, `sqrt`, `square`, `tanh`,
+#'   `expit`, `softplus`, `logit`, `lgamma`), `$neg()`, `$abs()`, `$ln_1p()`,
+#'   `$square()`, `$tanh()`, `$softplus()`, `$lgamma()`, `$dot()`,
+#'   `$linear_combination()`, `$sum()`, `$logsumexp()`
+#' - **Observed likelihoods & potentials:** `$observe_normal()`,
+#'   `$observe_normal_vec()`, `$observe_normal_known_sd()`,
+#'   `$observe_normal_vec_sd()`, `$observe_linear_normal()`,
+#'   `$observe_bernoulli()`, `$observe_binomial()`, `$observe_bernoulli_logit()`,
+#'   `$observe_linear_bernoulli_logit()`, `$observe_poisson()`,
+#'   `$observe_poisson_log()`, `$observe_linear_poisson_log()`,
+#'   `$observe_student_t()`, `$observe_exponential()`, `$observe_gamma()`,
+#'   `$observe_beta()`, `$observe_multinomial()`, `$add_potential()`
+#' - **Compilation:** `$compile()` returns a `"so_bayes_compiled_model"`
 #'
 #' @returns An S3 object of class `"so_bayes_model"`.
 #' @export
@@ -41,6 +136,7 @@ so_bayes_model <- function() {
     list(
       .handle = handle,
       param_names = function() handle$param_names(),
+      compile = function() wrap_bayes_compiled_model(handle$compile()),
       normal = function(name, mu = 0, sigma = 1) {
         handle$normal(as.character(name)[1L], mu, sigma)
         invisible(self)
@@ -69,6 +165,10 @@ so_bayes_model <- function() {
         handle$gamma(as.character(name)[1L], shape, rate)
         invisible(self)
       },
+      inverse_gamma = function(name, shape = 1, scale = 1) {
+        handle$inverse_gamma(as.character(name)[1L], shape, scale)
+        invisible(self)
+      },
       beta = function(name, alpha = 1, beta = 1) {
         handle$beta(as.character(name)[1L], alpha, beta)
         invisible(self)
@@ -81,24 +181,125 @@ so_bayes_model <- function() {
         handle$uniform(as.character(name)[1L], as.double(low)[1L], as.double(high)[1L])
         invisible(self)
       },
+      laplace = function(name, loc = 0, scale = 1) {
+        handle$laplace(as.character(name)[1L], loc, scale)
+        invisible(self)
+      },
       normal_vec = function(name, dim, mu = 0, sigma = 1) {
         handle$normal_vec(as.character(name)[1L], as.integer(dim)[1L], mu, sigma)
+        invisible(self)
+      },
+      ordered_normal = function(name, dim, mu = 0, sigma = 1) {
+        handle$ordered_normal(as.character(name)[1L], as.integer(dim)[1L], mu, sigma)
         invisible(self)
       },
       half_normal_vec = function(name, dim, sigma = 1) {
         handle$half_normal_vec(as.character(name)[1L], as.integer(dim)[1L], sigma)
         invisible(self)
       },
+      student_t_vec = function(name, dim, df = 3, loc = 0, scale = 1) {
+        handle$student_t_vec(as.character(name)[1L], as.integer(dim)[1L], df, loc, scale)
+        invisible(self)
+      },
+      exponential_vec = function(name, dim, rate = 1) {
+        handle$exponential_vec(as.character(name)[1L], as.integer(dim)[1L], rate)
+        invisible(self)
+      },
+      gamma_vec = function(name, dim, shape = 1, rate = 1) {
+        handle$gamma_vec(as.character(name)[1L], as.integer(dim)[1L], shape, rate)
+        invisible(self)
+      },
+      beta_vec = function(name, dim, alpha = 1, beta = 1) {
+        handle$beta_vec(as.character(name)[1L], as.integer(dim)[1L], alpha, beta)
+        invisible(self)
+      },
       dirichlet = function(name, alpha) {
-        handle$dirichlet(as.character(name)[1L], ensure_real_vec(alpha, "alpha"))
+        if (is.character(alpha) || is.list(alpha)) {
+          handle$dirichlet_vars(as.character(name)[1L], alpha)
+        } else {
+          handle$dirichlet(as.character(name)[1L], ensure_real_vec(alpha, "alpha"))
+        }
+        invisible(self)
+      },
+      dirichlet_vars = function(name, alpha) {
+        handle$dirichlet_vars(as.character(name)[1L], alpha)
+        invisible(self)
+      },
+      lkj_cholesky = function(name, dim, eta = 1) {
+        handle$lkj_cholesky(as.character(name)[1L], as.integer(dim)[1L], eta)
         invisible(self)
       },
       deterministic = function(name, op, a, b = NULL) {
         handle$deterministic(as.character(name)[1L], as.character(op)[1L], a, b)
         invisible(self)
       },
+      neg = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "neg", a, NULL)
+        invisible(self)
+      },
+      abs = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "abs", a, NULL)
+        invisible(self)
+      },
+      ln_1p = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "ln_1p", a, NULL)
+        invisible(self)
+      },
+      square = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "square", a, NULL)
+        invisible(self)
+      },
+      tanh = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "tanh", a, NULL)
+        invisible(self)
+      },
+      softplus = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "softplus", a, NULL)
+        invisible(self)
+      },
+      lgamma = function(name, a) {
+        handle$deterministic(as.character(name)[1L], "lgamma", a, NULL)
+        invisible(self)
+      },
+      dot = function(name, lhs, rhs) {
+        handle$dot(as.character(name)[1L], lhs, rhs)
+        invisible(self)
+      },
+      linear_combination = function(name, weights, vars) {
+        handle$linear_combination(
+          as.character(name)[1L],
+          ensure_real_vec(weights, "weights"),
+          vars
+        )
+        invisible(self)
+      },
+      sum = function(name, vars) {
+        handle$sum(as.character(name)[1L], vars)
+        invisible(self)
+      },
+      logsumexp = function(name, vars) {
+        handle$logsumexp(as.character(name)[1L], vars)
+        invisible(self)
+      },
       observe_normal = function(name, mu, sigma, y) {
         handle$observe_normal(as.character(name)[1L], mu, sigma, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_normal_vec = function(name, mu, sigma, y) {
+        handle$observe_normal_vec(as.character(name)[1L], mu, sigma, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_normal_known_sd = function(name, mu, sigma, y) {
+        handle$observe_normal_known_sd(
+          as.character(name)[1L],
+          mu,
+          ensure_real_vec(sigma, "sigma"),
+          ensure_real_vec(y, "y")
+        )
+        invisible(self)
+      },
+      observe_normal_vec_sd = function(name, mu, sigma, y) {
+        handle$observe_normal_vec_sd(as.character(name)[1L], mu, sigma, ensure_real_vec(y, "y"))
         invisible(self)
       },
       observe_linear_normal = function(name, x, beta, sigma, y, intercept = NULL) {
@@ -125,6 +326,10 @@ so_bayes_model <- function() {
         )
         invisible(self)
       },
+      observe_bernoulli_logit = function(name, logit_p, y) {
+        handle$observe_bernoulli_logit(as.character(name)[1L], logit_p, y)
+        invisible(self)
+      },
       observe_linear_bernoulli_logit = function(name, x, beta, y, intercept = NULL) {
         handle$observe_linear_bernoulli_logit(
           as.character(name)[1L],
@@ -139,6 +344,10 @@ so_bayes_model <- function() {
         handle$observe_poisson(as.character(name)[1L], rate, ensure_real_vec(y, "y"))
         invisible(self)
       },
+      observe_poisson_log = function(name, log_rate, y) {
+        handle$observe_poisson_log(as.character(name)[1L], log_rate, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
       observe_linear_poisson_log = function(name, x, beta, y, intercept = NULL) {
         handle$observe_linear_poisson_log(
           as.character(name)[1L],
@@ -147,6 +356,30 @@ so_bayes_model <- function() {
           ensure_real_vec(y, "y"),
           if (is.null(intercept)) NULL else as.character(intercept)[1L]
         )
+        invisible(self)
+      },
+      observe_student_t = function(name, df, loc, scale, y) {
+        handle$observe_student_t(as.character(name)[1L], df, loc, scale, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_exponential = function(name, rate, y) {
+        handle$observe_exponential(as.character(name)[1L], rate, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_gamma = function(name, shape, rate, y) {
+        handle$observe_gamma(as.character(name)[1L], shape, rate, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_beta = function(name, alpha, beta, y) {
+        handle$observe_beta(as.character(name)[1L], alpha, beta, ensure_real_vec(y, "y"))
+        invisible(self)
+      },
+      observe_multinomial = function(name, probs, counts) {
+        handle$observe_multinomial(as.character(name)[1L], probs, counts)
+        invisible(self)
+      },
+      add_potential = function(name, logp_var) {
+        handle$add_potential(as.character(name)[1L], logp_var)
         invisible(self)
       }
     ),
@@ -166,12 +399,24 @@ print.so_bayes_model <- function(x, ...) {
   invisible(x)
 }
 
+#' @export
+print.so_bayes_compiled_model <- function(x, ...) {
+  pnames <- x$param_names()
+  cat(sprintf(
+    "StatOxide Compiled Bayesian Model (unconstrained_dim = %d, n_obs = %d, outputs: %s)\n",
+    x$unconstrained_dim(),
+    x$n_obs(),
+    paste(pnames, collapse = ", ")
+  ))
+  invisible(x)
+}
+
 #' Sample a Bayesian Model with Dynamic Multinomial NUTS
 #'
 #' Runs StatOxide's zero-allocation Stan-style dynamic NUTS sampler with
 #' windowed mass-matrix adaptation (`so-bayes`).
 #'
-#' @param model A `so_bayes_model` built with [so_bayes_model()].
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param n_chains Number of parallel chains (default `4L`).
 #' @param n_warmup Warmup adaptation iterations per chain (default `500L`).
 #' @param n_draws Post-warmup draws per chain (default `500L`).
@@ -195,9 +440,7 @@ so_sample_nuts <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   mass_matrix <- match.arg(mass_matrix)
   h <- model$.handle$sample_nuts(
     as.integer(n_chains)[1L],
@@ -214,7 +457,7 @@ so_sample_nuts <- function(
 
 #' Sample a Bayesian Model with Static Hamiltonian Monte Carlo (HMC)
 #'
-#' @param model A `so_bayes_model`.
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param n_chains Number of parallel chains (default `4L`).
 #' @param n_warmup Warmup iterations per chain (default `500L`).
 #' @param n_draws Post-warmup draws per chain (default `500L`).
@@ -237,9 +480,7 @@ so_sample_hmc <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   mass_matrix <- match.arg(mass_matrix)
   h <- model$.handle$sample_hmc(
     as.integer(n_chains)[1L],
@@ -254,9 +495,90 @@ so_sample_hmc <- function(
   wrap_bayes_idata(h, match.call())
 }
 
+#' Sample a Bayesian Model with Neal (2003) Coordinate-Wise Slice Sampling
+#'
+#' Runs StatOxide's gradient-free univariate coordinate-wise slice sampler with
+#' stepping-out and shrinkage (`so-bayes`).
+#'
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
+#' @param n_chains Number of parallel chains (default `4L`).
+#' @param n_warmup Warmup sweeps per chain (default `250L`).
+#' @param n_draws Post-warmup sweeps per chain (default `500L`).
+#' @param initial_width Initial slice bracket width per coordinate (default `1.0`).
+#' @param max_stepping_out Maximum stepping-out expansions per coordinate
+#'   (default `25L`).
+#' @param compute_log_lik Logical; compute pointwise log-likelihoods? Default
+#'   `FALSE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bayes_idata"`.
+#' @export
+so_sample_slice <- function(
+  model,
+  n_chains = 4L,
+  n_warmup = 250L,
+  n_draws = 500L,
+  initial_width = 1.0,
+  max_stepping_out = 25L,
+  compute_log_lik = FALSE,
+  seed = 42L
+) {
+  check_bayes_model(model)
+  h <- model$.handle$sample_slice(
+    as.integer(n_chains)[1L],
+    as.integer(n_warmup)[1L],
+    as.integer(n_draws)[1L],
+    as.double(initial_width)[1L],
+    as.integer(max_stepping_out)[1L],
+    isTRUE(compute_log_lik),
+    as.integer(seed)[1L]
+  )
+  wrap_bayes_idata(h, match.call())
+}
+
+#' Sample a Bayesian Model with Adaptive Random-Walk Metropolis-Hastings
+#'
+#' Runs StatOxide's Haario-Saksman-Tamminen (2001) adaptive Random-Walk
+#' Metropolis-Hastings sampler with warmup covariance & scale tuning frozen
+#' before sampling (`so-bayes`).
+#'
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
+#' @param n_chains Number of parallel chains (default `4L`).
+#' @param n_warmup Warmup adaptation iterations per chain (default `1000L`).
+#' @param n_draws Post-warmup draws per chain (default `1000L`).
+#' @param initial_scale Initial isotropic proposal standard deviation
+#'   (default `0.5`).
+#' @param target_accept Target acceptance rate during warmup (default `0.234`).
+#' @param compute_log_lik Logical; compute pointwise log-likelihoods? Default
+#'   `FALSE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bayes_idata"`.
+#' @export
+so_sample_metropolis <- function(
+  model,
+  n_chains = 4L,
+  n_warmup = 1000L,
+  n_draws = 1000L,
+  initial_scale = 0.5,
+  target_accept = 0.234,
+  compute_log_lik = FALSE,
+  seed = 42L
+) {
+  check_bayes_model(model)
+  h <- model$.handle$sample_metropolis(
+    as.integer(n_chains)[1L],
+    as.integer(n_warmup)[1L],
+    as.integer(n_draws)[1L],
+    as.double(initial_scale)[1L],
+    as.double(target_accept)[1L],
+    isTRUE(compute_log_lik),
+    as.integer(seed)[1L]
+  )
+  wrap_bayes_idata(h, match.call())
+}
+
 #' Fit Automatic Differentiation Variational Inference (ADVI)
 #'
-#' @param model A `so_bayes_model`.
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param mode `"meanfield"` (default) or `"fullrank"`.
 #' @param max_iter Maximum Adam iterations (default `3000L`).
 #' @param learning_rate Adam learning rate (default `0.05`).
@@ -278,9 +600,7 @@ so_fit_advi <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   mode <- match.arg(mode)
   h <- model$.handle$fit_advi(
     mode,
@@ -296,7 +616,7 @@ so_fit_advi <- function(
 
 #' Fit Exact-Hessian Laplace Posterior Approximation
 #'
-#' @param model A `so_bayes_model`.
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param max_iter Maximum L-BFGS MAP iterations (default `500L`).
 #' @param n_draws Draws sampled from Laplace Gaussian approximation (default
 #'   `1000L`).
@@ -312,9 +632,7 @@ so_fit_laplace <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   h <- model$.handle$fit_laplace(
     as.integer(max_iter)[1L],
     as.integer(n_draws)[1L],
@@ -326,7 +644,7 @@ so_fit_laplace <- function(
 
 #' Fit Multi-Path Pathfinder Variational Inference
 #'
-#' @param model A `so_bayes_model`.
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param n_paths Number of parallel L-BFGS paths (default `4L`).
 #' @param max_iter Maximum L-BFGS iterations per path (default `200L`).
 #' @param n_draws Final PSIS-resampled posterior draws (default `1000L`).
@@ -343,9 +661,7 @@ so_fit_pathfinder <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   h <- model$.handle$fit_pathfinder(
     as.integer(n_paths)[1L],
     as.integer(max_iter)[1L],
@@ -361,7 +677,7 @@ so_fit_pathfinder <- function(
 #' Runs StatOxide's adaptive-tempering SMC sampler returning posterior draws
 #' and log marginal likelihood `log_marginal_likelihood` (`so-bayes`).
 #'
-#' @param model A `so_bayes_model`.
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
 #' @param n_chains Number of parallel SMC chains (default `2L`).
 #' @param n_particles Particles per chain (default `200L`).
 #' @param ess_threshold Target retained ESS fraction per tempering step
@@ -383,9 +699,7 @@ so_sample_smc <- function(
   compute_log_lik = FALSE,
   seed = 42L
 ) {
-  if (!inherits(model, "so_bayes_model")) {
-    stop("`model` must be created with `so_bayes_model()`.", call. = FALSE)
-  }
+  check_bayes_model(model)
   kernel <- match.arg(kernel)
   h <- model$.handle$sample_smc(
     as.integer(n_chains)[1L],
@@ -430,6 +744,68 @@ so_ess_tail <- function(chains) {
   rs_bayes_ess_tail(mat)
 }
 
+#' Monte Carlo Standard Error of the Posterior Mean (`so-bayes`)
+#'
+#' @param chains Numeric matrix (`n_chains x n_draws`), numeric vector
+#'   (single chain), or list of equal-length chain vectors.
+#' @returns Scalar numeric MCSE of the posterior mean.
+#' @export
+so_mcse_mean <- function(chains) {
+  mat <- coerce_chains_matrix(chains, "chains")
+  rs_bayes_mcse_mean(mat)
+}
+
+#' Monte Carlo Standard Error of the Posterior Standard Deviation (`so-bayes`)
+#'
+#' @param chains Numeric matrix (`n_chains x n_draws`), numeric vector
+#'   (single chain), or list of equal-length chain vectors.
+#' @returns Scalar numeric MCSE of the posterior standard deviation.
+#' @export
+so_mcse_sd <- function(chains) {
+  mat <- coerce_chains_matrix(chains, "chains")
+  rs_bayes_mcse_sd(mat)
+}
+
+#' Exact Shortest Contiguous Highest Density Interval (HDI)
+#'
+#' @param samples Numeric vector (or matrix/array flattened) of posterior draws.
+#' @param prob Central probability mass in `(0, 1)` (default `0.94`).
+#' @returns Named length-2 numeric vector `c(lower = ..., upper = ...)` with
+#'   attribute `"prob"`.
+#' @export
+so_hdi <- function(samples, prob = 0.94) {
+  rs_bayes_hdi(coerce_flat_draws(samples, "samples"), as.double(prob)[1L])
+}
+
+#' Equal-Tailed Credible Interval (ETI)
+#'
+#' @param samples Numeric vector (or matrix/array flattened) of posterior draws.
+#' @param prob Central probability mass in `(0, 1)` (default `0.94`).
+#' @returns Named length-2 numeric vector `c(lower = ..., upper = ...)` with
+#'   attribute `"prob"`.
+#' @export
+so_eti <- function(samples, prob = 0.94) {
+  rs_bayes_eti(coerce_flat_draws(samples, "samples"), as.double(prob)[1L])
+}
+
+#' Betancourt (2016) Energy Bayesian Fraction of Missing Information (E-BFMI)
+#'
+#' Computes per-chain E-BFMI from either a `so_bayes_idata` object or a numeric
+#' matrix (`n_chains x n_draws`) / list of Hamiltonian energy vectors. Values
+#' below `0.3` indicate poor momentum-energy exploration.
+#'
+#' @param x A `so_bayes_idata` object, numeric matrix (`n_chains x n_draws`),
+#'   numeric vector (single chain), or list of energy vectors.
+#' @returns Numeric vector of E-BFMI values (one per chain).
+#' @export
+so_bfmi_per_chain <- function(x) {
+  if (inherits(x, "so_bayes_idata")) {
+    return(x$.handle$bfmi())
+  }
+  mat <- coerce_chains_matrix(x, "x")
+  rs_bayes_bfmi_per_chain(mat)
+}
+
 #' Pareto-Smoothed Importance Sampling Leave-One-Out CV (PSIS-LOO)
 #'
 #' Accepts either a `so_bayes_idata` object sampled with
@@ -438,7 +814,7 @@ so_ess_tail <- function(chains) {
 #' @param x A `so_bayes_idata` object or 3D numeric pointwise log-likelihood
 #'   array.
 #' @returns A named list with `elpd_loo`, `looic`, `p_loo`, `se`, `elpd_i`,
-#'   `pareto_k`, `n_good`, `n_ok`, `n_bad`, and `n_very_bad`.
+#'   `p_loo_i`, `pareto_k`, `n_good`, `n_ok`, `n_bad`, and `n_very_bad`.
 #' @export
 so_psis_loo <- function(x) {
   if (inherits(x, "so_bayes_idata")) {
@@ -449,6 +825,23 @@ so_psis_loo <- function(x) {
   }
   storage.mode(x) <- "double"
   rs_bayes_psis_loo(x)
+}
+
+#' Pareto-Smoothed Importance Sampling (PSIS) Tail Smoothing for Log Weights
+#'
+#' Applies Zhang & Stephens (2009) GPD tail smoothing with Vehtari et al.
+#' (2017/2024) prior shrinkage to raw log importance weights.
+#'
+#' @param log_weights Numeric vector of raw log importance weights (length >= 5).
+#' @param r_eff Relative effective sample size ratio (default `1.0`).
+#' @returns Named list with `smoothed_log_weights` (normalized log weights) and
+#'   scalar `pareto_k`.
+#' @export
+so_psis_smooth_log_weights <- function(log_weights, r_eff = 1.0) {
+  rs_bayes_psis_smooth_log_weights(
+    ensure_real_vec(log_weights, "log_weights"),
+    as.double(r_eff)[1L]
+  )
 }
 
 #' Widely Applicable Information Criterion (WAIC)
@@ -470,6 +863,138 @@ so_waic <- function(x) {
   }
   storage.mode(x) <- "double"
   rs_bayes_waic(x)
+}
+
+#' Bayesian Model Comparison via PSIS-LOO Stacking or Pseudo-BMA / Pseudo-BMA+
+#'
+#' Ranks candidate models by `elpd_loo` and computes optimal predictive model
+#' weights via Bayesian Stacking (Yao et al. 2018), Akaike-style Pseudo-BMA, or
+#' Bayesian-Bootstrap-regularized Pseudo-BMA+ (`"pseudo_bma_bb"`).
+#'
+#' @param models Named list of candidate models, where each element is a
+#'   `so_bayes_idata` (sampled with `compute_log_lik = TRUE`), a 3D numeric
+#'   pointwise log-likelihood array `[n_chains, n_draws, n_obs]`, or a list
+#'   returned by [so_psis_loo()].
+#' @param method Weighting method: `"stacking"` (default), `"pseudo_bma"`, or
+#'   `"pseudo_bma_bb"`.
+#' @param n_boot Number of Dirichlet Bayesian bootstrap replicates when
+#'   `method = "pseudo_bma_bb"` (default `1000L`).
+#' @param seed Deterministic RNG seed for `"pseudo_bma_bb"` (default `42L`).
+#' @returns A `data.frame` ranked by descending `elpd_loo` (`rank = 0` is best)
+#'   with columns `name`, `rank`, `elpd_loo`, `p_loo`, `elpd_diff`, `se`, `dse`,
+#'   and `weight`, plus attribute `"method"`.
+#' @export
+so_compare_models <- function(
+  models,
+  method = c("stacking", "pseudo_bma", "pseudo_bma_bb"),
+  n_boot = 1000L,
+  seed = 42L
+) {
+  if (!is.list(models) || length(models) < 1L) {
+    stop("`models` must be a non-empty list of models.", call. = FALSE)
+  }
+  method <- match.arg(method)
+  mnames <- names(models)
+  if (is.null(mnames)) {
+    mnames <- paste0("model_", seq_along(models))
+  } else {
+    missing_nm <- is.na(mnames) | !nzchar(mnames)
+    mnames[missing_nm] <- paste0("model_", which(missing_nm))
+  }
+  prepared <- vector("list", length(models))
+  names(prepared) <- mnames
+  for (i in seq_along(models)) {
+    elem <- models[[i]]
+    nm <- mnames[i]
+    if (inherits(elem, "so_bayes_idata")) {
+      ll <- elem$.handle$log_likelihood()
+      if (is.null(ll)) {
+        stop(
+          sprintf(
+            "Model `%s` has no pointwise log_likelihood (re-run with `compute_log_lik = TRUE`).",
+            nm
+          ),
+          call. = FALSE
+        )
+      }
+      prepared[[i]] <- ll
+    } else if (is.array(elem) && length(dim(elem)) == 3L) {
+      storage.mode(elem) <- "double"
+      prepared[[i]] <- elem
+    } else if (is.list(elem) && all(c("elpd_loo", "p_loo", "se", "elpd_i") %in% names(elem))) {
+      prepared[[i]] <- list(
+        elpd_loo = as.double(elem$elpd_loo)[1L],
+        p_loo = as.double(elem$p_loo)[1L],
+        se = as.double(elem$se)[1L],
+        elpd_i = ensure_real_vec(elem$elpd_i, "elpd_i")
+      )
+    } else {
+      stop(
+        sprintf(
+          "Model `%s` must be a `so_bayes_idata`, a 3D numeric log_likelihood array, or a `so_psis_loo()` result.",
+          nm
+        ),
+        call. = FALSE
+      )
+    }
+  }
+  raw <- rs_bayes_compare_models(
+    prepared,
+    method,
+    as.integer(n_boot)[1L],
+    as.integer(seed)[1L]
+  )
+  df <- data.frame(
+    name = raw$name,
+    rank = raw$rank,
+    elpd_loo = raw$elpd_loo,
+    p_loo = raw$p_loo,
+    elpd_diff = raw$elpd_diff,
+    se = raw$se,
+    dse = raw$dse,
+    weight = raw$weight,
+    stringsAsFactors = FALSE
+  )
+  attr(df, "method") <- raw$method
+  df
+}
+
+#' Bayes Factor from Log Marginal Likelihoods (Kass & Raftery 1995)
+#'
+#' Computes `BF_10 = Z_1 / Z_0` and Kass & Raftery (1995) qualitative
+#' evidence strength from two log marginal likelihoods (scalars or
+#' `so_bayes_idata` outputs from [so_sample_smc()] / [so_fit_laplace()]).
+#'
+#' @param log_z_1 Log marginal likelihood `log(Z_1)` (scalar numeric or
+#'   `so_bayes_idata` with `log_marginal_likelihood`).
+#' @param log_z_0 Log marginal likelihood `log(Z_0)` (scalar numeric or
+#'   `so_bayes_idata` with `log_marginal_likelihood`).
+#' @returns Named list with `log_bf_10`, `bf_10`, `bf_01`, and `evidence`.
+#' @export
+so_bayes_factor <- function(log_z_1, log_z_0) {
+  lz1 <- extract_log_z_scalar(log_z_1, "log_z_1")
+  lz0 <- extract_log_z_scalar(log_z_0, "log_z_0")
+  rs_bayes_factor(lz1, lz0)
+}
+
+#' Savage-Dickey Density Ratio Bayes Factor for Point-Null Hypotheses
+#'
+#' Tests `H0: theta = theta_0` against the nested alternative using Silverman
+#' Gaussian KDE for the posterior density `p_hat(theta_0 | y)`.
+#'
+#' @param posterior_draws Numeric vector (or matrix/array flattened) of posterior
+#'   draws for `theta`.
+#' @param prior_density_at_null Analytical prior density `p(theta_0) > 0`.
+#' @param null_value Point-null value `theta_0` (default `0.0`).
+#' @returns Named list with `null_value`, `prior_density`, `posterior_density`,
+#'   `bandwidth`, `bf_10`, `bf_01`, and `log_bf_10`.
+#' @export
+so_savage_dickey_bf <- function(posterior_draws, prior_density_at_null, null_value = 0.0) {
+  rs_bayes_savage_dickey_bf(
+    coerce_flat_draws(posterior_draws, "posterior_draws"),
+    as.double(prior_density_at_null)[1L],
+    as.double(null_value)[1L]
+  )
 }
 
 #' ArviZ-Style Posterior Summary Table for `so_bayes_idata`
@@ -499,6 +1024,112 @@ so_bayes_summary <- function(idata, hdi_prob = 0.94) {
     r_hat = raw$r_hat,
     stringsAsFactors = FALSE
   )
+}
+
+#' Build a Compiled Hierarchical Normal-Normal Shrinkage Model (Eight Schools)
+#'
+#' Constructs a compiled `so_bayes_compiled_model` for the canonical
+#' hierarchical Normal-Normal model (`mu ~ Normal(mu_0, s_mu^2)`,
+#' `tau ~ HalfCauchy(s_tau)`, `y_j ~ Normal(theta_j, sigma_j^2)`) in either
+#' non-centered (`centered = FALSE`, default, avoiding Neal's Funnel) or
+#' centered (`centered = TRUE`) parameterization.
+#'
+#' @param y Numeric vector of group-level observed effects.
+#' @param sigma Numeric vector of known positive group standard errors.
+#' @param centered Logical; use centered (`TRUE`) or non-centered (`FALSE`,
+#'   default) parameterization?
+#' @param mu_prior_loc Optional hyperprior mean for `mu` (default `0.0`).
+#' @param mu_prior_scale Optional hyperprior SD for `mu` (default `5.0`).
+#' @param tau_prior_scale Optional Half-Cauchy scale for `tau` (default `5.0`).
+#' @returns An S3 object of class `"so_bayes_compiled_model"` compatible with
+#'   all `so_sample_*()` and `so_fit_*()` inference functions.
+#' @export
+so_hierarchical_normal_model <- function(
+  y,
+  sigma,
+  centered = FALSE,
+  mu_prior_loc = NULL,
+  mu_prior_scale = NULL,
+  tau_prior_scale = NULL
+) {
+  opt_dbl <- function(v, nm) {
+    if (is.null(v)) {
+      return(NULL)
+    }
+    if (!is.numeric(v) || length(v) != 1L) {
+      stop(sprintf("`%s` must be a scalar numeric or NULL.", nm), call. = FALSE)
+    }
+    as.double(v)[1L]
+  }
+  h <- rs_bayes_hierarchical_normal_model(
+    ensure_real_vec(y, "y"),
+    ensure_real_vec(sigma, "sigma"),
+    isTRUE(centered),
+    opt_dbl(mu_prior_loc, "mu_prior_loc"),
+    opt_dbl(mu_prior_scale, "mu_prior_scale"),
+    opt_dbl(tau_prior_scale, "tau_prior_scale")
+  )
+  wrap_bayes_compiled_model(h)
+}
+
+#' Fit a Hierarchical Normal-Normal Shrinkage Model (Eight Schools) via NUTS
+#'
+#' Builds and fits the hierarchical Normal-Normal model with dynamic multinomial
+#' NUTS, populating pointwise log-likelihoods for PSIS-LOO and WAIC (`so-bayes`).
+#'
+#' @param y Numeric vector of group-level observed effects.
+#' @param sigma Numeric vector of known positive group standard errors.
+#' @param centered Logical; use centered (`TRUE`) or non-centered (`FALSE`,
+#'   default) parameterization?
+#' @param mu_prior_loc Hyperprior location for `mu` (default `0.0`).
+#' @param mu_prior_scale Hyperprior scale for `mu` (default `5.0`).
+#' @param tau_prior_scale Half-Cauchy prior scale for `tau` (default `5.0`).
+#' @param n_chains Number of NUTS chains (default `4L`).
+#' @param n_warmup Warmup iterations per chain (default `500L`).
+#' @param n_draws Post-warmup draws per chain (default `500L`).
+#' @param target_accept Target Metropolis acceptance rate (default `0.90`).
+#' @param max_treedepth Maximum NUTS tree depth (default `10L`).
+#' @param mass_matrix Adaptation metric: `"diagonal"` (default), `"dense"`, or
+#'   `"unit"`.
+#' @param hdi_prob Credible interval mass for summary diagnostics (default
+#'   `0.94`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bayes_idata"`.
+#' @export
+so_fit_hierarchical_normal <- function(
+  y,
+  sigma,
+  centered = FALSE,
+  mu_prior_loc = 0.0,
+  mu_prior_scale = 5.0,
+  tau_prior_scale = 5.0,
+  n_chains = 4L,
+  n_warmup = 500L,
+  n_draws = 500L,
+  target_accept = 0.90,
+  max_treedepth = 10L,
+  mass_matrix = c("diagonal", "dense", "unit"),
+  hdi_prob = 0.94,
+  seed = 42L
+) {
+  mass_matrix <- match.arg(mass_matrix)
+  h <- rs_bayes_fit_hierarchical_normal(
+    ensure_real_vec(y, "y"),
+    ensure_real_vec(sigma, "sigma"),
+    isTRUE(centered),
+    as.double(mu_prior_loc)[1L],
+    as.double(mu_prior_scale)[1L],
+    as.double(tau_prior_scale)[1L],
+    as.integer(n_chains)[1L],
+    as.integer(n_warmup)[1L],
+    as.integer(n_draws)[1L],
+    as.double(target_accept)[1L],
+    as.integer(max_treedepth)[1L],
+    mass_matrix,
+    as.double(hdi_prob)[1L],
+    as.integer(seed)[1L]
+  )
+  wrap_bayes_idata(h, match.call())
 }
 
 #' Bayesian Linear Regression Preset via NUTS (`so-bayes`)

@@ -27,13 +27,15 @@ use so_core::{
 };
 use so_formula::{ArithExpr, Factor, Formula};
 use so_infer::{
-    BootstrapCiMethod, BootstrapEstimate, BootstrapStatus, CheckOutcome, Cr0RestrictionKind,
-    DenominatorCheck, Estimate, EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn,
-    HacBandwidth, HacSpec, Inference, InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo,
-    PosteriorEstimate, PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme,
-    Rows, Sample, TimeBlockKind,
+    ess_basic_matrix, hac_mean_test, BootstrapCiMethod, BootstrapEstimate, BootstrapJointEstimate,
+    BootstrapStatus, CheckOutcome, Cr0RestrictionKind, DenominatorCheck, Estimate,
+    EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn, HacBandwidth, HacSpec,
+    Inference, InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo, PosteriorEstimate,
+    PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme, Rows, Sample,
+    TimeBlockKind,
 };
-use so_panel::{FeOlsConfig, FeOlsModel};
+use so_linalg::mat_to_row_major;
+use so_panel::{FeOlsConfig, FeOlsModel, PreparedFeOls};
 use so_reg::{DesignColumn, LogitModel, LogitStage, OlsModel, OlsStage};
 use so_stats::{
     bootstrap_mean_with_plan, bootstrap_sd_with_plan, bootstrap_subgroup_mean_with_plan,
@@ -44,8 +46,8 @@ use so_survival::{CoxConfig, CoxPhModel, CoxTimeVarying};
 use so_tsa::{bootstrap_acf_with_plan, bootstrap_sharpe_with_plan};
 
 use crate::convert::{
-    parse_classifier_factory, parse_hac_kernel, parse_regressor_factory, scalar_bool, so_err,
-    usize_to_i32,
+    mat_to_r_matrix, named_real_vec, opt_string_vec, parse_classifier_factory, parse_hac_kernel,
+    parse_regressor_factory, scalar_bool, so_err, usize_to_i32,
 };
 use crate::modules::bayes::BayesIdataHandle;
 use crate::modules::causal::{parse_irm_score, parse_plr_score};
@@ -1809,6 +1811,22 @@ struct InferBootstrapEstimateHandle {
 }
 
 #[savvy]
+struct InferBootstrapJointEstimateHandle {
+    inner: BootstrapJointEstimate,
+}
+
+#[savvy]
+struct InferPreparedFeOlsHandle {
+    inner: PreparedFeOls,
+    rows: Rows,
+}
+
+#[savvy]
+struct InferEstimateBatchHandle {
+    items: Vec<Estimate>,
+}
+
+#[savvy]
 struct InferPosteriorEstimateHandle {
     inner: PosteriorEstimate,
 }
@@ -2348,6 +2366,59 @@ impl InferSampleHandle {
         let est =
             FeOlsModel::estimate(&self.rows, ys, x_ref, &fe_refs, col_idx, &cfg).map_err(so_err)?;
         Ok(InferEstimateHandle { inner: est })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim exposes PreparedFeOls HDFE array arguments and configuration options"
+    )]
+    fn prepare_fe_ols_xy(
+        &self,
+        x: RealSexp,
+        drop_singletons: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: Sexp,
+        fe_groups: Option<ListSexp>,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferPreparedFeOlsHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        if x_ref.nrows() != self.rows.len() {
+            return Err(so_err(SoError::DimensionMismatch {
+                context: "Sample::prepare_fe_ols_xy rows vs x".to_owned(),
+                expected: self.rows.len(),
+                actual: x_ref.nrows(),
+            }));
+        }
+        let mut fe_vecs: Vec<Vec<usize>> = Vec::new();
+        if let Some(ref list) = fe_groups {
+            fe_vecs.reserve(list.len());
+            for (idx, (_, sexp)) in list.iter().enumerate() {
+                fe_vecs.push(extract_group_ids(
+                    sexp,
+                    &format!("fe_groups[[{}]]", idx + 1),
+                )?);
+            }
+        }
+        let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let tol_val = validate_not_na_real(hdfe_tol, "hdfe_tol")?;
+        let max_iter_u = extract_strict_nonneg_usize_sexp(hdfe_max_iter, "hdfe_max_iter")?;
+        let cfg = FeOlsConfig {
+            weights: w_vec,
+            drop_singletons,
+            hdfe_tol: tol_val,
+            hdfe_max_iter: max_iter_u,
+            ..FeOlsConfig::default()
+        };
+        let inner = FeOlsModel::prepare(x_ref, &fe_refs, &cfg).map_err(so_err)?;
+        Ok(InferPreparedFeOlsHandle {
+            inner,
+            rows: self.rows.clone(),
+        })
     }
 
     #[allow(
@@ -3382,6 +3453,18 @@ impl InferResamplingPlanHandle {
             label: format!("ols[{term_index}]"),
         })
     }
+
+    fn ols_joint_xy(
+        &self,
+        x: RealSexp,
+        y: RealSexp,
+    ) -> savvy::Result<InferBootstrapJointEstimateHandle> {
+        reject_unsupported_s3_class(x.get_attrib("class")?, "x", false)?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let y_slice = validate_unclassed_real_vec(&y, "y")?;
+        let inner = OlsModel::bootstrap_with_plan(x_ref, y_slice, &self.inner).map_err(so_err)?;
+        Ok(InferBootstrapJointEstimateHandle { inner })
+    }
 }
 
 #[savvy]
@@ -3807,4 +3890,367 @@ impl InferPosteriorEstimateHandle {
             inner: k_est.try_div(&self.inner).map_err(so_err)?,
         })
     }
+}
+
+#[savvy]
+impl InferPreparedFeOlsHandle {
+    fn n_obs_input(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_obs_input()))?.into())
+    }
+
+    fn n_obs(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_obs()))?.into())
+    }
+
+    fn n_features(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_features()))?.into())
+    }
+
+    fn n_singletons_dropped(&self) -> savvy::Result<Sexp> {
+        Ok(
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_singletons_dropped()))?
+                .into(),
+        )
+    }
+
+    fn rank(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.rank()))?.into())
+    }
+
+    fn absorbed_dof(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.absorbed_dof()))?.into())
+    }
+
+    fn estimate_outcome(
+        &self,
+        y: RealSexp,
+        target_col: i32,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let col_idx = parse_1based_index(target_col, "target_col")?;
+        let ys = validate_unclassed_real_vec(&y, "y")?;
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let est = self
+            .inner
+            .estimate_outcome(&self.rows, ys, w_vec.as_deref(), col_idx)
+            .map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn estimate_outcome_all(
+        &self,
+        y: RealSexp,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<InferEstimateBatchHandle> {
+        let ys = validate_unclassed_real_vec(&y, "y")?;
+        let w_vec = match weights {
+            Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
+            None => None,
+        };
+        let items = self
+            .inner
+            .estimate_outcome_all(&self.rows, ys, w_vec.as_deref())
+            .map_err(so_err)?;
+        Ok(InferEstimateBatchHandle { items })
+    }
+}
+
+#[savvy]
+impl InferEstimateBatchHandle {
+    fn len(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.items.len()))?.into())
+    }
+
+    fn get(&self, index: i32) -> savvy::Result<InferEstimateHandle> {
+        let idx = parse_1based_index(index, "index")?;
+        let inner = self.items.get(idx).cloned().ok_or_else(|| {
+            savvy::Error::new(format!(
+                "InvalidInput: index {index} out of bounds for {} estimate(s)",
+                self.items.len()
+            ))
+        })?;
+        Ok(InferEstimateHandle { inner })
+    }
+}
+
+fn row_major_to_r_matrix(
+    flat: &[f64],
+    nrow: usize,
+    ncol: usize,
+    colnames: Option<&[String]>,
+) -> savvy::Result<Sexp> {
+    let total = nrow
+        .checked_mul(ncol)
+        .ok_or_else(|| savvy::Error::new("matrix dimensions overflow"))?;
+    if flat.len() != total {
+        return Err(savvy::Error::new(format!(
+            "internal error: flat length {} != {nrow} x {ncol}",
+            flat.len()
+        )));
+    }
+    let mut out = OwnedRealSexp::new(total)?;
+    {
+        let buf = out.as_mut_slice();
+        for j in 0..ncol {
+            for i in 0..nrow {
+                if let (Some(&val), Some(slot)) =
+                    (flat.get(i * ncol + j), buf.get_mut(j * nrow + i))
+                {
+                    *slot = val;
+                }
+            }
+        }
+    }
+    out.set_dim(&[nrow, ncol])?;
+    if let Some(cn) = colnames {
+        if cn.len() == ncol {
+            let mut dimnames = OwnedListSexp::new(2, false)?;
+            dimnames.set_value(0, NullSexp)?;
+            dimnames.set_value(1, OwnedStringSexp::try_from_slice(cn)?)?;
+            out.set_attrib("dimnames", dimnames.into())?;
+        }
+    }
+    Ok(out.into())
+}
+
+#[savvy]
+impl InferBootstrapJointEstimateHandle {
+    fn from_replicates(
+        plan: &InferResamplingPlanHandle,
+        estimates: RealSexp,
+        replicates: RealSexp,
+        jackknife_loo: Option<RealSexp>,
+        col_names: Option<StringSexp>,
+    ) -> savvy::Result<Self> {
+        let est_slice = validate_unclassed_real_vec(&estimates, "estimates")?;
+        reject_unsupported_s3_class(replicates.get_attrib("class")?, "replicates", false)?;
+        let reps_ref = real_matrix_as_mat_ref(&replicates, "replicates")?;
+        let p = est_slice.len();
+        let b_len = plan.inner.n_replicates();
+        if reps_ref.nrows() != b_len || reps_ref.ncols() != p {
+            return Err(so_err(SoError::DimensionMismatch {
+                context: format!(
+                    "BootstrapJointEstimate::from_replicates replicates shape (expected ({b_len}, {p}), got ({}, {}))",
+                    reps_ref.nrows(),
+                    reps_ref.ncols()
+                ),
+                expected: b_len.saturating_mul(p),
+                actual: reps_ref.nrows().saturating_mul(reps_ref.ncols()),
+            }));
+        }
+        let loo_flat = match jackknife_loo {
+            Some(ref loo) => {
+                reject_unsupported_s3_class(loo.get_attrib("class")?, "jackknife_loo", false)?;
+                let m = real_matrix_as_mat_ref(loo, "jackknife_loo")?;
+                if m.ncols() != p {
+                    return Err(so_err(SoError::DimensionMismatch {
+                        context: "BootstrapJointEstimate::from_replicates jackknife_loo columns"
+                            .to_owned(),
+                        expected: p,
+                        actual: m.ncols(),
+                    }));
+                }
+                Some(mat_to_row_major(m))
+            }
+            None => None,
+        };
+        let reps_flat = mat_to_row_major(reps_ref);
+        let names = opt_string_vec(col_names);
+        let inner = BootstrapJointEstimate::from_replicates(
+            plan.inner.clone(),
+            est_slice.to_vec(),
+            reps_flat,
+            loo_flat,
+            names,
+        )
+        .map_err(so_err)?;
+        Ok(Self { inner })
+    }
+
+    fn n_params(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_params()))?.into())
+    }
+
+    fn n_replicates(&self) -> savvy::Result<Sexp> {
+        Ok(
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.plan().n_replicates()))?
+                .into(),
+        )
+    }
+
+    fn estimates(&self) -> savvy::Result<Sexp> {
+        match self.inner.col_names() {
+            Some(names) => named_real_vec(self.inner.estimates(), names),
+            None => Ok(OwnedRealSexp::try_from_slice(self.inner.estimates())?.into()),
+        }
+    }
+
+    fn replicates(&self) -> savvy::Result<Sexp> {
+        row_major_to_r_matrix(
+            self.inner.replicates(),
+            self.inner.plan().n_replicates(),
+            self.inner.n_params(),
+            self.inner.col_names(),
+        )
+    }
+
+    fn jackknife_loo(&self) -> savvy::Result<Sexp> {
+        let p = self.inner.n_params();
+        match self.inner.jackknife_loo() {
+            Some(flat) if p > 0 => {
+                let u_len = flat.len() / p;
+                row_major_to_r_matrix(flat, u_len, p, self.inner.col_names())
+            }
+            _ => Ok(NullSexp.into()),
+        }
+    }
+
+    fn col_names(&self) -> savvy::Result<Sexp> {
+        match self.inner.col_names() {
+            Some(names) => Ok(OwnedStringSexp::try_from_slice(names)?.into()),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
+    fn same_plan(&self, other: &InferBootstrapJointEstimateHandle) -> savvy::Result<Sexp> {
+        scalar_bool(self.inner.plan().is_same_plan(other.inner.plan()))
+    }
+
+    fn vcov(&self) -> savvy::Result<Sexp> {
+        let m = self.inner.vcov();
+        mat_to_r_matrix(m.as_ref(), self.inner.col_names(), self.inner.col_names())
+    }
+
+    fn std_errors(&self) -> savvy::Result<Sexp> {
+        let ses = self.inner.std_errors();
+        match self.inner.col_names() {
+            Some(names) => named_real_vec(&ses, names),
+            None => Ok(OwnedRealSexp::try_from_slice(&ses)?.into()),
+        }
+    }
+
+    fn component(&self, index: i32) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let idx = parse_1based_index(index, "index")?;
+        let inner = self.inner.component(idx).map_err(so_err)?;
+        let label = self
+            .inner
+            .col_names()
+            .and_then(|names| names.get(idx))
+            .map_or_else(
+                || format!("param[{index}]"),
+                |name| format_bounded_label(name.clone()),
+            );
+        Ok(InferBootstrapEstimateHandle { inner, label })
+    }
+
+    fn contrast(
+        &self,
+        weights: RealSexp,
+        label: Option<&str>,
+    ) -> savvy::Result<InferBootstrapEstimateHandle> {
+        let w_slice = validate_unclassed_real_vec(&weights, "weights")?;
+        let inner = self.inner.contrast(w_slice).map_err(so_err)?;
+        let lbl = label.map_or_else(
+            || "contrast".to_owned(),
+            |s| format_bounded_label(s.to_owned()),
+        );
+        Ok(InferBootstrapEstimateHandle { inner, label: lbl })
+    }
+}
+
+#[savvy]
+fn rs_infer_ess_basic_matrix(draws: RealSexp) -> savvy::Result<Sexp> {
+    reject_unsupported_s3_class(draws.get_attrib("class")?, "draws", false)?;
+    let val = match draws.get_dim() {
+        Some(dim) if dim.len() == 2 => {
+            let mat = real_matrix_as_mat_ref(&draws, "draws")?;
+            let flat = mat_to_row_major(mat);
+            ess_basic_matrix(&flat, mat.nrows(), mat.ncols()).map_err(so_err)?
+        }
+        Some(dim) if dim.len() == 1 => {
+            let slice = validate_finite_real_slice("draws", draws.as_slice())?;
+            ess_basic_matrix(slice, 1, slice.len()).map_err(so_err)?
+        }
+        Some(dim) => {
+            return Err(savvy::Error::new(format!(
+                "InvalidInput: `draws` must be a 1D vector or 2D (n_chains x n_draws) matrix, got {}D array",
+                dim.len()
+            )));
+        }
+        None => {
+            let slice = validate_finite_real_slice("draws", draws.as_slice())?;
+            ess_basic_matrix(slice, 1, slice.len()).map_err(so_err)?
+        }
+    };
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_infer_hac_mean_test(
+    x: RealSexp,
+    kernel: &str,
+    small_sample_adjust: bool,
+    lags: Option<Sexp>,
+    bandwidth: Option<Sexp>,
+    auto: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let x_slice = validate_unclassed_real_vec(&x, "x")?;
+    let k = parse_hac_kernel(kernel)?;
+    let lags_opt = lags.filter(|s| !s.is_null());
+    let bw_opt = bandwidth.filter(|s| !s.is_null());
+    let has_lags = lags_opt.is_some();
+    let has_bw = bw_opt.is_some();
+    let has_auto = auto.is_some();
+    if usize::from(has_lags) + usize::from(has_bw) + usize::from(has_auto) > 1 {
+        return Err(savvy::Error::new(
+            "InvalidInput: hac_mean_test accepts at most one of `lags`, `bandwidth`, or `auto` (mutually exclusive)",
+        ));
+    }
+    let bw = if let Some(l_sexp) = lags_opt {
+        HacBandwidth::FixedLags(extract_strict_nonneg_usize_sexp(l_sexp, "lags")?)
+    } else if let Some(b_sexp) = bw_opt {
+        HacBandwidth::FixedBandwidth(extract_strict_scalar_f64_sexp(b_sexp, "bandwidth")?)
+    } else if let Some(auto_name) = auto {
+        match auto_name.to_ascii_lowercase().as_str() {
+            "nw94" | "newey_west_1994" | "newey-west-1994" => HacBandwidth::AutoNeweyWest1994,
+            "andrews" | "andrews_1991" | "andrews-1991" => HacBandwidth::AutoAndrews1991,
+            other => {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: invalid HAC auto bandwidth rule '{other}' (expected 'nw94'/'newey_west_1994' or 'andrews'/'andrews_1991')"
+                )));
+            }
+        }
+    } else {
+        HacBandwidth::AutoNeweyWest1994
+    };
+    let spec = HacSpec {
+        kernel: k,
+        bandwidth: bw,
+    };
+    let res = hac_mean_test(x_slice, spec, small_sample_adjust).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(7, true)?;
+    out.set_name_and_value(0, "mean", OwnedRealSexp::try_from_scalar(res.mean)?)?;
+    out.set_name_and_value(1, "se", OwnedRealSexp::try_from_scalar(res.se)?)?;
+    out.set_name_and_value(2, "t_stat", OwnedRealSexp::try_from_scalar(res.t_stat)?)?;
+    out.set_name_and_value(3, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+    out.set_name_and_value(
+        4,
+        "long_run_variance",
+        OwnedRealSexp::try_from_scalar(res.long_run_variance)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "bandwidth",
+        OwnedRealSexp::try_from_scalar(res.bandwidth)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "n",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n))?,
+    )?;
+    Ok(out.into())
 }

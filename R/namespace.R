@@ -633,7 +633,18 @@ so <- make_locked_env(list(
     },
     evidence = function(x, ..., format = c("list", "json")) {
       so_infer_evidence(x, ..., format = match.arg(format))
-    }
+    },
+    prepare_fe_ols = function(...) so_infer_prepare_fe_ols(...),
+    prepared_fe_ols_estimate = function(...) so_infer_prepared_fe_ols_estimate(...),
+    prepared_fe_ols_estimate_all = function(...) so_infer_prepared_fe_ols_estimate_all(...),
+    bootstrap_ols_joint_xy = function(...) so_infer_bootstrap_ols_joint_xy(...),
+    bootstrap_joint_from_replicates = function(...) so_infer_bootstrap_joint_from_replicates(...),
+    bootstrap_joint_vcov = function(...) so_infer_bootstrap_joint_vcov(...),
+    bootstrap_joint_std_errors = function(...) so_infer_bootstrap_joint_std_errors(...),
+    bootstrap_joint_component = function(...) so_infer_bootstrap_joint_component(...),
+    bootstrap_joint_contrast = function(...) so_infer_bootstrap_joint_contrast(...),
+    ess_basic_matrix = function(...) so_infer_ess_basic_matrix(...),
+    hac_mean_test = function(...) so_infer_hac_mean_test(...)
   )),
 
   stats = make_locked_env(list(
@@ -684,19 +695,76 @@ so <- make_locked_env(list(
       family = "gaussian",
       link = NULL,
       vcov = "OLS",
-      missing = c("omit", "raise", "propagate")
+      missing = c("omit", "raise", "propagate"),
+      ...
     ) {
-      so_glm(formula, data, family = family, link = link, vcov = vcov, missing = match.arg(missing))
+      so_glm(
+        formula, data, family = family, link = link, vcov = vcov,
+        missing = match.arg(missing), ...
+      )
     },
-    glm_fit = function(x, y, family = "gaussian", link = NULL, vcov = "OLS", col_names = NULL) {
-      so_glm_fit(x, y, family = family, link = link, vcov = vcov, col_names = col_names)
+    glm_fit = function(x, y, family = "gaussian", link = NULL, vcov = "OLS", col_names = NULL, ...) {
+      so_glm_fit(x, y, family = family, link = link, vcov = vcov, col_names = col_names, ...)
     },
-    ridge = function(x, y, lambda = 1.0, fit_intercept = TRUE, col_names = NULL) {
-      so_ridge(x, y, lambda = lambda, fit_intercept = fit_intercept, col_names = col_names)
+    ridge = function(x, y, lambda = 1.0, fit_intercept = TRUE, col_names = NULL, ...) {
+      so_ridge(x, y, lambda = lambda, fit_intercept = fit_intercept, col_names = col_names, ...)
     },
-    lasso = function(x, y, lambda = 0.1, alpha = 1.0, fit_intercept = TRUE, col_names = NULL) {
-      so_lasso(x, y, lambda = lambda, alpha = alpha, fit_intercept = fit_intercept, col_names = col_names)
-    }
+    lasso = function(x, y, lambda = 0.1, alpha = 1.0, fit_intercept = TRUE, col_names = NULL, ...) {
+      so_lasso(
+        x, y, lambda = lambda, alpha = alpha, fit_intercept = fit_intercept,
+        col_names = col_names, ...
+      )
+    },
+    wls = function(...) so_wls(...),
+    gls = function(...) so_gls(...),
+    glsar = function(...) so_glsar(...),
+    restricted_ls = function(...) so_restricted_ls(...),
+    rolling_ols = function(...) so_rolling_ols(...),
+    recursive_ls = function(...) so_recursive_ls(...),
+    compute_sandwich_vcov = function(...) so_compute_sandwich_vcov(...),
+    compute_sandwich_vcov_from_scores = function(...) so_compute_sandwich_vcov_from_scores(...),
+    compute_cr2_vcov = function(...) so_compute_cr2_vcov(...),
+    wild_cluster_bootstrap = function(...) so_wild_cluster_bootstrap(...),
+    breusch_pagan_test = function(...) so_breusch_pagan_test(...),
+    white_test = function(...) so_white_test(...),
+    durbin_watson = function(...) so_durbin_watson(...),
+    breusch_godfrey_test = function(...) so_breusch_godfrey_test(...),
+    ramsey_reset_test = function(...) so_ramsey_reset_test(...),
+    chow_test = function(...) so_chow_test(...),
+    goldfeld_quandt_test = function(...) so_goldfeld_quandt_test(...),
+    likelihood_ratio_test = function(...) so_likelihood_ratio_test(...),
+    delta_method = function(...) so_delta_method(...),
+    ols_influence = function(...) so_ols_influence(...),
+    anova_lm_nested = function(...) so_anova_lm_nested(...),
+    gee = function(...) so_gee(...),
+    beta_reg = function(...) so_beta_reg(...),
+    logit = function(...) so_logit(...),
+    probit = function(...) so_probit(...),
+    mnlogit = function(...) so_mnlogit(...),
+    ordered = function(...) so_ordered(...),
+    negbin = function(...) so_negbin(...),
+    zip = function(...) so_zip(...),
+    zinb = function(...) so_zinb(...),
+    hurdle = function(...) so_hurdle(...),
+    tobit = function(...) so_tobit(...),
+    heckman = function(...) so_heckman(...),
+    rlm = function(...) so_rlm(...),
+    mm = function(...) so_mm(...),
+    theil_sen_1d = function(...) so_theil_sen_1d(...),
+    quantreg = function(...) so_quantreg(...),
+    quantreg_multi = function(...) so_quantreg_multi(...),
+    lmm = function(...) so_lmm(...),
+    glmm = function(...) so_glmm(...),
+    ridge_cv = function(...) so_ridge_cv(...),
+    solve_ridge_gram = function(...) so_solve_ridge_gram(...),
+    solve_ridge_gram_path = function(...) so_solve_ridge_gram_path(...),
+    elastic_net_cv = function(...) so_elastic_net_cv(...),
+    penalized_logit = function(...) so_penalized_logit(...),
+    debiased_lasso = function(...) so_debiased_lasso(...),
+    lowess = function(...) so_lowess(...),
+    kernel_reg = function(...) so_kernel_reg(...),
+    smoothing_spline = function(...) so_smoothing_spline(...),
+    gam = function(...) so_gam(...)
   )),
 
   panel = make_locked_env(list(
@@ -707,33 +775,56 @@ so <- make_locked_env(list(
       cluster = NULL,
       lags = NULL,
       drop_singletons = TRUE,
-      missing = c("omit", "raise", "propagate")
+      missing = c("omit", "raise", "propagate"),
+      ...
     ) {
       so_feols(
         formula, data, vcov = vcov, cluster = cluster, lags = lags,
-        drop_singletons = drop_singletons, missing = match.arg(missing)
+        drop_singletons = drop_singletons, missing = match.arg(missing), ...
       )
     },
     feols_fit = function(
       y,
       x,
-      fe_groups,
+      fe_groups = NULL,
       vcov = "OLS",
       cluster = NULL,
       lags = NULL,
       drop_singletons = TRUE,
-      col_names = NULL
+      col_names = NULL,
+      ...
     ) {
       so_feols_fit(
         y, x, fe_groups, vcov = vcov, cluster = cluster, lags = lags,
-        drop_singletons = drop_singletons, col_names = col_names
+        drop_singletons = drop_singletons, col_names = col_names, ...
       )
     },
     iv_2sls = function(...) so_iv_2sls(...),
     did_twfe = function(...) so_did_twfe(...),
     did_cs = function(...) so_did_cs(...),
     rd_sharp = function(...) so_rd_sharp(...),
-    synth_control = function(...) so_synth_control(...)
+    synth_control = function(...) so_synth_control(...),
+    feols_multi = function(...) so_feols_multi(...),
+    feols_prepare = function(...) so_feols_prepare(...),
+    pooled_ols = function(...) so_pooled_ols(...),
+    random_effects = function(...) so_random_effects(...),
+    between = function(...) so_between(...),
+    first_difference = function(...) so_first_difference(...),
+    dynamic_panel_gmm = function(...) so_dynamic_panel_gmm(...),
+    sur = function(...) so_sur(...),
+    three_sls = function(...) so_three_sls(...),
+    fama_macbeth = function(...) so_fama_macbeth(...),
+    event_study = function(...) so_event_study(...),
+    sun_abraham = function(...) so_sun_abraham(...),
+    borusyak_imputation = function(...) so_borusyak_imputation(...),
+    synthetic_did = function(...) so_synthetic_did(...),
+    augmented_synth = function(...) so_augmented_synth(...),
+    honest_did = function(...) so_honest_did(...),
+    hausman_test = function(...) so_hausman_test(...),
+    pesaran_cd_test = function(...) so_pesaran_cd_test(...),
+    rdd_density_test = function(...) so_rdd_density_test(...),
+    iv_c_statistic = function(...) so_iv_c_statistic(...),
+    iv_endogeneity_c_statistic = function(...) so_iv_endogeneity_c_statistic(...)
   )),
 
   tsa = make_locked_env(list(
@@ -770,7 +861,15 @@ so <- make_locked_env(list(
     random_forest_clf = function(...) so_random_forest_clf(...),
     hist_gbdt_reg = function(...) so_hist_gbdt_reg(...),
     hist_gbdt_clf = function(...) so_hist_gbdt_clf(...),
-    causal_forest = function(...) so_causal_forest(...)
+    causal_forest = function(...) so_causal_forest(...),
+    grf_regression_forest = function(...) so_grf_regression_forest(...),
+    grf_quantile_forest = function(...) so_grf_quantile_forest(...),
+    grf_iv_forest = function(...) so_grf_iv_forest(...),
+    ridge_learner = function(...) so_ridge_learner(...),
+    elastic_net_learner = function(...) so_elastic_net_learner(...),
+    penalized_logit_learner = function(...) so_penalized_logit_learner(...),
+    spline_gam_reg = function(...) so_spline_gam_reg(...),
+    spline_gam_clf = function(...) so_spline_gam_clf(...)
   )),
 
   causal = make_locked_env(list(
@@ -799,7 +898,14 @@ so <- make_locked_env(list(
     concordance_index = function(...) so_concordance_index(...),
     uno_c_index = function(...) so_uno_c_index(...),
     aalen_johansen = function(...) so_aalen_johansen(...),
-    fine_gray = function(...) so_fine_gray(...)
+    fine_gray = function(...) so_fine_gray(...),
+    km_life_table = function(...) so_km_life_table(...),
+    fleming_harrington = function(...) so_fleming_harrington(...),
+    logrank_trend_test = function(...) so_logrank_trend_test(...),
+    royston_parmar = function(...) so_royston_parmar(...),
+    ipcw_brier_score = function(...) so_ipcw_brier_score(...),
+    integrated_brier_score = function(...) so_integrated_brier_score(...),
+    time_dependent_auc = function(...) so_time_dependent_auc(...)
   )),
 
   multivar = make_locked_env(list(
@@ -837,6 +943,19 @@ so <- make_locked_env(list(
     draws = function(...) so_bayes_draws(...),
     posterior_estimate = function(idata, param) so_infer_posterior(idata, param = param),
     lm = function(...) so_bayes_lm(...),
-    logit = function(...) so_bayes_logit(...)
+    logit = function(...) so_bayes_logit(...),
+    sample_slice = function(...) so_sample_slice(...),
+    sample_metropolis = function(...) so_sample_metropolis(...),
+    fit_hierarchical_normal = function(...) so_fit_hierarchical_normal(...),
+    hierarchical_normal_model = function(...) so_hierarchical_normal_model(...),
+    compare_models = function(...) so_compare_models(...),
+    bayes_factor = function(...) so_bayes_factor(...),
+    savage_dickey_bf = function(...) so_savage_dickey_bf(...),
+    bfmi_per_chain = function(...) so_bfmi_per_chain(...),
+    mcse_mean = function(...) so_mcse_mean(...),
+    mcse_sd = function(...) so_mcse_sd(...),
+    hdi = function(...) so_hdi(...),
+    eti = function(...) so_eti(...),
+    psis_smooth_log_weights = function(...) so_psis_smooth_log_weights(...)
   ))
 ))

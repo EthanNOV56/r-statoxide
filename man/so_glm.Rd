@@ -10,7 +10,11 @@ so_glm(
   family = "gaussian",
   link = NULL,
   vcov = "OLS",
-  missing = c("omit", "raise", "propagate")
+  missing = c("omit", "raise", "propagate"),
+  nb_alpha = 1,
+  tweedie_power = 1.5,
+  link_power = NULL,
+  scale_method = "auto"
 )
 }
 \arguments{
@@ -21,17 +25,30 @@ so_glm(
 
 \item{family}{GLM family name (character or base R \code{family} object):
 \code{"gaussian"}, \code{"binomial"}, \code{"poisson"}, \code{"gamma"}, \code{"inverse.gaussian"},
-\code{"quasipoisson"}, or \code{"quasibinomial"}.}
+\code{"negbin"} (\code{"negative_binomial"}), \code{"tweedie"}, \code{"quasipoisson"}, or
+\code{"quasibinomial"}.}
 
 \item{link}{Optional link function override (\code{"identity"}, \code{"log"}, \code{"logit"},
-\code{"probit"}, \code{"cloglog"}, \code{"inverse"}, \code{"1/mu^2"}, \code{"sqrt"}). Defaults to
-the canonical link for \code{family}.}
+\code{"probit"}, \code{"cloglog"}, \code{"inverse"}, \code{"1/mu^2"}, \code{"sqrt"}, \code{"power"}, or
+\code{"power(p)"}). Defaults to the canonical link for \code{family}.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default classical/MLE), \code{"HC0"},
-\code{"HC1"}, \code{"HC2"}, \code{"HC3"}, \code{"HC4"}, or \code{"HAC"}.}
+\code{"HC1"}, \code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, or \code{"Bootstrap"}.}
 
 \item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
 \code{"propagate"}.}
+
+\item{nb_alpha}{Overdispersion parameter \code{alpha > 0} for \code{family = "negbin"}
+(default \code{1.0}).}
+
+\item{tweedie_power}{Variance power exponent for \code{family = "tweedie"}
+(default \code{1.5}).}
+
+\item{link_power}{Optional numeric exponent when \code{link = "power"} or
+\code{link = NULL} (default \code{NULL}).}
+
+\item{scale_method}{Dispersion scale method: \code{"auto"} (default), \code{"pearson"},
+\code{"deviance"}, or a fixed positive numeric string.}
 }
 \value{
 An S3 object of class \code{c("so_glm", "so_fit")}.

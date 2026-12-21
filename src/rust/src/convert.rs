@@ -42,11 +42,16 @@ pub(crate) fn parse_hac_kernel(name: &str) -> savvy::Result<HacKernel> {
     }
 }
 
-/// Parse a `vcov` type specification string into [`VcovKind`].
-pub(crate) fn parse_vcov_kind(
+/// Parse a `vcov` type specification string into [`VcovKind`] with explicit HAC kernel,
+/// small-sample correction, and bootstrap parameters.
+pub(crate) fn parse_vcov_kind_ext(
     vcov_type: &str,
+    hac_kernel: HacKernel,
     lags: Option<usize>,
     n_groups: usize,
+    small_sample_correction: bool,
+    n_boot: usize,
+    seed: u64,
 ) -> savvy::Result<VcovKind> {
     match vcov_type.to_ascii_lowercase().as_str() {
         "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" => Ok(VcovKind::Homoskedastic),
@@ -56,7 +61,7 @@ pub(crate) fn parse_vcov_kind(
         "hc3" => Ok(VcovKind::HC3),
         "hc4" => Ok(VcovKind::HC4),
         "hac" | "nw" | "newey_west" | "newey-west" => Ok(VcovKind::HAC {
-            kernel: HacKernel::Bartlett,
+            kernel: hac_kernel,
             lags,
         }),
         "hac_parzen" => Ok(VcovKind::HAC {
@@ -69,46 +74,126 @@ pub(crate) fn parse_vcov_kind(
         }),
         "cluster" | "clustered" | "cl" => Ok(VcovKind::Clustered {
             groups: n_groups,
-            small_sample_correction: true,
+            small_sample_correction,
         }),
+        "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk" => {
+            Ok(VcovKind::DriscollKraay { lags })
+        }
+        "bootstrap" | "boot" => Ok(VcovKind::Bootstrap { n_boot, seed }),
         other => Err(savvy::Error::new(format!(
-            "invalid vcov type `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', or 'Cluster')"
+            "invalid vcov type `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', 'Cluster', 'DriscollKraay', or 'Bootstrap')"
         ))),
     }
 }
 
-/// Parse a GLM family name string into [`GlmFamily`].
-pub(crate) fn parse_glm_family(family: &str) -> savvy::Result<GlmFamily> {
+/// Parse a `vcov` type specification string into [`VcovKind`].
+pub(crate) fn parse_vcov_kind(
+    vcov_type: &str,
+    lags: Option<usize>,
+    n_groups: usize,
+) -> savvy::Result<VcovKind> {
+    parse_vcov_kind_ext(
+        vcov_type,
+        HacKernel::Bartlett,
+        lags,
+        n_groups,
+        true,
+        500,
+        42,
+    )
+}
+
+/// Parse a GLM family name string into [`GlmFamily`] with explicit dispersion/variance power parameters.
+pub(crate) fn parse_glm_family_ext(
+    family: &str,
+    nb_alpha: f64,
+    tweedie_power: f64,
+) -> savvy::Result<GlmFamily> {
     match family.to_ascii_lowercase().as_str() {
         "gaussian" | "normal" => Ok(GlmFamily::Gaussian),
         "binomial" | "bernoulli" => Ok(GlmFamily::Binomial),
         "poisson" => Ok(GlmFamily::Poisson),
         "gamma" => Ok(GlmFamily::Gamma),
-        "inverse.gaussian" | "inverse_gaussian" | "inversegaussian" => {
-            Ok(GlmFamily::InverseGaussian)
-        }
+        "inverse.gaussian" | "inverse_gaussian" | "inverse-gaussian" | "inversegaussian"
+        | "invgauss" => Ok(GlmFamily::InverseGaussian),
+        "negative.binomial" | "negative_binomial" | "negative-binomial" | "negbin" | "nb"
+        | "nb2" => Ok(GlmFamily::NegativeBinomial { alpha: nb_alpha }),
+        "tweedie" => Ok(GlmFamily::Tweedie {
+            var_power: tweedie_power,
+        }),
         "quasipoisson" | "quasi_poisson" => Ok(GlmFamily::QuasiPoisson),
         "quasibinomial" | "quasi_binomial" => Ok(GlmFamily::QuasiBinomial),
         other => Err(savvy::Error::new(format!(
-            "invalid GLM family `{other}` (expected 'gaussian', 'binomial', 'poisson', 'gamma', 'inverse.gaussian', 'quasipoisson', or 'quasibinomial')"
+            "invalid GLM family `{other}` (expected 'gaussian', 'binomial', 'poisson', 'gamma', 'inverse.gaussian', 'negbin', 'tweedie', 'quasipoisson', or 'quasibinomial')"
         ))),
     }
 }
 
-/// Parse an optional GLM link name string into [`GlmLink`].
-pub(crate) fn parse_glm_link(link: &str) -> savvy::Result<GlmLink> {
-    match link.to_ascii_lowercase().as_str() {
+/// Parse a GLM family name string into [`GlmFamily`] using default dispersion/power parameters.
+pub(crate) fn parse_glm_family(family: &str) -> savvy::Result<GlmFamily> {
+    parse_glm_family_ext(family, 1.0, 1.5)
+}
+
+/// Parse an optional GLM link name string and optional power exponent into [`GlmLink`].
+pub(crate) fn parse_glm_link_ext(link: &str, link_power: Option<f64>) -> savvy::Result<GlmLink> {
+    let lower = link.to_ascii_lowercase();
+    if let Some(inner) = lower
+        .strip_prefix("power(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        if link_power.is_some() {
+            return Err(savvy::Error::new(
+                "do not pass `link_power` together with inline `power(p)` link string",
+            ));
+        }
+        let p = inner
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| savvy::Error::new(format!("invalid GLM power link exponent `{inner}`")))?;
+        return Ok(GlmLink::Power(p));
+    }
+    if lower == "power" {
+        let p = link_power.ok_or_else(|| {
+            savvy::Error::new("link = 'power' requires `link_power` (finite numeric exponent)")
+        })?;
+        return Ok(GlmLink::Power(p));
+    }
+    if link_power.is_some() {
+        return Err(savvy::Error::new(format!(
+            "`link_power` is only valid when link = 'power' or link = NULL, got link = '{link}'"
+        )));
+    }
+    match lower.as_str() {
         "identity" => Ok(GlmLink::Identity),
         "log" => Ok(GlmLink::Log),
         "logit" => Ok(GlmLink::Logit),
         "probit" => Ok(GlmLink::Probit),
         "cloglog" => Ok(GlmLink::CLogLog),
-        "inverse" => Ok(GlmLink::Inverse),
-        "1/mu^2" | "inverse_squared" | "inversesquared" => Ok(GlmLink::InverseSquared),
+        "inverse" | "reciprocal" => Ok(GlmLink::Inverse),
+        "1/mu^2" | "inverse_squared" | "inverse-squared" | "inversesquared" | "inv_sq"
+        | "inverse_power" => Ok(GlmLink::InverseSquared),
         "sqrt" => Ok(GlmLink::Sqrt),
         other => Err(savvy::Error::new(format!(
-            "invalid GLM link `{other}` (expected 'identity', 'log', 'logit', 'probit', 'cloglog', 'inverse', '1/mu^2', or 'sqrt')"
+            "invalid GLM link `{other}` (expected 'identity', 'log', 'logit', 'probit', 'cloglog', 'inverse', '1/mu^2', 'sqrt', or 'power')"
         ))),
+    }
+}
+
+/// Parse a GLM link name string into [`GlmLink`] (supporting inline `"power(p)"`).
+pub(crate) fn parse_glm_link(link: &str) -> savvy::Result<GlmLink> {
+    parse_glm_link_ext(link, None)
+}
+
+/// Resolve an optional GLM link string + optional `link_power` into `Option<GlmLink>`.
+pub(crate) fn resolve_glm_link(
+    link: Option<&str>,
+    link_power: Option<f64>,
+) -> savvy::Result<Option<GlmLink>> {
+    match (link, link_power) {
+        (Some(lk), None) if !lk.is_empty() => Ok(Some(parse_glm_link(lk)?)),
+        (Some(lk), Some(p)) if !lk.is_empty() => Ok(Some(parse_glm_link_ext(lk, Some(p))?)),
+        (_, Some(p)) => Ok(Some(GlmLink::Power(p))),
+        (_, None) => Ok(None),
     }
 }
 
@@ -189,6 +274,47 @@ pub(crate) fn confint_matrix(
 
     let mut dimnames = OwnedListSexp::new(2, false)?;
     dimnames.set_value(0, OwnedStringSexp::try_from_slice(names)?)?;
+    dimnames.set_value(1, OwnedStringSexp::try_from_slice(&col_labels)?)?;
+    out.set_attrib("dimnames", dimnames.into())?;
+    Ok(out.into())
+}
+
+/// Convert a slice of [`ConfInt`] values into an R `p x 2` numeric confidence interval matrix.
+pub(crate) fn conf_ints_to_r_matrix(
+    cis: &[ConfInt],
+    names: Option<&[String]>,
+) -> savvy::Result<Sexp> {
+    let p = cis.len();
+    let mut out = OwnedRealSexp::new(p * 2)?;
+    {
+        let buf = out.as_mut_slice();
+        for (i, ci) in cis.iter().enumerate() {
+            buf[i] = ci.lower;
+            buf[p + i] = ci.upper;
+        }
+    }
+    out.set_dim(&[p, 2])?;
+
+    let col_labels = match cis.first() {
+        Some(ci) if ci.level.is_finite() && ci.level > 0.0 && ci.level < 1.0 => {
+            let alpha = 1.0 - ci.level;
+            [
+                format!("{:.1} %", 100.0 * (alpha * 0.5)),
+                format!("{:.1} %", 100.0 * (1.0 - alpha * 0.5)),
+            ]
+        }
+        _ => ["lower".to_owned(), "upper".to_owned()],
+    };
+
+    let mut dimnames = OwnedListSexp::new(2, false)?;
+    match names {
+        Some(rn) if rn.len() == p => {
+            dimnames.set_value(0, OwnedStringSexp::try_from_slice(rn)?)?;
+        }
+        _ => {
+            dimnames.set_value(0, NullSexp)?;
+        }
+    }
     dimnames.set_value(1, OwnedStringSexp::try_from_slice(&col_labels)?)?;
     out.set_attrib("dimnames", dimnames.into())?;
     Ok(out.into())

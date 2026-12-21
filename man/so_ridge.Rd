@@ -4,7 +4,14 @@
 \alias{so_ridge}
 \title{SVD Closed-Form Ridge Regression via StatOxide}
 \usage{
-so_ridge(x, y, lambda = 1, fit_intercept = TRUE, col_names = NULL)
+so_ridge(
+  x,
+  y,
+  lambda = 1,
+  fit_intercept = TRUE,
+  col_names = NULL,
+  non_negative = FALSE
+)
 }
 \arguments{
 \item{x}{Numeric predictor matrix (\verb{n x p}), without an intercept column when
@@ -17,11 +24,15 @@ so_ridge(x, y, lambda = 1, fit_intercept = TRUE, col_names = NULL)
 \item{fit_intercept}{Logical; fit an unpenalized intercept? Default \code{TRUE}.}
 
 \item{col_names}{Optional character vector of predictor names.}
+
+\item{non_negative}{Logical; constrain slope coefficients \code{beta >= 0}?
+Default \code{FALSE}.}
 }
 \value{
 An S3 object of class \code{c("so_penalized", "so_fit")}.
 }
 \description{
 Fits an L2-penalized Ridge regression minimizing
-\verb{||y - b0 - X b||_2^2 + lambda ||b||_2^2} via thin SVD in \code{so-reg}.
+\verb{||y - b0 - X b||_2^2 + lambda ||b||_2^2} via thin SVD in \code{so-reg}, or
+active-set non-negative Ridge when \code{non_negative = TRUE}.
 }

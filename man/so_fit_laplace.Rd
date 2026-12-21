@@ -13,7 +13,7 @@ so_fit_laplace(
 )
 }
 \arguments{
-\item{model}{A \code{so_bayes_model}.}
+\item{model}{A \code{so_bayes_model} or \code{so_bayes_compiled_model}.}
 
 \item{max_iter}{Maximum L-BFGS MAP iterations (default \code{500L}).}
 

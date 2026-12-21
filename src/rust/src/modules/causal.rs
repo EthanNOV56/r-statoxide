@@ -11,14 +11,14 @@
 
 use savvy::{
     savvy, ListSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp,
-    RealSexp, Sexp, StringSexp,
+    RealSexp, Sexp, StringSexp, TypedSexp,
 };
 use so_causal::{
     AipwConfig, AipwEstimator, CausalEstimand, CausalGraph, DmlConfig, DmlIrm, DmlPlr,
     IdentificationMethod, IdentificationResult, IpwConfig, IpwEstimator, IrmScore, LinearDml,
     LinearDmlConfig, MatchingConfig, MatchingEstimator, MatchingMetric, PlrScore,
 };
-use so_core::VcovKind;
+use so_core::{HacKernel, VcovKind};
 use so_learners::LearnerSpec;
 use so_linalg::Mat;
 use so_panel::{
@@ -33,9 +33,10 @@ use crate::convert::{
     parse_regressor_factory, scalar_bool, so_err, usize_to_i32,
 };
 use crate::na_bridge::{
-    extract_group_ids, extract_matrix_colnames, real_matrix_as_mat_ref, validate_binary_f64_sexp,
-    validate_finite_real_slice, validate_nonneg_usize, validate_nonneg_usize_sexp,
-    validate_opt_first_treat_sexp, validate_positive_usize, validate_scalar_f64, validate_seed,
+    extract_group_ids, extract_matrix_colnames, is_r_na_int, is_r_na_logical,
+    real_matrix_as_mat_ref, validate_binary_f64_sexp, validate_finite_real_slice,
+    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_opt_first_treat_sexp,
+    validate_positive_usize, validate_scalar_f64, validate_seed,
 };
 
 fn parse_estimand(name: &str) -> savvy::Result<CausalEstimand> {
@@ -68,19 +69,142 @@ pub(crate) fn parse_irm_score(name: &str) -> savvy::Result<IrmScore> {
     }
 }
 
-fn parse_iv_estimator(name: &str) -> savvy::Result<IvEstimator> {
+fn parse_opt_nonneg_usize(v: Option<i32>, name: &str) -> savvy::Result<Option<usize>> {
+    match v {
+        None => Ok(None),
+        Some(n) => Ok(Some(validate_nonneg_usize(n, name)?)),
+    }
+}
+
+fn parse_iv_estimator(name: &str, fuller_alpha: f64) -> savvy::Result<IvEstimator> {
     match name.to_ascii_lowercase().as_str() {
         "2sls" | "tsls" | "twosls" => Ok(IvEstimator::TwoSls),
         "liml" => Ok(IvEstimator::Liml),
+        "fuller" => {
+            let alpha = validate_scalar_f64(fuller_alpha, "fuller_alpha")?;
+            Ok(IvEstimator::Fuller(alpha))
+        }
+        "jive" | "jive1" => Ok(IvEstimator::Jive),
+        "ujive" => Ok(IvEstimator::Ujive),
         "gmm" | "gmm2s" | "two_step_gmm" => Ok(IvEstimator::Gmm { steps: 2 }),
         "cue" | "gmm_cue" => Ok(IvEstimator::Cue),
         other => Err(savvy::Error::new(format!(
-            "invalid IV estimator `{other}` (expected '2sls', 'liml', 'gmm', or 'cue')"
+            "invalid IV estimator `{other}` (expected '2sls', 'liml', 'fuller', 'jive', 'ujive', 'gmm', or 'cue')"
         ))),
     }
 }
 
-fn parse_panel_vcov_simple(vcov: &str, cluster: Option<Sexp>) -> savvy::Result<PanelVcovSpec> {
+/// Extract cluster identifier vector(s) from either a single vector or a list of vectors.
+fn extract_cluster_ways(sexp: Sexp) -> savvy::Result<Vec<Vec<usize>>> {
+    match sexp.into_typed() {
+        TypedSexp::List(lst) => {
+            if lst.is_empty() {
+                return Err(savvy::Error::new(
+                    "`cluster` list must contain at least one grouping vector",
+                ));
+            }
+            let mut ways = Vec::with_capacity(lst.len());
+            for (idx, (_, item)) in lst.iter().enumerate() {
+                ways.push(extract_group_ids(item, &format!("cluster[[{}]]", idx + 1))?);
+            }
+            Ok(ways)
+        }
+        other => Ok(vec![extract_group_ids(Sexp(other.into()), "cluster")?]),
+    }
+}
+
+/// Extract order-preserving 0-based time period IDs (`0..T`) so Driscoll-Kraay lag ordering
+/// matches ascending temporal order regardless of input row order.
+fn extract_ordered_time_ids(sexp: Sexp, name: &str) -> savvy::Result<Vec<usize>> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_sexp) => {
+            let raw = int_sexp.as_slice();
+            let mut uniq = BTreeSet::new();
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                uniq.insert(v);
+            }
+            let rank: BTreeMap<i32, usize> =
+                uniq.into_iter().enumerate().map(|(r, v)| (v, r)).collect();
+            Ok(raw
+                .iter()
+                .map(|v| rank.get(v).copied().unwrap_or(0))
+                .collect())
+        }
+        TypedSexp::Real(real_sexp) => {
+            let slice = validate_finite_real_slice(name, real_sexp.as_slice())?;
+            let mut uniq: Vec<f64> = slice
+                .iter()
+                .map(|&v| if v == 0.0 { 0.0 } else { v })
+                .collect();
+            uniq.sort_by(f64::total_cmp);
+            uniq.dedup();
+            Ok(slice
+                .iter()
+                .map(|&v| {
+                    let nv = if v == 0.0 { 0.0 } else { v };
+                    uniq.partition_point(|u| u.total_cmp(&nv).is_lt())
+                })
+                .collect())
+        }
+        TypedSexp::String(str_sexp) => {
+            use savvy::NotAvailableValue;
+
+            let mut uniq = BTreeSet::new();
+            let mut vals = Vec::with_capacity(str_sexp.len());
+            for (idx, s) in str_sexp.iter().enumerate() {
+                if s.is_na() {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_character_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                uniq.insert(s);
+                vals.push(s);
+            }
+            let rank: BTreeMap<&str, usize> =
+                uniq.into_iter().enumerate().map(|(r, v)| (v, r)).collect();
+            Ok(vals
+                .into_iter()
+                .map(|s| rank.get(s).copied().unwrap_or(0))
+                .collect())
+        }
+        TypedSexp::Logical(lgl_sexp) => {
+            let raw = lgl_sexp.as_slice_raw();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_logical(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_logical_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(usize::from(v != 0));
+            }
+            Ok(out)
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "unsupported time identifier type `{ty_name}` for `{name}`"
+            )))
+        }
+    }
+}
+
+fn parse_panel_vcov_causal(
+    vcov: &str,
+    cluster: Option<Sexp>,
+    time_ids: Option<Vec<usize>>,
+    lags: Option<usize>,
+) -> savvy::Result<PanelVcovSpec> {
     match vcov.to_ascii_lowercase().as_str() {
         "ols" | "iid" | "classical" | "homoskedastic" => Ok(PanelVcovSpec::Homoskedastic),
         "hc0" => Ok(PanelVcovSpec::HC0),
@@ -88,23 +212,83 @@ fn parse_panel_vcov_simple(vcov: &str, cluster: Option<Sexp>) -> savvy::Result<P
         "hc2" => Ok(PanelVcovSpec::HC2),
         "hc3" => Ok(PanelVcovSpec::HC3),
         "hc4" => Ok(PanelVcovSpec::HC4),
+        "hac" | "nw" | "newey_west" | "newey-west" => Ok(PanelVcovSpec::Hac {
+            kernel: HacKernel::Bartlett,
+            lags,
+        }),
+        "hac_parzen" => Ok(PanelVcovSpec::Hac {
+            kernel: HacKernel::Parzen,
+            lags,
+        }),
+        "hac_qs" => Ok(PanelVcovSpec::Hac {
+            kernel: HacKernel::QuadraticSpectral,
+            lags,
+        }),
         "cluster" | "clustered" | "cl" => {
             let sexp = cluster.ok_or_else(|| {
-                savvy::Error::new("vcov = 'Cluster' requires a non-NULL `cluster` vector")
+                savvy::Error::new("vcov = 'Cluster' requires a non-NULL `cluster` vector or list")
             })?;
             if sexp.is_null() {
                 return Err(savvy::Error::new(
-                    "vcov = 'Cluster' requires a non-NULL `cluster` vector",
+                    "vcov = 'Cluster' requires a non-NULL `cluster` vector or list",
                 ));
             }
-            let clusters = extract_group_ids(sexp, "cluster")?;
-            Ok(PanelVcovSpec::OneWayCluster {
-                clusters,
+            let ways = extract_cluster_ways(sexp)?;
+            if ways.len() == 1 {
+                let mut iter = ways.into_iter();
+                let clusters = iter.next().ok_or_else(|| {
+                    savvy::Error::new("`cluster` must contain at least one grouping vector")
+                })?;
+                Ok(PanelVcovSpec::OneWayCluster {
+                    clusters,
+                    small_sample_correction: true,
+                })
+            } else {
+                Ok(PanelVcovSpec::MultiWayCluster {
+                    clusters: ways,
+                    small_sample_correction: true,
+                    clip_psd: true,
+                })
+            }
+        }
+        "multiway" | "multi_way" | "multiway_cluster" | "multi_way_cluster"
+        | "multi-way-cluster" | "multiwaycluster" | "twoway" | "two_way" | "two_way_cluster"
+        | "tw" => {
+            let sexp = cluster.ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'MultiWayCluster' requires a non-NULL list of cluster vectors in `cluster`",
+                )
+            })?;
+            if sexp.is_null() {
+                return Err(savvy::Error::new(
+                    "vcov = 'MultiWayCluster' requires a non-NULL list of cluster vectors in `cluster`",
+                ));
+            }
+            let ways = extract_cluster_ways(sexp)?;
+            if ways.len() < 2 {
+                return Err(savvy::Error::new(
+                    "vcov = 'MultiWayCluster' requires a list of at least 2 cluster vectors",
+                ));
+            }
+            Ok(PanelVcovSpec::MultiWayCluster {
+                clusters: ways,
                 small_sample_correction: true,
+                clip_psd: true,
+            })
+        }
+        "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk" | "scc" => {
+            let tids = time_ids.ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'DriscollKraay' requires a non-NULL `time_ids` vector",
+                )
+            })?;
+            Ok(PanelVcovSpec::DriscollKraay {
+                time_ids: tids,
+                lags,
             })
         }
         other => Err(savvy::Error::new(format!(
-            "invalid vcov `{other}` (expected 'OLS', 'HC0'-'HC4', or 'Cluster')"
+            "invalid vcov `{other}` (expected 'OLS', 'HC0'-'HC4', 'HAC', 'Cluster', 'MultiWayCluster', or 'DriscollKraay')"
         ))),
     }
 }
@@ -497,9 +681,12 @@ impl CausalFitHandle {
         estimator: &str,
         vcov: &str,
         level: f64,
+        fuller_alpha: f64,
         x_exog: Option<RealSexp>,
         fe_groups: Option<ListSexp>,
         cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
     ) -> savvy::Result<Self> {
         let y_s = validate_finite_real_slice("y", y.as_slice())?;
         let x_en_ref = real_matrix_as_mat_ref(&x_endog, "x_endog")?;
@@ -536,9 +723,15 @@ impl CausalFitHandle {
         });
         names.extend(en_names);
 
+        let tids = match time_ids {
+            Some(s) if !s.is_null() => Some(extract_ordered_time_ids(s, "time_ids")?),
+            _ => None,
+        };
+        let lag_u = parse_opt_nonneg_usize(lags, "lags")?;
+
         let cfg = IvConfig {
-            estimator: parse_iv_estimator(estimator)?,
-            vcov: parse_panel_vcov_simple(vcov, cluster)?,
+            estimator: parse_iv_estimator(estimator, fuller_alpha)?,
+            vcov: parse_panel_vcov_causal(vcov, cluster, tids, lag_u)?,
             fe_groups: fe_vecs,
             alpha: level_to_alpha(level)?,
             col_names: Some(names),
@@ -568,6 +761,9 @@ impl CausalFitHandle {
                 vec![fit.diagnostics.endogeneity_test.p_value],
             ),
         ];
+        if let Some(k) = fit.kappa {
+            extras_num.push(("kappa".to_owned(), vec![k]));
+        }
         if let Some(ov) = &fit.diagnostics.overid_test {
             extras_num.push(("overid_stat".to_owned(), vec![ov.statistic]));
             extras_num.push(("overid_p".to_owned(), vec![ov.p_value]));
@@ -594,6 +790,7 @@ impl CausalFitHandle {
         vcov: &str,
         x_cov: Option<RealSexp>,
         cluster: Option<Sexp>,
+        lags: Option<i32>,
     ) -> savvy::Result<Self> {
         let y_s = validate_finite_real_slice("y", y.as_slice())?;
         let treat_s = validate_finite_real_slice("treat", treat.as_slice())?;
@@ -605,7 +802,7 @@ impl CausalFitHandle {
             )));
         }
         let u_ids = extract_group_ids(unit_id, "unit_id")?;
-        let t_ids = extract_group_ids(time_id, "time_id")?;
+        let t_ids = extract_ordered_time_ids(time_id, "time_id")?;
 
         let (x_mat, col_names) = match &x_cov {
             None => (
@@ -636,14 +833,36 @@ impl CausalFitHandle {
             }
         };
 
+        let lag_u = parse_opt_nonneg_usize(lags, "lags")?;
+        let vcov_lower = vcov.to_ascii_lowercase();
+        let cluster_missing = cluster.as_ref().is_none_or(Sexp::is_null);
         let vcov_spec =
-            if vcov.eq_ignore_ascii_case("cluster") && cluster.as_ref().is_none_or(Sexp::is_null) {
+            if matches!(vcov_lower.as_str(), "cluster" | "clustered" | "cl") && cluster_missing {
                 PanelVcovSpec::OneWayCluster {
                     clusters: u_ids.clone(),
                     small_sample_correction: true,
                 }
+            } else if matches!(
+                vcov_lower.as_str(),
+                "multiway"
+                    | "multi_way"
+                    | "multiway_cluster"
+                    | "multi_way_cluster"
+                    | "multi-way-cluster"
+                    | "multiwaycluster"
+                    | "twoway"
+                    | "two_way"
+                    | "two_way_cluster"
+                    | "tw"
+            ) && cluster_missing
+            {
+                PanelVcovSpec::MultiWayCluster {
+                    clusters: vec![u_ids.clone(), t_ids.clone()],
+                    small_sample_correction: true,
+                    clip_psd: true,
+                }
             } else {
-                parse_panel_vcov_simple(vcov, cluster)?
+                parse_panel_vcov_causal(vcov, cluster, Some(t_ids.clone()), lag_u)?
             };
         let cfg = FeOlsConfig {
             vcov: vcov_spec,

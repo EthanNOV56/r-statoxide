@@ -4,21 +4,6 @@
   "baseline_so_dev_version": "0.7.0",
   "note": "Permanent shrinking parity ratchet for r-statoxide against upstream so-dev. New gaps or resolved entries left in this file fail `python3 tools/check_r_parity.py --verify --so-dev ../so-dev`.",
   "tracked_tier_a_gaps": {
-    "so-bayes": [
-      "bayes_factor",
-      "bfmi_per_chain",
-      "compare_models",
-      "eti",
-      "fit_hierarchical_normal",
-      "hdi",
-      "hierarchical_normal_model",
-      "mcse_mean",
-      "mcse_sd",
-      "psis_smooth_log_weights",
-      "sample_metropolis",
-      "sample_slice",
-      "savage_dickey_bf"
-    ],
     "so-causal": [
       "CausalForestDml",
       "DmlApo",
@@ -112,20 +97,6 @@
       "PolyState",
       "contrast_matrix"
     ],
-    "so-infer": [
-      "BootstrapJointEstimate",
-      "ess_basic_matrix",
-      "hac_mean_test"
-    ],
-    "so-learners": [
-      "ElasticNetLearner",
-      "GrfIvForest",
-      "GrfQuantileForest",
-      "GrfRegressionForest",
-      "PenalizedLogitLearner",
-      "RidgeLearner",
-      "SplineGamLearner"
-    ],
     "so-linalg": [
       "EquilibratedCholesky",
       "EquilibratedLu",
@@ -189,76 +160,6 @@
       "solve_elastic_net_gram_path",
       "solve_elastic_net_path",
       "solve_non_negative_gram_ridge_active_set"
-    ],
-    "so-panel": [
-      "AugmentedSynth",
-      "BetweenModel",
-      "BorusyakImputation",
-      "DynamicPanelGmm",
-      "EventStudy",
-      "FamaMacBeth",
-      "FirstDifferenceModel",
-      "HonestDidSensitivity",
-      "PooledOlsModel",
-      "RandomEffectsModel",
-      "SunAbraham",
-      "SurModel",
-      "SyntheticDid",
-      "ThreeSlsModel",
-      "c_statistic",
-      "endogeneity_c_statistic",
-      "hausman_test",
-      "pesaran_cd_test",
-      "rdd_density_test"
-    ],
-    "so-reg": [
-      "BetaRegModel",
-      "DebiasedLasso",
-      "GamModel",
-      "GeeModel",
-      "GlmmModel",
-      "GlsModel",
-      "GlsarModel",
-      "HeckmanTwoStep",
-      "HurdleModel",
-      "KernelReg",
-      "LmmModel",
-      "MmEstimator",
-      "MultinomialLogit",
-      "NegBinModel",
-      "OrderedModel",
-      "PenalizedLogitModel",
-      "ProbitModel",
-      "QuantRegModel",
-      "RecursiveLs",
-      "RestrictedLsModel",
-      "RlmModel",
-      "RollingOls",
-      "SmoothingSpline",
-      "TobitModel",
-      "WlsModel",
-      "ZeroInflatedModel",
-      "anova_lm_nested",
-      "breusch_godfrey_test",
-      "breusch_pagan_test",
-      "chow_test",
-      "compute_cr2_vcov",
-      "compute_linear_sandwich_vcov",
-      "compute_sandwich_vcov",
-      "covratio",
-      "delta_method",
-      "dfbetas",
-      "durbin_watson",
-      "goldfeld_quandt_test",
-      "internally_studentized_residuals",
-      "likelihood_ratio_test",
-      "lowess",
-      "ramsey_reset_test",
-      "solve_ridge_gram",
-      "solve_ridge_gram_path",
-      "theil_sen_1d",
-      "white_test",
-      "wild_cluster_bootstrap"
     ],
     "so-special": [
       "Complex64",
@@ -447,14 +348,6 @@
       "z_test_2samp",
       "zscore"
     ],
-    "so-survival": [
-      "FlemingHarrington",
-      "RoystonParmarModel",
-      "integrated_brier_score",
-      "ipcw_brier_score",
-      "logrank_trend_test",
-      "time_dependent_auc"
-    ],
     "so-tsa": [
       "AutoArima",
       "DccGarch",
@@ -513,85 +406,7 @@
       "zivot_andrews_test"
     ]
   },
-  "tracked_enum_variant_gaps": {
-    "so-core::VcovKind": [
-      "Bootstrap",
-      "DriscollKraay"
-    ],
-    "so-learners::GbdtLoss": [
-      "Huber",
-      "Quantile"
-    ],
-    "so-learners::TreeCriterion": [
-      "Entropy"
-    ],
-    "so-multivar::SemEstimator": [
-      "Dwls",
-      "Gls",
-      "Uls"
-    ],
-    "so-multivar::SemSeKind": [
-      "Observed",
-      "Robust"
-    ],
-    "so-panel::IvEstimator": [
-      "Fuller",
-      "Jive",
-      "Ujive"
-    ],
-    "so-panel::PanelVcovSpec": [
-      "DriscollKraay",
-      "MultiWayCluster"
-    ],
-    "so-reg::ClusterSpec": [
-      "DriscollKraay",
-      "MultiWay"
-    ],
-    "so-reg::GlmFamily": [
-      "NegativeBinomial",
-      "Tweedie"
-    ],
-    "so-reg::GlmLink": [
-      "Power"
-    ],
-    "so-survival::AftFamily": [
-      "PiecewiseExponential"
-    ],
-    "so-survival::LogRankWeight": [
-      "FlemingHarrington"
-    ]
-  },
-  "tracked_bayes_dsl_gaps": [
-    "add_potential",
-    "beta_vec",
-    "dirichlet_vars",
-    "dot",
-    "exponential_vec",
-    "gamma_vec",
-    "inverse_gamma",
-    "laplace",
-    "lgamma",
-    "linear_combination",
-    "lkj_cholesky",
-    "ln_1p",
-    "logsumexp",
-    "observe_bernoulli_logit",
-    "observe_beta",
-    "observe_exponential",
-    "observe_gamma",
-    "observe_multinomial",
-    "observe_normal_known_sd",
-    "observe_normal_vec",
-    "observe_normal_vec_sd",
-    "observe_student_t",
-    "ordered_normal",
-    "softplus",
-    "square",
-    "student_t_vec",
-    "sum",
-    "tanh"
-  ],
-  "tracked_infer_gaps": [
-    "PreparedFeOls"
-  ]
+  "tracked_enum_variant_gaps": {},
+  "tracked_bayes_dsl_gaps": [],
+  "tracked_infer_gaps": []
 }

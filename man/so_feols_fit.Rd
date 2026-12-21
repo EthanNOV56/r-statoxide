@@ -7,12 +7,21 @@
 so_feols_fit(
   y,
   x,
-  fe_groups,
+  fe_groups = NULL,
   vcov = "OLS",
   cluster = NULL,
   lags = NULL,
   drop_singletons = TRUE,
-  col_names = NULL
+  col_names = NULL,
+  time_ids = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  nested_fe_dof_adjust = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L,
+  level = 0.95
 )
 }
 \arguments{
@@ -20,19 +29,42 @@ so_feols_fit(
 
 \item{x}{Numeric predictor matrix (\verb{n x p}).}
 
-\item{fe_groups}{A vector or list of grouping vectors (each of length \code{n}) to
-absorb as fixed effects.}
+\item{fe_groups}{A vector, list of grouping vectors (each of length \code{n}), or
+\code{NULL} for unabsorbed OLS.}
 
-\item{vcov}{Covariance estimator (default \code{"OLS"}).}
+\item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}-\code{"HC4"},
+\code{"HAC"}, \code{"Cluster"}, \code{"MultiWayCluster"}, or \code{"DriscollKraay"}.}
 
-\item{cluster}{Optional cluster grouping vector of length \code{n}.}
+\item{cluster}{Optional cluster grouping vector or list of vectors.}
 
-\item{lags}{Optional integer lag truncation for \code{vcov = "HAC"}.}
+\item{lags}{Optional non-negative integer lag truncation for \code{"HAC"} or
+\code{"DriscollKraay"}.}
 
 \item{drop_singletons}{Logical; prune singleton fixed-effect observations?
 Default \code{TRUE}.}
 
 \item{col_names}{Optional character vector of predictor names.}
+
+\item{time_ids}{Optional time-period vector for \code{vcov = "DriscollKraay"}.}
+
+\item{hac_kernel}{Lag kernel for \code{vcov = "HAC"} (default \code{"bartlett"}).}
+
+\item{small_sample_correction}{Logical; apply cluster SSC scaling? Default
+\code{TRUE}.}
+
+\item{clip_psd}{Logical; project multi-way cluster covariance onto the PSD
+cone? Default \code{TRUE}.}
+
+\item{weights}{Optional non-negative observation weights for WLS.}
+
+\item{nested_fe_dof_adjust}{Logical; adjust nested FE degrees of freedom in
+cluster SSC? Default \code{TRUE}.}
+
+\item{hdfe_tol}{HDFE CG convergence tolerance (default \code{1e-10}).}
+
+\item{hdfe_max_iter}{Maximum HDFE CG iterations (default \code{10000L}).}
+
+\item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
 }
 \value{
 An S3 object of class \code{c("so_feols", "so_fit")}.

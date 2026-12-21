@@ -20,13 +20,15 @@ so_ols(
 \code{{nanoarrow}} array/stream.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}, \code{"HC1"},
-\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, or \code{"Cluster"}.}
+\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, \code{"Cluster"}, \code{"DriscollKraay"}, or
+\code{"Bootstrap"}.}
 
-\item{cluster}{Optional cluster grouping vector (required when
-\code{vcov = "Cluster"}). May be either a vector of length \code{nrow(data)} or the
-name of a column in \code{data}.}
+\item{cluster}{Optional cluster grouping vector (or list of vectors for
+multi-way clustering, or time-period vector for \code{"DriscollKraay"}). May be
+a vector/list of length \code{nrow(data)} or character column name(s) in \code{data}.}
 
-\item{lags}{Optional integer lag truncation for \code{vcov = "HAC"}.}
+\item{lags}{Optional integer lag truncation for \code{vcov = "HAC"} or
+\code{"DriscollKraay"}.}
 
 \item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
 \code{"propagate"}.}
@@ -37,6 +39,7 @@ An S3 object of class \code{c("so_ols", "so_fit")}.
 \description{
 Fits an OLS linear model by compiling \code{formula} directly in Rust via
 \code{so-formula} and solving via rank-revealing column-pivoted QR / equilibrated
-Cholesky in \code{so-reg}. Supports classical, HC0-HC4, HAC (Newey-West), and
-one-way cluster-robust covariance estimators.
+Cholesky in \code{so-reg}. Supports classical, HC0-HC4, HAC (Newey-West / Parzen /
+Quadratic Spectral), one-way and multi-way cluster-robust, Driscoll-Kraay,
+and bootstrap covariance estimators.
 }

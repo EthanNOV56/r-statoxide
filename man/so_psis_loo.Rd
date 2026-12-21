@@ -12,7 +12,7 @@ array.}
 }
 \value{
 A named list with \code{elpd_loo}, \code{looic}, \code{p_loo}, \code{se}, \code{elpd_i},
-\code{pareto_k}, \code{n_good}, \code{n_ok}, \code{n_bad}, and \code{n_very_bad}.
+\code{p_loo_i}, \code{pareto_k}, \code{n_good}, \code{n_ok}, \code{n_bad}, and \code{n_very_bad}.
 }
 \description{
 Accepts either a \code{so_bayes_idata} object sampled with

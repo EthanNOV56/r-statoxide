@@ -60,6 +60,20 @@ wrap_infer_bootstrap <- function(handle) {
   )
 }
 
+wrap_infer_bootstrap_joint <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_bootstrap_joint"
+  )
+}
+
+wrap_infer_prepared_fe_ols <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_prepared_fe_ols"
+  )
+}
+
 wrap_infer_posterior <- function(handle) {
   structure(
     list(.handle = handle),
@@ -91,6 +105,20 @@ require_infer_bootstrap <- function(bootstrap, arg = "bootstrap") {
     stop(sprintf("`%s` must be a `so_infer_bootstrap` object.", arg), call. = FALSE)
   }
   bootstrap
+}
+
+require_infer_bootstrap_joint <- function(joint, arg = "joint") {
+  if (!inherits(joint, "so_infer_bootstrap_joint")) {
+    stop(sprintf("`%s` must be a `so_infer_bootstrap_joint` object.", arg), call. = FALSE)
+  }
+  joint
+}
+
+require_infer_prepared_fe_ols <- function(prepared, arg = "prepared") {
+  if (!inherits(prepared, "so_infer_prepared_fe_ols")) {
+    stop(sprintf("`%s` must be a `so_infer_prepared_fe_ols` object.", arg), call. = FALSE)
+  }
+  prepared
 }
 
 require_infer_posterior <- function(posterior, arg = "posterior") {
@@ -1496,6 +1524,266 @@ so_infer_fe_ols_xy <- function(
   wrap_infer_estimate(handle)
 }
 
+#' Prepare a Reusable Multi-Way HDFE Panel OLS Design Handle (`so-infer`)
+#'
+#' Caches the demeaned regressor matrix and column-pivoted QR factorization of
+#' `x` absorbed against `fe_groups` once on `sample`, allowing multiple outcomes
+#' to be estimated without re-demeaning or re-factorizing `x` while propagating
+#' exact cross-outcome SUR covariance under `"hc0"`, `"cr0"`, and
+#' `"driscoll_kraay"`.
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param x Unclassed 2D numeric design matrix (`m x p`) or 1D vector aligned with `sample`.
+#' @param fe_groups Optional grouping vector or `list` of grouping vectors (or `NULL` / empty `list()`).
+#' @param weights Optional non-negative numeric observation weights vector.
+#' @param drop_singletons Logical; iteratively prune fixed-effect singletons? Default `TRUE`.
+#' @param hdfe_tol Positive numeric CG demeaning tolerance (default `1e-10`).
+#' @param hdfe_max_iter Positive integer maximum CG demeaning iterations (default `10000L`).
+#' @returns An S3 object of class `"so_infer_prepared_fe_ols"`.
+#' @export
+so_infer_prepare_fe_ols <- function(
+  sample,
+  x,
+  fe_groups = NULL,
+  weights = NULL,
+  drop_singletons = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L
+) {
+  require_infer_sample(sample)
+  x_mat <- ensure_strict_design_matrix(x, "x")
+  fe_list <- if (is.null(fe_groups)) {
+    NULL
+  } else if (!is.list(fe_groups)) {
+    list(fe_groups)
+  } else {
+    fe_groups
+  }
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  ds <- require_strict_scalar_bool(drop_singletons, "drop_singletons")
+  tol_val <- require_strict_scalar_num(hdfe_tol, "hdfe_tol")
+  handle <- sample$.handle$prepare_fe_ols_xy(
+    x_mat,
+    ds,
+    tol_val,
+    hdfe_max_iter,
+    fe_list,
+    wt_vec
+  )
+  wrap_infer_prepared_fe_ols(handle)
+}
+
+#' Estimate One Outcome Column Using a Prepared HDFE Design (`so-infer`)
+#'
+#' Reuses a prepared `"so_infer_prepared_fe_ols"` handle to estimate a new
+#' outcome vector `y` and return a composable `"so_infer_estimate"` for 1-based
+#' slope column `target_col` without re-demeaning `x`.
+#'
+#' @param prepared A `"so_infer_prepared_fe_ols"` handle from [so_infer_prepare_fe_ols()].
+#' @param y Unclassed 1D numeric response vector aligned with `prepared`.
+#' @param target_col Positive 1-based integer slope column index (default `1L`).
+#' @param weights Optional non-negative numeric weights vector proportional to prepared weights.
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_infer_prepared_fe_ols_estimate <- function(
+  prepared,
+  y,
+  target_col = 1L,
+  weights = NULL
+) {
+  require_infer_prepared_fe_ols(prepared)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  idx_1 <- require_pos_1based_int(target_col, "target_col")
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  wrap_infer_estimate(prepared$.handle$estimate_outcome(y_vec, idx_1, wt_vec))
+}
+
+#' Estimate All Slope Columns for an Outcome Using a Prepared HDFE Design (`so-infer`)
+#'
+#' Reuses a prepared `"so_infer_prepared_fe_ols"` handle to estimate all `p`
+#' slope coefficients for `y` sharing a single `StageIdentity`.
+#'
+#' @param prepared A `"so_infer_prepared_fe_ols"` handle from [so_infer_prepare_fe_ols()].
+#' @param y Unclassed 1D numeric response vector aligned with `prepared`.
+#' @param weights Optional non-negative numeric weights vector proportional to prepared weights.
+#' @returns A `list` of length `p` containing `"so_infer_estimate"` objects.
+#' @export
+so_infer_prepared_fe_ols_estimate_all <- function(prepared, y, weights = NULL) {
+  require_infer_prepared_fe_ols(prepared)
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wt_vec <- if (!is.null(weights)) ensure_strict_real_vec(weights, "weights") else NULL
+  batch <- prepared$.handle$estimate_outcome_all(y_vec, wt_vec)
+  n <- batch$len()
+  lapply(seq_len(n), function(i) wrap_infer_estimate(batch$get(i)))
+}
+
+#' Bootstrap All OLS Coefficients Jointly from Matrix and Response (`so-infer`)
+#'
+#' Evaluates full-rank OLS across every replicate of `plan` and returns a
+#' `"so_infer_bootstrap_joint"` handle preserving the full `(B x p)` replicate
+#' matrix and delete-1 jackknife matrix for covariance matrices, standard errors,
+#' components, and linear contrasts.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param x Unclassed 2D numeric design matrix (`m x p`) aligned with `plan`.
+#' @param y Unclassed 1D numeric response vector aligned with `plan`.
+#' @returns An S3 object of class `"so_infer_bootstrap_joint"`.
+#' @export
+so_infer_bootstrap_ols_joint_xy <- function(plan, x, y) {
+  require_infer_resampling_plan(plan)
+  x_mat <- ensure_strict_real_matrix(x, "x")
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wrap_infer_bootstrap_joint(plan$.handle$ols_joint_xy(x_mat, y_vec))
+}
+
+#' Construct a Multi-Parameter Bootstrap Joint Estimate from Replicates (`so-infer`)
+#'
+#' Builds a validated `"so_infer_bootstrap_joint"` handle bound to `plan` from a
+#' length-`p` vector of point `estimates`, a `(B x p)` matrix of `replicates`,
+#' an optional `(U x p)` matrix of delete-1 `jackknife_loo` values, and optional
+#' parameter `col_names`.
+#'
+#' @param plan A `"so_infer_resampling_plan"` handle.
+#' @param estimates Unclassed 1D numeric vector of length `p`.
+#' @param replicates Unclassed 2D numeric matrix of shape `(n_replicates x p)`.
+#' @param jackknife_loo Optional unclassed 2D numeric matrix of shape `(n_units x p)`.
+#' @param col_names Optional character vector of length `p`.
+#' @returns An S3 object of class `"so_infer_bootstrap_joint"`.
+#' @export
+so_infer_bootstrap_joint_from_replicates <- function(
+  plan,
+  estimates,
+  replicates,
+  jackknife_loo = NULL,
+  col_names = NULL
+) {
+  require_infer_resampling_plan(plan)
+  est_vec <- ensure_strict_real_vec(estimates, "estimates")
+  rep_mat <- ensure_strict_real_matrix(replicates, "replicates")
+  loo_mat <- if (!is.null(jackknife_loo)) {
+    ensure_strict_real_matrix(jackknife_loo, "jackknife_loo")
+  } else {
+    NULL
+  }
+  if (!is.null(col_names) && (!is.character(col_names) || anyNA(col_names))) {
+    stop("`col_names` must be a non-missing character vector or NULL.", call. = FALSE)
+  }
+  handle <- InferBootstrapJointEstimateHandle$from_replicates(
+    plan$.handle,
+    est_vec,
+    rep_mat,
+    loo_mat,
+    col_names
+  )
+  wrap_infer_bootstrap_joint(handle)
+}
+
+#' Bootstrap Sample Covariance Matrix of a Joint Estimate (`so-infer`)
+#'
+#' Computes the symmetric `(p x p)` bootstrap sample covariance matrix (`ddof = 1`).
+#'
+#' @param joint A `"so_infer_bootstrap_joint"` handle.
+#' @returns A numeric `(p x p)` covariance matrix.
+#' @export
+so_infer_bootstrap_joint_vcov <- function(joint) {
+  require_infer_bootstrap_joint(joint)
+  joint$.handle$vcov()
+}
+
+#' Per-Parameter Bootstrap Standard Errors of a Joint Estimate (`so-infer`)
+#'
+#' @param joint A `"so_infer_bootstrap_joint"` handle.
+#' @returns A numeric vector of length `p`.
+#' @export
+so_infer_bootstrap_joint_std_errors <- function(joint) {
+  require_infer_bootstrap_joint(joint)
+  joint$.handle$std_errors()
+}
+
+#' Extract a Single Parameter Component from a Joint Bootstrap Estimate (`so-infer`)
+#'
+#' Extracts 1-based parameter `index` as a composable `"so_infer_bootstrap"`
+#' handle bound to the exact same `ResamplingPlan`.
+#'
+#' @param joint A `"so_infer_bootstrap_joint"` handle.
+#' @param index Positive 1-based integer parameter index (`1..p`).
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_joint_component <- function(joint, index) {
+  require_infer_bootstrap_joint(joint)
+  idx_1 <- require_pos_1based_int(index, "index")
+  wrap_infer_bootstrap(joint$.handle$component(idx_1))
+}
+
+#' Evaluate a Linear Contrast of a Joint Bootstrap Estimate (`so-infer`)
+#'
+#' Evaluates `sum(weights * estimates)` as a composable `"so_infer_bootstrap"`
+#' handle bound to the exact same `ResamplingPlan`.
+#'
+#' @param joint A `"so_infer_bootstrap_joint"` handle.
+#' @param weights Unclassed 1D numeric contrast weight vector of length `p`.
+#' @param label Optional scalar character label for the resulting bootstrap estimate.
+#' @returns An S3 object of class `"so_infer_bootstrap"`.
+#' @export
+so_infer_bootstrap_joint_contrast <- function(joint, weights, label = NULL) {
+  require_infer_bootstrap_joint(joint)
+  w_vec <- ensure_strict_real_vec(weights, "weights")
+  lbl <- if (!is.null(label)) require_scalar_string(label, "label") else NULL
+  wrap_infer_bootstrap(joint$.handle$contrast(w_vec, lbl))
+}
+
+#' Split-Chain Basic Effective Sample Size (ESS) on a Draw Matrix (`so-infer`)
+#'
+#' Computes split-chain basic Effective Sample Size on a 2D
+#' `(n_chains x n_draws)` numeric draw matrix (or a 1D single-chain vector).
+#'
+#' @param draws Unclassed 2D numeric matrix (`n_chains x n_draws`) or 1D numeric vector.
+#' @returns Scalar numeric basic ESS.
+#' @export
+so_infer_ess_basic_matrix <- function(draws) {
+  x <- if (is.matrix(draws)) {
+    ensure_strict_real_matrix(draws, "draws")
+  } else {
+    ensure_strict_real_vec(draws, "draws")
+  }
+  rs_infer_ess_basic_matrix(x)
+}
+
+#' Lightweight 1D HAC Mean Test (`so-infer`)
+#'
+#' Tests `H0: mean(x) == 0` on a regularly-spaced 1D series `x` using
+#' power-of-two equilibrated HAC kernels (`"bartlett"`, `"parzen"`,
+#' `"quadratic_spectral"` / `"qs"`) and fixed or automatic bandwidth selection
+#' (`"nw94"` default, or `"andrews"`).
+#'
+#' @param x Unclassed 1D numeric vector.
+#' @param kernel Lag kernel: `"bartlett"` (default), `"parzen"`, or
+#'   `"quadratic_spectral"` / `"qs"`.
+#' @param lags Optional non-negative integer lag cutoff (mutually exclusive with
+#'   `bandwidth` and `auto`).
+#' @param bandwidth Optional positive real bandwidth (mutually exclusive with
+#'   `lags` and `auto`).
+#' @param auto Optional automatic bandwidth rule (`"nw94"` or `"andrews"`;
+#'   defaults to `"nw94"` when all three of `lags`, `bandwidth`, `auto` are `NULL`).
+#' @param small_sample_adjust Logical; scale long-run variance by `n / (n - 1)`
+#'   (matching `sandwich::NeweyWest(..., adjust = TRUE)`)? Default `FALSE`.
+#' @returns A named `list(mean, se, t_stat, p_value, long_run_variance, bandwidth, n)`.
+#' @export
+so_infer_hac_mean_test <- function(
+  x,
+  kernel = "bartlett",
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  small_sample_adjust = FALSE
+) {
+  x_vec <- ensure_strict_real_vec(x, "x")
+  k_str <- require_scalar_string(kernel, "kernel")
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  ssa <- require_strict_scalar_bool(small_sample_adjust, "small_sample_adjust")
+  rs_infer_hac_mean_test(x_vec, k_str, ssa, lags, bandwidth, auto_str)
+}
+
 #' Fit a Composable Cox Proportional Hazards Estimate from Arrays (`so-infer`)
 #'
 #' Fits an unpenalized right-censored Cox PH model (`"efron"` or `"breslow"`)
@@ -2200,6 +2488,28 @@ print.so_infer_bootstrap <- function(x, ...) {
     format(x$.handle$std_error(), digits = 12L),
     x$.handle$status(),
     x$.handle$n_replicates()
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_bootstrap_joint <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_bootstrap_joint: n_params=%d, n_replicates=%d>\n",
+    x$.handle$n_params(),
+    x$.handle$n_replicates()
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_infer_prepared_fe_ols <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_prepared_fe_ols: n_obs_input=%d, n_obs=%d, n_features=%d, absorbed_dof=%d>\n",
+    x$.handle$n_obs_input(),
+    x$.handle$n_obs(),
+    x$.handle$n_features(),
+    x$.handle$absorbed_dof()
   ))
   invisible(x)
 }

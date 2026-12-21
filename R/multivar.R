@@ -371,9 +371,21 @@ so_box_m <- function(groups) {
 #'   variables.
 #' @param std_lv Logical; standardize exogenous latent variances to `1.0`?
 #'   Default `FALSE`.
+#' @param estimator Discrepancy estimator: `"ml"` (default), `"gls"`, `"uls"`,
+#'   or `"dwls"`.
+#' @param se Standard error strategy: `"expected"` (default), `"observed"`, or
+#'   `"robust"` (Satorra-Bentler sandwich SEs and scaled chi-square).
 #' @returns An S3 object of class `c("so_sem", "so_multivar")`.
 #' @export
-so_sem <- function(syntax, data, std_lv = FALSE) {
+so_sem <- function(
+  syntax,
+  data,
+  std_lv = FALSE,
+  estimator = c("ml", "gls", "uls", "dwls"),
+  se = c("expected", "observed", "robust")
+) {
+  estimator <- match.arg(estimator)
+  se <- match.arg(se)
   mat <- if (is.matrix(data)) {
     ensure_real_matrix(data, "data")
   } else {
@@ -383,7 +395,7 @@ so_sem <- function(syntax, data, std_lv = FALSE) {
   if (is.null(cnames)) {
     stop("`data` must have column names matching `syntax`.", call. = FALSE)
   }
-  raw <- rs_multivar_sem(as.character(syntax)[1L], mat, cnames, isTRUE(std_lv))
+  raw <- rs_multivar_sem(as.character(syntax)[1L], mat, cnames, estimator, se, isTRUE(std_lv))
   params <- data.frame(
     lhs = raw$lhs,
     op = raw$op,
@@ -392,18 +404,27 @@ so_sem <- function(syntax, data, std_lv = FALSE) {
     std.error = raw$std_error,
     z.value = raw$z_value,
     p.value = raw$p_value,
+    std.all = raw$std_all,
     stringsAsFactors = FALSE
   )
   structure(
     list(
       call = match.call(),
       kind = "sem",
+      estimator = estimator,
+      se = se,
       params = params,
       chisq = raw$chisq,
       df = raw$df,
       cfi = raw$cfi,
+      tli = raw$tli,
       rmsea = raw$rmsea,
       srmr = raw$srmr,
+      aic = raw$aic,
+      bic = raw$bic,
+      sb_scaling_factor = raw$sb_scaling_factor,
+      sb_chi2 = raw$sb_chi2,
+      sb_p_value = raw$sb_p_value,
       converged = raw$converged
     ),
     class = c("so_sem", "so_multivar")

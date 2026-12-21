@@ -16,7 +16,7 @@ so_fit_advi(
 )
 }
 \arguments{
-\item{model}{A \code{so_bayes_model}.}
+\item{model}{A \code{so_bayes_model} or \code{so_bayes_compiled_model}.}
 
 \item{mode}{\code{"meanfield"} (default) or \code{"fullrank"}.}
 

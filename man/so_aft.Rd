@@ -8,7 +8,8 @@ so_aft(
   x,
   time,
   event = NULL,
-  family = c("weibull", "exponential", "lognormal", "loglogistic", "gengamma"),
+  family = c("weibull", "exponential", "lognormal", "loglogistic", "gengamma",
+    "piecewise_exponential"),
   fit_intercept = TRUE,
   weights = NULL,
   ridge = 0,
@@ -16,7 +17,8 @@ so_aft(
   col_names = NULL,
   time_col = NULL,
   event_col = NULL,
-  missing = c("omit", "raise", "propagate")
+  missing = c("omit", "raise", "propagate"),
+  knots = NULL
 )
 }
 \arguments{
@@ -30,7 +32,7 @@ mode).}
 OR \code{NULL} (formula mode).}
 
 \item{family}{Parametric AFT family: \code{"weibull"} (default), \code{"exponential"},
-\code{"lognormal"}, \code{"loglogistic"}, or \code{"gengamma"}.}
+\code{"lognormal"}, \code{"loglogistic"}, \code{"gengamma"}, or \code{"piecewise_exponential"}.}
 
 \item{fit_intercept}{Logical; fit an intercept? Default \code{TRUE} (matrix mode).}
 
@@ -48,12 +50,15 @@ OR \code{NULL} (formula mode).}
 
 \item{missing}{Missing-value policy (formula mode): \code{"omit"} (default),
 \code{"raise"}, or \code{"propagate"}.}
+
+\item{knots}{Optional strictly increasing positive knot boundaries required
+when \code{family = "piecewise_exponential"}.}
 }
 \value{
 An S3 object of class \code{c("so_aft", "so_fit")}.
 }
 \description{
-Fits Weibull, Exponential, Log-Normal, Log-Logistic, or Generalized Gamma
-AFT survival models (\code{so-survival}). Accepts either a formula + \code{data} OR a
-numeric design matrix \code{x} + \code{time} + \code{event}.
+Fits Weibull, Exponential, Log-Normal, Log-Logistic, Generalized Gamma, or
+Piecewise-Exponential AFT survival models (\code{so-survival}). Accepts either a
+formula + \code{data} OR a numeric design matrix \code{x} + \code{time} + \code{event}.
 }

@@ -10,7 +10,11 @@ so_glm_fit(
   family = "gaussian",
   link = NULL,
   vcov = "OLS",
-  col_names = NULL
+  col_names = NULL,
+  nb_alpha = 1,
+  tweedie_power = 1.5,
+  link_power = NULL,
+  scale_method = "auto"
 )
 }
 \arguments{
@@ -25,6 +29,17 @@ so_glm_fit(
 \item{vcov}{Covariance estimator (default \code{"OLS"}).}
 
 \item{col_names}{Optional character vector of predictor names.}
+
+\item{nb_alpha}{Overdispersion parameter \code{alpha > 0} for \code{family = "negbin"}
+(default \code{1.0}).}
+
+\item{tweedie_power}{Variance power exponent for \code{family = "tweedie"}
+(default \code{1.5}).}
+
+\item{link_power}{Optional numeric exponent for power link (default \code{NULL}).}
+
+\item{scale_method}{Dispersion scale method: \code{"auto"} (default), \code{"pearson"},
+\code{"deviance"}, or a fixed numeric string.}
 }
 \value{
 An S3 object of class \code{c("so_glm", "so_fit")}.

@@ -12,12 +12,30 @@ An S3 object of class \code{"so_bayes_model"}.
 \description{
 Constructs a mutable \code{ModelBuilder} backed by StatOxide's compiled
 reverse-mode AD engine (\code{so-autodiff}) and unconstrained bijectors
-(\code{so-bayes}). Supports priors (\verb{$normal()}, \verb{$half_normal()}, \verb{$student_t()},
-\verb{$cauchy()}, \verb{$half_cauchy()}, \verb{$exponential()}, \verb{$gamma()}, \verb{$beta()},
-\verb{$log_normal()}, \verb{$uniform()}, \verb{$normal_vec()}, \verb{$half_normal_vec()},
-\verb{$dirichlet()}), deterministic transforms (\verb{$deterministic()}), and
-likelihoods (\verb{$observe_normal()}, \verb{$observe_linear_normal()},
-\verb{$observe_bernoulli()}, \verb{$observe_binomial()},
+(\code{so-bayes}), covering the full 63/63 \code{ModelBuilder} DSL:
+}
+\details{
+\itemize{
+\item \strong{Scalar priors:} \verb{$normal()}, \verb{$half_normal()}, \verb{$student_t()},
+\verb{$cauchy()}, \verb{$half_cauchy()}, \verb{$exponential()}, \verb{$gamma()},
+\verb{$inverse_gamma()}, \verb{$beta()}, \verb{$log_normal()}, \verb{$uniform()}, \verb{$laplace()}
+\item \strong{Vector & structured priors:} \verb{$normal_vec()}, \verb{$ordered_normal()},
+\verb{$half_normal_vec()}, \verb{$student_t_vec()}, \verb{$exponential_vec()},
+\verb{$gamma_vec()}, \verb{$beta_vec()}, \verb{$dirichlet()}, \verb{$dirichlet_vars()},
+\verb{$lkj_cholesky()}
+\item \strong{Deterministics & algebra:} \verb{$deterministic()} (\code{add}, \code{sub}, \code{mul},
+\code{div}, \code{neg}, \code{abs}, \code{exp}, \code{ln}, \code{ln_1p}, \code{sqrt}, \code{square}, \code{tanh},
+\code{expit}, \code{softplus}, \code{logit}, \code{lgamma}), \verb{$neg()}, \verb{$abs()}, \verb{$ln_1p()},
+\verb{$square()}, \verb{$tanh()}, \verb{$softplus()}, \verb{$lgamma()}, \verb{$dot()},
+\verb{$linear_combination()}, \verb{$sum()}, \verb{$logsumexp()}
+\item \strong{Observed likelihoods & potentials:} \verb{$observe_normal()},
+\verb{$observe_normal_vec()}, \verb{$observe_normal_known_sd()},
+\verb{$observe_normal_vec_sd()}, \verb{$observe_linear_normal()},
+\verb{$observe_bernoulli()}, \verb{$observe_binomial()}, \verb{$observe_bernoulli_logit()},
 \verb{$observe_linear_bernoulli_logit()}, \verb{$observe_poisson()},
-\verb{$observe_linear_poisson_log()}).
+\verb{$observe_poisson_log()}, \verb{$observe_linear_poisson_log()},
+\verb{$observe_student_t()}, \verb{$observe_exponential()}, \verb{$observe_gamma()},
+\verb{$observe_beta()}, \verb{$observe_multinomial()}, \verb{$add_potential()}
+\item \strong{Compilation:} \verb{$compile()} returns a \code{"so_bayes_compiled_model"}
+}
 }

@@ -14,7 +14,8 @@ so_random_forest_clf(
   sample_fraction = 0.8,
   honesty = FALSE,
   weights = NULL,
-  seed = 42L
+  seed = 42L,
+  criterion = c("gini", "entropy")
 )
 }
 \arguments{
@@ -37,6 +38,9 @@ so_random_forest_clf(
 \item{weights}{Optional non-negative sample weights.}
 
 \item{seed}{Deterministic RNG seed (default \code{42L}).}
+
+\item{criterion}{Splitting impurity criterion: \code{"gini"} (default) or
+\code{"entropy"}.}
 }
 \value{
 An S3 object of class \code{c("so_random_forest_clf", "so_learner")}.

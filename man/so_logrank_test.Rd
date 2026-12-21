@@ -9,7 +9,10 @@ so_logrank_test(
   event,
   group,
   strata = NULL,
-  weight = c("logrank", "gehan_breslow", "tarone_ware", "peto_peto")
+  weight = c("logrank", "gehan_breslow", "tarone_ware", "peto_peto",
+    "fleming_harrington"),
+  rho = 0,
+  gamma = 0
 )
 }
 \arguments{
@@ -22,7 +25,13 @@ so_logrank_test(
 \item{strata}{Optional stratification vector.}
 
 \item{weight}{Weighting scheme: \code{"logrank"} (default), \code{"gehan_breslow"},
-\code{"tarone_ware"}, or \code{"peto_peto"}.}
+\code{"tarone_ware"}, \code{"peto_peto"}, or \code{"fleming_harrington"}.}
+
+\item{rho}{Non-negative Fleming-Harrington exponent \code{rho} on \verb{S(t^-)} when
+\code{weight = "fleming_harrington"} (default \code{0.0}).}
+
+\item{gamma}{Non-negative Fleming-Harrington exponent \code{gamma} on \verb{1 - S(t^-)}
+when \code{weight = "fleming_harrington"} (default \code{0.0}).}
 }
 \value{
 An S3 object of class \code{c("so_logrank", "so_htest")}.

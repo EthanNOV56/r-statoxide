@@ -4,7 +4,13 @@
 \alias{so_sem}
 \title{lavaan-Style Structural Equation Modeling (SEM) via StatOxide}
 \usage{
-so_sem(syntax, data, std_lv = FALSE)
+so_sem(
+  syntax,
+  data,
+  std_lv = FALSE,
+  estimator = c("ml", "gls", "uls", "dwls"),
+  se = c("expected", "observed", "robust")
+)
 }
 \arguments{
 \item{syntax}{Character string containing lavaan-style SEM equations
@@ -15,6 +21,12 @@ variables.}
 
 \item{std_lv}{Logical; standardize exogenous latent variances to \code{1.0}?
 Default \code{FALSE}.}
+
+\item{estimator}{Discrepancy estimator: \code{"ml"} (default), \code{"gls"}, \code{"uls"},
+or \code{"dwls"}.}
+
+\item{se}{Standard error strategy: \code{"expected"} (default), \code{"observed"}, or
+\code{"robust"} (Satorra-Bentler sandwich SEs and scaled chi-square).}
 }
 \value{
 An S3 object of class \code{c("so_sem", "so_multivar")}.

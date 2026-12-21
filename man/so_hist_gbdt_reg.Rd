@@ -15,7 +15,10 @@ so_hist_gbdt_reg(
   reg_lambda = 1,
   reg_alpha = 0,
   weights = NULL,
-  seed = 42L
+  seed = 42L,
+  loss = c("squared", "huber", "quantile"),
+  huber_delta = 1,
+  quantile_tau = 0.5
 )
 }
 \arguments{
@@ -40,11 +43,20 @@ so_hist_gbdt_reg(
 \item{weights}{Optional non-negative observation weights.}
 
 \item{seed}{Deterministic RNG seed (default \code{42L}).}
+
+\item{loss}{Regression loss function: \code{"squared"} (default), \code{"huber"}, or
+\code{"quantile"}.}
+
+\item{huber_delta}{Positive transition threshold \code{delta} when
+\code{loss = "huber"} (default \code{1.0}).}
+
+\item{quantile_tau}{Target quantile \code{tau} in \verb{(0, 1)} when
+\code{loss = "quantile"} (default \code{0.5}).}
 }
 \value{
 An S3 object of class \code{c("so_hist_gbdt_reg", "so_learner")}.
 }
 \description{
-Fits a pure-Rust LightGBM-style leaf-wise Histogram GBDT regressor via
-\code{so-learners}.
+Fits a pure-Rust LightGBM-style leaf-wise Histogram GBDT regressor supporting
+squared error, Huber, and quantile (pinball) losses via \code{so-learners}.
 }

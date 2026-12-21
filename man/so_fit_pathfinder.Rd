@@ -14,7 +14,7 @@ so_fit_pathfinder(
 )
 }
 \arguments{
-\item{model}{A \code{so_bayes_model}.}
+\item{model}{A \code{so_bayes_model} or \code{so_bayes_compiled_model}.}
 
 \item{n_paths}{Number of parallel L-BFGS paths (default \code{4L}).}
 

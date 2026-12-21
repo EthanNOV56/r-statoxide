@@ -245,10 +245,11 @@ so_psm <- function(
   wrap_causal_fit(handle, match.call())
 }
 
-#' Instrumental Variables Estimation (2SLS / LIML / GMM / CUE)
+#' Instrumental Variables Estimation (2SLS / LIML / Fuller / JIVE / UJIVE / GMM / CUE)
 #'
-#' Fits 2SLS, LIML, two-step GMM, or CUE instrumental-variable models with
-#' optional high-dimensional fixed effects and weak-IV diagnostics (`so-panel`).
+#' Fits 2SLS, LIML, Fuller(`alpha`), JIVE1, UJIVE, two-step GMM, or CUE
+#' instrumental-variable models with optional high-dimensional fixed effects and
+#' weak-IV diagnostics (`so-panel`).
 #'
 #' @param y Numeric outcome vector of length `n`.
 #' @param x_endog Numeric vector or matrix of endogenous regressors (`n x k`).
@@ -256,11 +257,19 @@ so_psm <- function(
 #' @param x_exog Optional numeric matrix of exogenous controls (include a
 #'   column of 1s for an intercept when not absorbing fixed effects).
 #' @param fe_groups Optional list of fixed-effect grouping vectors.
-#' @param estimator `"2sls"` (default), `"liml"`, `"gmm"`, or `"cue"`.
-#' @param vcov Covariance estimator: `"OLS"` (default), `"HC0"`-`"HC4"`, or
-#'   `"Cluster"`.
-#' @param cluster Optional cluster grouping vector for `vcov = "Cluster"`.
+#' @param estimator `"2sls"` (default), `"liml"`, `"fuller"`, `"jive"`,
+#'   `"ujive"`, `"gmm"`, or `"cue"`.
+#' @param vcov Covariance estimator: `"OLS"` (default), `"HC0"`-`"HC4"`,
+#'   `"HAC"`, `"Cluster"`, `"MultiWayCluster"`, or `"DriscollKraay"`.
+#' @param cluster Optional cluster grouping vector (for one-way clustering) or
+#'   list of grouping vectors (for multi-way clustering).
 #' @param level Confidence level (default `0.95`).
+#' @param fuller_alpha Non-negative Fuller modification parameter `alpha` when
+#'   `estimator = "fuller"` (default `1.0`).
+#' @param time_ids Optional time-period identifier vector when
+#'   `vcov = "DriscollKraay"`.
+#' @param lags Optional non-negative lag bandwidth for `"HAC"` or
+#'   `"DriscollKraay"` covariance.
 #' @returns An S3 object of class `c("so_causal", "so_fit")`.
 #' @export
 so_iv_2sls <- function(
@@ -269,10 +278,13 @@ so_iv_2sls <- function(
   z_excl,
   x_exog = NULL,
   fe_groups = NULL,
-  estimator = c("2sls", "liml", "gmm", "cue"),
+  estimator = c("2sls", "liml", "fuller", "jive", "ujive", "gmm", "cue"),
   vcov = "OLS",
   cluster = NULL,
-  level = 0.95
+  level = 0.95,
+  fuller_alpha = 1.0,
+  time_ids = NULL,
+  lags = NULL
 ) {
   estimator <- match.arg(estimator)
   en_mat <- if (is.matrix(x_endog)) {
@@ -299,9 +311,12 @@ so_iv_2sls <- function(
     estimator,
     as.character(vcov)[1L],
     as.double(level)[1L],
+    as.double(fuller_alpha)[1L],
     ex_mat,
     fe_groups,
-    cluster
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags")
   )
   wrap_causal_fit(handle, match.call())
 }
@@ -309,8 +324,8 @@ so_iv_2sls <- function(
 #' Two-Way Fixed Effects Difference-in-Differences (TWFE DiD)
 #'
 #' Absorbs unit and time fixed effects via StatOxide's HDFE alternating
-#' projections (`so-panel`) and estimates the treatment effect with unit-clustered
-#' or classical/HC standard errors.
+#' projections (`so-panel`) and estimates the treatment effect with unit-,
+#' multi-way-, Driscoll-Kraay, HAC, HC, or classical standard errors.
 #'
 #' @param y Numeric outcome vector of length `n`.
 #' @param treat Numeric treatment indicator vector of length `n`.
@@ -318,8 +333,12 @@ so_iv_2sls <- function(
 #' @param time_id Time-period identifier vector of length `n`.
 #' @param x Optional numeric matrix of time-varying covariates (`n x p`).
 #' @param vcov Covariance estimator: `"Cluster"` (default, clusters by `unit_id`
-#'   when `cluster = NULL`), `"OLS"`, or `"HC0"`-`"HC4"`.
-#' @param cluster Optional custom cluster grouping vector.
+#'   when `cluster = NULL`), `"MultiWayCluster"` (defaults to `list(unit_id, time_id)`
+#'   when `cluster = NULL`), `"DriscollKraay"` (uses `time_id`), `"HAC"`,
+#'   `"OLS"`, or `"HC0"`-`"HC4"`.
+#' @param cluster Optional custom cluster grouping vector or list of vectors.
+#' @param lags Optional non-negative lag bandwidth for `"HAC"` or
+#'   `"DriscollKraay"` covariance.
 #' @returns An S3 object of class `c("so_causal", "so_fit")`.
 #' @export
 so_did_twfe <- function(
@@ -329,7 +348,8 @@ so_did_twfe <- function(
   time_id,
   x = NULL,
   vcov = "Cluster",
-  cluster = NULL
+  cluster = NULL,
+  lags = NULL
 ) {
   handle <- CausalFitHandle$fit_did_twfe(
     ensure_real_vec(y, "y"),
@@ -338,7 +358,8 @@ so_did_twfe <- function(
     time_id,
     as.character(vcov)[1L],
     if (is.null(x)) NULL else ensure_real_matrix(x, "x"),
-    cluster
+    cluster,
+    as_opt_int(lags, "lags")
   )
   wrap_causal_fit(handle, match.call())
 }

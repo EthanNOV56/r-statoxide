@@ -12,7 +12,8 @@ so_decision_tree_clf(
   min_samples_leaf = 1L,
   max_features = NULL,
   weights = NULL,
-  seed = 42L
+  seed = 42L,
+  criterion = c("gini", "entropy")
 )
 }
 \arguments{
@@ -31,6 +32,9 @@ so_decision_tree_clf(
 \item{weights}{Optional non-negative sample weights.}
 
 \item{seed}{Deterministic RNG seed (default \code{42L}).}
+
+\item{criterion}{Splitting impurity criterion: \code{"gini"} (default) or
+\code{"entropy"}.}
 }
 \value{
 An S3 object of class \code{c("so_decision_tree_clf", "so_learner")}.

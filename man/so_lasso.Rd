@@ -4,7 +4,15 @@
 \alias{so_lasso}
 \title{Coordinate-Descent Lasso / ElasticNet Regression via StatOxide}
 \usage{
-so_lasso(x, y, lambda = 0.1, alpha = 1, fit_intercept = TRUE, col_names = NULL)
+so_lasso(
+  x,
+  y,
+  lambda = 0.1,
+  alpha = 1,
+  fit_intercept = TRUE,
+  col_names = NULL,
+  non_negative = FALSE
+)
 }
 \arguments{
 \item{x}{Numeric predictor matrix (\verb{n x p}), without an intercept column when
@@ -20,6 +28,9 @@ default \code{1.0}).}
 \item{fit_intercept}{Logical; fit an unpenalized intercept? Default \code{TRUE}.}
 
 \item{col_names}{Optional character vector of predictor names.}
+
+\item{non_negative}{Logical; constrain slope coefficients \code{beta >= 0}?
+Default \code{FALSE}.}
 }
 \value{
 An S3 object of class \code{c("so_penalized", "so_fit")}.

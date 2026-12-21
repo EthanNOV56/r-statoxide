@@ -12,8 +12,8 @@
 )]
 
 use savvy::{
-    savvy, ListSexp, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp, RealSexp,
-    Sexp, StringSexp,
+    savvy, ListSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp, OwnedStringSexp,
+    RealSexp, Sexp, StringSexp,
 };
 use so_multivar::{
     box_m_test, graphical_lasso, hotelling_t2_1samp, hotelling_t2_2samp, ledoit_wolf_cov, manova,
@@ -933,19 +933,44 @@ fn rs_multivar_box_m(groups_list: ListSexp) -> savvy::Result<Sexp> {
     Ok(out.into())
 }
 
+fn parse_sem_estimator(name: &str) -> savvy::Result<SemEstimator> {
+    match name.to_ascii_lowercase().as_str() {
+        "ml" | "mle" => Ok(SemEstimator::Ml),
+        "gls" => Ok(SemEstimator::Gls),
+        "uls" => Ok(SemEstimator::Uls),
+        "dwls" | "wlsmv" => Ok(SemEstimator::Dwls),
+        other => Err(savvy::Error::new(format!(
+            "invalid SEM estimator `{other}` (expected 'ml', 'gls', 'uls', or 'dwls')"
+        ))),
+    }
+}
+
+fn parse_sem_se_kind(name: &str) -> savvy::Result<SemSeKind> {
+    match name.to_ascii_lowercase().as_str() {
+        "expected" | "standard" => Ok(SemSeKind::Expected),
+        "observed" => Ok(SemSeKind::Observed),
+        "robust" | "satorra_bentler" | "mlm" => Ok(SemSeKind::Robust),
+        other => Err(savvy::Error::new(format!(
+            "invalid SEM SE method `{other}` (expected 'expected', 'observed', or 'robust')"
+        ))),
+    }
+}
+
 #[savvy]
 fn rs_multivar_sem(
     syntax: &str,
     data: RealSexp,
     col_names: StringSexp,
+    estimator: &str,
+    se: &str,
     std_lv: bool,
 ) -> savvy::Result<Sexp> {
     let x_ref = real_matrix_as_mat_ref(&data, "data")?;
     let names: Vec<&str> = col_names.iter().collect();
     let spec = SemModelSpec::parse(syntax).map_err(so_err)?;
     let cfg = SemConfig {
-        estimator: SemEstimator::Ml,
-        se_kind: SemSeKind::Expected,
+        estimator: parse_sem_estimator(estimator)?,
+        se_kind: parse_sem_se_kind(se)?,
         std_lv,
         ..SemConfig::default()
     };
@@ -954,43 +979,74 @@ fn rs_multivar_sem(
     let op: Vec<String> = fit.params.iter().map(|p| format!("{:?}", p.op)).collect();
     let rhs: Vec<String> = fit.params.iter().map(|p| p.rhs.clone()).collect();
     let est: Vec<f64> = fit.params.iter().map(|p| p.estimate).collect();
-    let se: Vec<f64> = fit.params.iter().map(|p| p.std_error).collect();
+    let se_vals: Vec<f64> = fit.params.iter().map(|p| p.std_error).collect();
     let z: Vec<f64> = fit.params.iter().map(|p| p.z_value).collect();
     let pval: Vec<f64> = fit.params.iter().map(|p| p.p_value).collect();
+    let std_all: Vec<f64> = fit.params.iter().map(|p| p.std_all).collect();
 
-    let mut out = OwnedListSexp::new(13, true)?;
+    let mut out = OwnedListSexp::new(20, true)?;
     out.set_name_and_value(0, "lhs", OwnedStringSexp::try_from_slice(&lhs)?)?;
     out.set_name_and_value(1, "op", OwnedStringSexp::try_from_slice(&op)?)?;
     out.set_name_and_value(2, "rhs", OwnedStringSexp::try_from_slice(&rhs)?)?;
     out.set_name_and_value(3, "estimate", OwnedRealSexp::try_from_slice(&est)?)?;
-    out.set_name_and_value(4, "std_error", OwnedRealSexp::try_from_slice(&se)?)?;
+    out.set_name_and_value(4, "std_error", OwnedRealSexp::try_from_slice(&se_vals)?)?;
     out.set_name_and_value(5, "z_value", OwnedRealSexp::try_from_slice(&z)?)?;
     out.set_name_and_value(6, "p_value", OwnedRealSexp::try_from_slice(&pval)?)?;
+    out.set_name_and_value(7, "std_all", OwnedRealSexp::try_from_slice(&std_all)?)?;
     out.set_name_and_value(
-        7,
+        8,
         "chisq",
         OwnedRealSexp::try_from_scalar(fit.fit_indices.chi2)?,
     )?;
     out.set_name_and_value(
-        8,
+        9,
         "df",
         OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.fit_indices.df))?,
     )?;
     out.set_name_and_value(
-        9,
+        10,
         "cfi",
         OwnedRealSexp::try_from_scalar(fit.fit_indices.cfi)?,
     )?;
     out.set_name_and_value(
-        10,
+        11,
+        "tli",
+        OwnedRealSexp::try_from_scalar(fit.fit_indices.tli)?,
+    )?;
+    out.set_name_and_value(
+        12,
         "rmsea",
         OwnedRealSexp::try_from_scalar(fit.fit_indices.rmsea)?,
     )?;
     out.set_name_and_value(
-        11,
+        13,
         "srmr",
         OwnedRealSexp::try_from_scalar(fit.fit_indices.srmr)?,
     )?;
-    out.set_name_and_value(12, "converged", scalar_bool(fit.converged)?)?;
+    out.set_name_and_value(
+        14,
+        "aic",
+        OwnedRealSexp::try_from_scalar(fit.fit_indices.aic)?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "bic",
+        OwnedRealSexp::try_from_scalar(fit.fit_indices.bic)?,
+    )?;
+    match fit.fit_indices.sb_scaling_factor {
+        Some(v) => {
+            out.set_name_and_value(16, "sb_scaling_factor", OwnedRealSexp::try_from_scalar(v)?)?
+        }
+        None => out.set_name_and_value(16, "sb_scaling_factor", NullSexp)?,
+    }
+    match fit.fit_indices.sb_chi2 {
+        Some(v) => out.set_name_and_value(17, "sb_chi2", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(17, "sb_chi2", NullSexp)?,
+    }
+    match fit.fit_indices.sb_p_value {
+        Some(v) => out.set_name_and_value(18, "sb_p_value", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(18, "sb_p_value", NullSexp)?,
+    }
+    out.set_name_and_value(19, "converged", scalar_bool(fit.converged)?)?;
     Ok(out.into())
 }

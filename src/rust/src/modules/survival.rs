@@ -18,10 +18,12 @@ use so_formula::Formula;
 use so_linalg::Mat;
 use so_special::norm_isf;
 use so_survival::{
-    concordance_index_details, uno_c_index, weighted_logrank_test, AalenJohansen, AalenJohansenFit,
+    concordance_index_details, integrated_brier_score, ipcw_brier_score, logrank_trend_test,
+    time_dependent_auc, uno_c_index, weighted_logrank_test, AalenJohansen, AalenJohansenFit,
     AftConfig, AftFamily, AftFit, AftModel, CoxConfig, CoxPhFit, CoxPhModel, FineGrayConfig,
-    FineGrayFit, FineGrayModel, KaplanMeier, KaplanMeierFit, KmCiMethod, LogRankWeight,
-    NelsonAalen, NelsonAalenFit, TieMethod, ZphTransform,
+    FineGrayFit, FineGrayModel, FlemingHarrington, FlemingHarringtonFit, KaplanMeier,
+    KaplanMeierFit, KmCiMethod, LogRankWeight, NelsonAalen, NelsonAalenFit, RoystonParmarConfig,
+    RoystonParmarFit, RoystonParmarModel, RoystonParmarScale, TieMethod, ZphTransform,
 };
 
 use crate::convert::{
@@ -31,7 +33,8 @@ use crate::convert::{
 use crate::na_bridge::{
     extract_group_ids, extract_matrix_colnames, extract_r_table, parse_missing_policy,
     real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice,
-    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_scalar_f64,
+    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
+    validate_scalar_f64,
 };
 
 fn parse_km_ci_method(name: &str) -> savvy::Result<KmCiMethod> {
@@ -56,27 +59,51 @@ pub(crate) fn parse_tie_method(name: &str) -> savvy::Result<TieMethod> {
     }
 }
 
-fn parse_aft_family(name: &str) -> savvy::Result<AftFamily> {
+fn parse_aft_family(name: &str, knots: Option<Vec<f64>>) -> savvy::Result<AftFamily> {
     match name.to_ascii_lowercase().as_str() {
         "weibull" => Ok(AftFamily::Weibull),
         "exponential" | "exp" => Ok(AftFamily::Exponential),
         "lognormal" | "log_normal" | "log-normal" => Ok(AftFamily::LogNormal),
         "loglogistic" | "log_logistic" | "log-logistic" => Ok(AftFamily::LogLogistic),
         "generalized_gamma" | "gengamma" | "gen_gamma" => Ok(AftFamily::GeneralizedGamma),
+        "piecewise_exponential" | "piecewise-exponential" | "piecewise" | "pwexp" => {
+            let k = knots.ok_or_else(|| {
+                savvy::Error::new(
+                    "family = 'piecewise_exponential' requires a numeric `knots` vector of strictly increasing positive boundaries",
+                )
+            })?;
+            Ok(AftFamily::PiecewiseExponential { knots: k })
+        }
         other => Err(savvy::Error::new(format!(
-            "invalid AFT family `{other}` (expected 'weibull', 'exponential', 'lognormal', 'loglogistic', or 'gengamma')"
+            "invalid AFT family `{other}` (expected 'weibull', 'exponential', 'lognormal', 'loglogistic', 'gengamma', or 'piecewise_exponential')"
         ))),
     }
 }
 
-fn parse_logrank_weight(name: &str) -> savvy::Result<LogRankWeight> {
+fn parse_logrank_weight(name: &str, rho: f64, gamma: f64) -> savvy::Result<LogRankWeight> {
     match name.to_ascii_lowercase().as_str() {
         "logrank" | "log_rank" | "mantel_haenszel" => Ok(LogRankWeight::LogRank),
         "gehan_breslow" | "gehan" | "breslow" | "wilcoxon" => Ok(LogRankWeight::WilcoxonBreslow),
         "tarone_ware" | "tarone-ware" => Ok(LogRankWeight::TaroneWare),
         "peto_peto" | "peto" => Ok(LogRankWeight::PetoPeto),
+        "fleming_harrington" | "fleming-harrington" | "fh" | "g_rho_gamma" => {
+            let r = validate_scalar_f64(rho, "rho")?;
+            let g = validate_scalar_f64(gamma, "gamma")?;
+            Ok(LogRankWeight::FlemingHarrington { rho: r, gamma: g })
+        }
         other => Err(savvy::Error::new(format!(
-            "invalid log-rank weight `{other}` (expected 'logrank', 'gehan_breslow', 'tarone_ware', or 'peto_peto')"
+            "invalid log-rank weight `{other}` (expected 'logrank', 'gehan_breslow', 'tarone_ware', 'peto_peto', or 'fleming_harrington')"
+        ))),
+    }
+}
+
+fn parse_rp_scale(name: &str) -> savvy::Result<RoystonParmarScale> {
+    match name.to_ascii_lowercase().as_str() {
+        "hazard" | "ph" => Ok(RoystonParmarScale::Hazard),
+        "odds" | "po" => Ok(RoystonParmarScale::Odds),
+        "normal" | "probit" => Ok(RoystonParmarScale::Normal),
+        other => Err(savvy::Error::new(format!(
+            "invalid Royston-Parmar scale `{other}` (expected 'hazard', 'odds', or 'normal')"
         ))),
     }
 }
@@ -209,6 +236,126 @@ impl KmHandle {
         )?;
         Ok(out.into())
     }
+
+    fn life_table(&self) -> savvy::Result<Sexp> {
+        let rows = self.fit.life_table();
+        let m = rows.len();
+        let mut time = Vec::with_capacity(m);
+        let mut n_at_risk = Vec::with_capacity(m);
+        let mut n_events = Vec::with_capacity(m);
+        let mut n_censored = Vec::with_capacity(m);
+        let mut survival = Vec::with_capacity(m);
+        let mut std_error = Vec::with_capacity(m);
+        let mut ci_lower = Vec::with_capacity(m);
+        let mut ci_upper = Vec::with_capacity(m);
+        for row in rows {
+            time.push(row.time);
+            n_at_risk.push(row.n_at_risk);
+            n_events.push(row.n_events);
+            n_censored.push(row.n_censored);
+            survival.push(row.survival);
+            std_error.push(row.std_error);
+            ci_lower.push(row.ci_lower);
+            ci_upper.push(row.ci_upper);
+        }
+        let mut out = OwnedListSexp::new(8, true)?;
+        out.set_name_and_value(0, "time", OwnedRealSexp::try_from_slice(&time)?)?;
+        out.set_name_and_value(1, "n_risk", OwnedRealSexp::try_from_slice(&n_at_risk)?)?;
+        out.set_name_and_value(2, "n_event", OwnedRealSexp::try_from_slice(&n_events)?)?;
+        out.set_name_and_value(3, "n_censor", OwnedRealSexp::try_from_slice(&n_censored)?)?;
+        out.set_name_and_value(4, "surv", OwnedRealSexp::try_from_slice(&survival)?)?;
+        out.set_name_and_value(5, "std_err", OwnedRealSexp::try_from_slice(&std_error)?)?;
+        out.set_name_and_value(6, "lower", OwnedRealSexp::try_from_slice(&ci_lower)?)?;
+        out.set_name_and_value(7, "upper", OwnedRealSexp::try_from_slice(&ci_upper)?)?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+struct FlemingHarringtonHandle {
+    fit: FlemingHarringtonFit,
+}
+
+#[savvy]
+impl FlemingHarringtonHandle {
+    fn fit(
+        time: RealSexp,
+        event: Sexp,
+        level: f64,
+        weights: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let ev = validate_bool_event_sexp(event, "event")?;
+        let w = opt_real_vec(weights, "weights")?;
+        let alpha = level_to_alpha(level)?;
+        let fit = FlemingHarrington::fit(t_s, &ev, w.as_deref(), alpha).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn table(&self) -> savvy::Result<Sexp> {
+        let mut out = OwnedListSexp::new(9, true)?;
+        out.set_name_and_value(
+            0,
+            "time",
+            OwnedRealSexp::try_from_slice(&self.fit.timeline)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_risk",
+            OwnedRealSexp::try_from_slice(&self.fit.n_at_risk)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_event",
+            OwnedRealSexp::try_from_slice(&self.fit.n_events)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "cumhaz",
+            OwnedRealSexp::try_from_slice(&self.fit.cumulative_hazard)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "std_err",
+            OwnedRealSexp::try_from_slice(&self.fit.std_error)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "lower",
+            OwnedRealSexp::try_from_slice(&self.fit.ci_lower)?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "upper",
+            OwnedRealSexp::try_from_slice(&self.fit.ci_upper)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "surv",
+            OwnedRealSexp::try_from_slice(&self.fit.survival)?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn cumhaz_at(&self, times: RealSexp) -> savvy::Result<Sexp> {
+        let ts = validate_finite_real_slice("times", times.as_slice())?;
+        let vals: Vec<f64> = ts
+            .iter()
+            .map(|&t| self.fit.cumulative_hazard_at(t))
+            .collect();
+        Ok(OwnedRealSexp::try_from_slice(&vals)?.into())
+    }
+
+    fn survival_at(&self, times: RealSexp) -> savvy::Result<Sexp> {
+        let ts = validate_finite_real_slice("times", times.as_slice())?;
+        let vals: Vec<f64> = ts.iter().map(|&t| self.fit.survival_at(t)).collect();
+        Ok(OwnedRealSexp::try_from_slice(&vals)?.into())
+    }
 }
 
 #[savvy]
@@ -298,6 +445,8 @@ fn rs_survival_logrank_test(
     event: Sexp,
     group: Sexp,
     weight: &str,
+    rho: f64,
+    gamma: f64,
     strata: Option<Sexp>,
 ) -> savvy::Result<Sexp> {
     let t_s = validate_finite_real_slice("time", time.as_slice())?;
@@ -307,7 +456,7 @@ fn rs_survival_logrank_test(
         Some(s) if !s.is_null() => Some(extract_group_ids(s, "strata")?),
         _ => None,
     };
-    let w = parse_logrank_weight(weight)?;
+    let w = parse_logrank_weight(weight, rho, gamma)?;
     let res = weighted_logrank_test(t_s, &ev, &grp, st.as_deref(), w).map_err(so_err)?;
 
     let mut out = OwnedListSexp::new(4, true)?;
@@ -320,6 +469,30 @@ fn rs_survival_logrank_test(
         OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_strata))?,
     )?;
     Ok(out.into())
+}
+
+#[savvy]
+fn rs_survival_logrank_trend_test(
+    time: RealSexp,
+    event: Sexp,
+    group: Sexp,
+    weight: &str,
+    rho: f64,
+    gamma: f64,
+    scores: Option<RealSexp>,
+    strata: Option<Sexp>,
+) -> savvy::Result<Sexp> {
+    let t_s = validate_finite_real_slice("time", time.as_slice())?;
+    let ev = validate_bool_event_sexp(event, "event")?;
+    let grp = validate_nonneg_usize_sexp(group, "group")?;
+    let sc = opt_real_vec(scores, "scores")?;
+    let st = match strata {
+        Some(s) if !s.is_null() => Some(extract_group_ids(s, "strata")?),
+        _ => None,
+    };
+    let w = parse_logrank_weight(weight, rho, gamma)?;
+    let ht = logrank_trend_test(t_s, &ev, &grp, sc.as_deref(), st.as_deref(), w).map_err(so_err)?;
+    hypothesis_test_to_r(ht)
 }
 
 #[savvy]
@@ -741,11 +914,13 @@ impl AftHandle {
         level: f64,
         weights: Option<RealSexp>,
         col_names: Option<StringSexp>,
+        knots: Option<RealSexp>,
     ) -> savvy::Result<Self> {
         let x_ref = real_matrix_as_mat_ref(&x, "x")?;
         let t_s = validate_finite_real_slice("time", time.as_slice())?;
         let ev = validate_bool_event_sexp(event, "event")?;
-        let fam = parse_aft_family(family)?;
+        let knots_vec = opt_real_vec(knots, "knots")?;
+        let fam = parse_aft_family(family, knots_vec)?;
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let cfg = AftConfig {
@@ -774,6 +949,7 @@ impl AftHandle {
         level: f64,
         missing: &str,
         weights: Option<RealSexp>,
+        knots: Option<RealSexp>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
         let tbl = extract_r_table(&data, policy)?;
@@ -812,7 +988,8 @@ impl AftHandle {
             (dm.x, dm.col_names)
         };
 
-        let fam = parse_aft_family(family)?;
+        let knots_vec = opt_real_vec(knots, "knots")?;
+        let fam = parse_aft_family(family, knots_vec)?;
         let cfg = AftConfig {
             fit_intercept: has_intercept,
             weights: w_sub,
@@ -1327,4 +1504,287 @@ impl FineGrayHandle {
     fn summary_text(&self) -> savvy::Result<Sexp> {
         Ok(OwnedStringSexp::try_from_scalar(self.fit.summary().to_string())?.into())
     }
+}
+
+#[savvy]
+struct RoystonParmarHandle {
+    fit: RoystonParmarFit,
+}
+
+#[savvy]
+impl RoystonParmarHandle {
+    fn fit(
+        time: RealSexp,
+        event: Sexp,
+        df: i32,
+        scale: &str,
+        level: f64,
+        x: Option<RealSexp>,
+        col_names: Option<StringSexp>,
+    ) -> savvy::Result<Self> {
+        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let ev = validate_bool_event_sexp(event, "event")?;
+        let df_u = validate_positive_usize(df, "df")?;
+        let rp_scale = parse_rp_scale(scale)?;
+        let alpha = level_to_alpha(level)?;
+        let fit = match &x {
+            Some(xm) => {
+                let x_ref = real_matrix_as_mat_ref(xm, "x")?;
+                let names = opt_string_vec(col_names)
+                    .or_else(|| extract_matrix_colnames(xm, x_ref.ncols()));
+                let cfg = RoystonParmarConfig {
+                    alpha,
+                    col_names: names,
+                    ..RoystonParmarConfig::default()
+                };
+                RoystonParmarModel::fit(x_ref, t_s, &ev, df_u, rp_scale, &cfg).map_err(so_err)?
+            }
+            None => {
+                let x_empty = Mat::<f64>::zeros(t_s.len(), 0);
+                let cfg = RoystonParmarConfig {
+                    alpha,
+                    col_names: None,
+                    ..RoystonParmarConfig::default()
+                };
+                RoystonParmarModel::fit(x_empty.as_ref(), t_s, &ev, df_u, rp_scale, &cfg)
+                    .map_err(so_err)?
+            }
+        };
+        Ok(Self { fit })
+    }
+
+    fn coef(&self) -> savvy::Result<Sexp> {
+        named_real_vec(&self.fit.params, &self.fit.param_names)
+    }
+
+    fn vcov_matrix(&self) -> savvy::Result<Sexp> {
+        mat_to_r_matrix(
+            self.fit.vcov.as_ref(),
+            Some(&self.fit.param_names),
+            Some(&self.fit.param_names),
+        )
+    }
+
+    fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
+        let alpha = level_to_alpha(level)?;
+        let crit = norm_isf(0.5 * alpha);
+        let lower: Vec<f64> = self
+            .fit
+            .params
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b - crit * se)
+            .collect();
+        let upper: Vec<f64> = self
+            .fit
+            .params
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b + crit * se)
+            .collect();
+        let mut out = OwnedListSexp::new(8, true)?;
+        out.set_name_and_value(
+            0,
+            "term",
+            OwnedStringSexp::try_from_slice(&self.fit.param_names)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "estimate",
+            OwnedRealSexp::try_from_slice(&self.fit.params)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "std_error",
+            OwnedRealSexp::try_from_slice(&self.fit.std_errors)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "statistic",
+            OwnedRealSexp::try_from_slice(&self.fit.z_values)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "p_value",
+            OwnedRealSexp::try_from_slice(&self.fit.p_values)?,
+        )?;
+        out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
+        out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
+        out.set_name_and_value(7, "vcov_kind", OwnedStringSexp::try_from_scalar("MLE")?)?;
+        Ok(out.into())
+    }
+
+    fn confint(&self, level: f64) -> savvy::Result<Sexp> {
+        let alpha = level_to_alpha(level)?;
+        let crit = norm_isf(0.5 * alpha);
+        let lower: Vec<f64> = self
+            .fit
+            .params
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b - crit * se)
+            .collect();
+        let upper: Vec<f64> = self
+            .fit
+            .params
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b + crit * se)
+            .collect();
+        confint_matrix(&self.fit.param_names, &lower, &upper, level)
+    }
+
+    fn predict_survival(&self, times: RealSexp, x_new: Option<RealSexp>) -> savvy::Result<Sexp> {
+        let ts = validate_finite_real_slice("times", times.as_slice())?;
+        let surv = match &x_new {
+            Some(xm) => {
+                let x_ref = real_matrix_as_mat_ref(xm, "newdata")?;
+                self.fit
+                    .predict_survival_function(x_ref, ts)
+                    .map_err(so_err)?
+            }
+            None => {
+                if !self.fit.coefficients.is_empty() {
+                    return Err(savvy::Error::new(
+                        "`newdata` numeric matrix is required when the Royston-Parmar model includes covariates",
+                    ));
+                }
+                let x_empty = Mat::<f64>::zeros(1, 0);
+                self.fit
+                    .predict_survival_function(x_empty.as_ref(), ts)
+                    .map_err(so_err)?
+            }
+        };
+        let col_labels: Vec<String> = ts.iter().map(|t| format!("t={t}")).collect();
+        mat_to_r_matrix(surv.as_ref(), None, Some(&col_labels))
+    }
+
+    fn predict_hazard(&self, times: RealSexp, x_new: Option<RealSexp>) -> savvy::Result<Sexp> {
+        let ts = validate_finite_real_slice("times", times.as_slice())?;
+        let haz = match &x_new {
+            Some(xm) => {
+                let x_ref = real_matrix_as_mat_ref(xm, "newdata")?;
+                self.fit
+                    .predict_hazard_function(x_ref, ts)
+                    .map_err(so_err)?
+            }
+            None => {
+                if !self.fit.coefficients.is_empty() {
+                    return Err(savvy::Error::new(
+                        "`newdata` numeric matrix is required when the Royston-Parmar model includes covariates",
+                    ));
+                }
+                let x_empty = Mat::<f64>::zeros(1, 0);
+                self.fit
+                    .predict_hazard_function(x_empty.as_ref(), ts)
+                    .map_err(so_err)?
+            }
+        };
+        let col_labels: Vec<String> = ts.iter().map(|t| format!("t={t}")).collect();
+        mat_to_r_matrix(haz.as_ref(), None, Some(&col_labels))
+    }
+
+    fn diagnostics(&self) -> savvy::Result<Sexp> {
+        let mut out = OwnedListSexp::new(10, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_events",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_events))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "df",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.df))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "rank",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.params.len()))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "scale",
+            OwnedStringSexp::try_from_scalar(format!("{:?}", self.fit.scale))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "log_likelihood",
+            OwnedRealSexp::try_from_scalar(self.fit.log_likelihood)?,
+        )?;
+        out.set_name_and_value(6, "aic", OwnedRealSexp::try_from_scalar(self.fit.aic)?)?;
+        out.set_name_and_value(7, "bic", OwnedRealSexp::try_from_scalar(self.fit.bic)?)?;
+        out.set_name_and_value(8, "converged", scalar_bool(self.fit.converged)?)?;
+        out.set_name_and_value(
+            9,
+            "iterations",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.iterations))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn summary_text(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.fit.summary().to_string())?.into())
+    }
+}
+
+#[savvy]
+fn rs_survival_ipcw_brier_score(
+    train_time: RealSexp,
+    train_event: Sexp,
+    test_time: RealSexp,
+    test_event: Sexp,
+    survival_probs: RealSexp,
+    time: f64,
+) -> savvy::Result<Sexp> {
+    let tr_t = validate_finite_real_slice("train_time", train_time.as_slice())?;
+    let tr_e = validate_bool_event_sexp(train_event, "train_event")?;
+    let te_t = validate_finite_real_slice("test_time", test_time.as_slice())?;
+    let te_e = validate_bool_event_sexp(test_event, "test_event")?;
+    let sp = validate_finite_real_slice("survival_probs", survival_probs.as_slice())?;
+    let t_eval = validate_scalar_f64(time, "time")?;
+    let val = ipcw_brier_score(tr_t, &tr_e, te_t, &te_e, sp, t_eval).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_survival_integrated_brier_score(
+    train_time: RealSexp,
+    train_event: Sexp,
+    test_time: RealSexp,
+    test_event: Sexp,
+    survival_probs: RealSexp,
+    times: RealSexp,
+) -> savvy::Result<Sexp> {
+    let tr_t = validate_finite_real_slice("train_time", train_time.as_slice())?;
+    let tr_e = validate_bool_event_sexp(train_event, "train_event")?;
+    let te_t = validate_finite_real_slice("test_time", test_time.as_slice())?;
+    let te_e = validate_bool_event_sexp(test_event, "test_event")?;
+    let sp_ref = real_matrix_as_mat_ref(&survival_probs, "survival_probs")?;
+    let ts = validate_finite_real_slice("times", times.as_slice())?;
+    let val = integrated_brier_score(tr_t, &tr_e, te_t, &te_e, sp_ref, ts).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_survival_time_dependent_auc(
+    train_time: RealSexp,
+    train_event: Sexp,
+    test_time: RealSexp,
+    test_event: Sexp,
+    risk_scores: RealSexp,
+    time: f64,
+) -> savvy::Result<Sexp> {
+    let tr_t = validate_finite_real_slice("train_time", train_time.as_slice())?;
+    let tr_e = validate_bool_event_sexp(train_event, "train_event")?;
+    let te_t = validate_finite_real_slice("test_time", test_time.as_slice())?;
+    let te_e = validate_bool_event_sexp(test_event, "test_event")?;
+    let rs = validate_finite_real_slice("risk_scores", risk_scores.as_slice())?;
+    let t_eval = validate_scalar_f64(time, "time")?;
+    let val = time_dependent_auc(tr_t, &tr_e, te_t, &te_e, rs, t_eval).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
 }

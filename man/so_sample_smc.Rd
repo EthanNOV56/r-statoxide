@@ -16,7 +16,7 @@ so_sample_smc(
 )
 }
 \arguments{
-\item{model}{A \code{so_bayes_model}.}
+\item{model}{A \code{so_bayes_model} or \code{so_bayes_compiled_model}.}
 
 \item{n_chains}{Number of parallel SMC chains (default \code{2L}).}
 

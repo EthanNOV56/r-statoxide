@@ -2,7 +2,7 @@
 % Please edit documentation in R/causal.R
 \name{so_iv_2sls}
 \alias{so_iv_2sls}
-\title{Instrumental Variables Estimation (2SLS / LIML / GMM / CUE)}
+\title{Instrumental Variables Estimation (2SLS / LIML / Fuller / JIVE / UJIVE / GMM / CUE)}
 \usage{
 so_iv_2sls(
   y,
@@ -10,10 +10,13 @@ so_iv_2sls(
   z_excl,
   x_exog = NULL,
   fe_groups = NULL,
-  estimator = c("2sls", "liml", "gmm", "cue"),
+  estimator = c("2sls", "liml", "fuller", "jive", "ujive", "gmm", "cue"),
   vcov = "OLS",
   cluster = NULL,
-  level = 0.95
+  level = 0.95,
+  fuller_alpha = 1,
+  time_ids = NULL,
+  lags = NULL
 )
 }
 \arguments{
@@ -28,19 +31,31 @@ column of 1s for an intercept when not absorbing fixed effects).}
 
 \item{fe_groups}{Optional list of fixed-effect grouping vectors.}
 
-\item{estimator}{\code{"2sls"} (default), \code{"liml"}, \code{"gmm"}, or \code{"cue"}.}
+\item{estimator}{\code{"2sls"} (default), \code{"liml"}, \code{"fuller"}, \code{"jive"},
+\code{"ujive"}, \code{"gmm"}, or \code{"cue"}.}
 
-\item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}-\code{"HC4"}, or
-\code{"Cluster"}.}
+\item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}-\code{"HC4"},
+\code{"HAC"}, \code{"Cluster"}, \code{"MultiWayCluster"}, or \code{"DriscollKraay"}.}
 
-\item{cluster}{Optional cluster grouping vector for \code{vcov = "Cluster"}.}
+\item{cluster}{Optional cluster grouping vector (for one-way clustering) or
+list of grouping vectors (for multi-way clustering).}
 
 \item{level}{Confidence level (default \code{0.95}).}
+
+\item{fuller_alpha}{Non-negative Fuller modification parameter \code{alpha} when
+\code{estimator = "fuller"} (default \code{1.0}).}
+
+\item{time_ids}{Optional time-period identifier vector when
+\code{vcov = "DriscollKraay"}.}
+
+\item{lags}{Optional non-negative lag bandwidth for \code{"HAC"} or
+\code{"DriscollKraay"} covariance.}
 }
 \value{
 An S3 object of class \code{c("so_causal", "so_fit")}.
 }
 \description{
-Fits 2SLS, LIML, two-step GMM, or CUE instrumental-variable models with
-optional high-dimensional fixed effects and weak-IV diagnostics (\code{so-panel}).
+Fits 2SLS, LIML, Fuller(\code{alpha}), JIVE1, UJIVE, two-step GMM, or CUE
+instrumental-variable models with optional high-dimensional fixed effects and
+weak-IV diagnostics (\code{so-panel}).
 }

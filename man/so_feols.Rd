@@ -11,7 +11,16 @@ so_feols(
   cluster = NULL,
   lags = NULL,
   drop_singletons = TRUE,
-  missing = c("omit", "raise", "propagate")
+  missing = c("omit", "raise", "propagate"),
+  time_ids = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  nested_fe_dof_adjust = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L,
+  level = 0.95
 )
 }
 \arguments{
@@ -21,18 +30,46 @@ so_feols(
 \code{{nanoarrow}} array/stream.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}, \code{"HC1"},
-\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, or \code{"Cluster"}.}
+\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, \code{"Cluster"}, \code{"MultiWayCluster"}, or
+\code{"DriscollKraay"}.}
 
-\item{cluster}{Optional cluster grouping vector (or column name in \code{data})
-when \code{vcov = "Cluster"}.}
+\item{cluster}{Optional cluster grouping vector, list of grouping vectors
+(for multi-way clustering), or column name(s) in \code{data}.}
 
-\item{lags}{Optional integer lag truncation when \code{vcov = "HAC"}.}
+\item{lags}{Optional non-negative integer lag truncation when \code{vcov = "HAC"}
+or \code{vcov = "DriscollKraay"}.}
 
 \item{drop_singletons}{Logical; iteratively prune singleton fixed-effect
 observations (Correia 2015)? Default \code{TRUE}.}
 
 \item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
 \code{"propagate"}.}
+
+\item{time_ids}{Optional time-period vector (or column name in \code{data}) when
+\code{vcov = "DriscollKraay"}.}
+
+\item{hac_kernel}{Lag kernel for \code{vcov = "HAC"}: \code{"bartlett"} (default),
+\code{"parzen"}, or \code{"quadratic_spectral"}.}
+
+\item{small_sample_correction}{Logical; apply finite-sample cluster
+covariance scaling? Default \code{TRUE}.}
+
+\item{clip_psd}{Logical; project multi-way cluster covariance onto the
+positive semi-definite cone? Default \code{TRUE}.}
+
+\item{weights}{Optional non-negative observation weight vector (or column
+name in \code{data}) for WLS.}
+
+\item{nested_fe_dof_adjust}{Logical; exclude fixed effects strictly nested
+inside clustering dimensions from cluster SSC DOF? Default \code{TRUE}.}
+
+\item{hdfe_tol}{Relative convergence tolerance for HDFE CG alternating
+projections (default \code{1e-10}).}
+
+\item{hdfe_max_iter}{Maximum CG iterations per demeaned column (default
+\code{10000L}).}
+
+\item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
 }
 \value{
 An S3 object of class \code{c("so_feols", "so_fit")}.

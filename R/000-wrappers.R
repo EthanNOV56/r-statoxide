@@ -38,6 +38,16 @@ NULL
 }
 
 
+`rs_bayes_bfmi_per_chain` <- function(`energies`) {
+  .Call(savvy_rs_bayes_bfmi_per_chain__impl, `energies`)
+}
+
+
+`rs_bayes_compare_models` <- function(`models`, `method`, `n_boot`, `seed`) {
+  .Call(savvy_rs_bayes_compare_models__impl, `models`, `method`, `n_boot`, `seed`)
+}
+
+
 `rs_bayes_ess_bulk` <- function(`chains`) {
   .Call(savvy_rs_bayes_ess_bulk__impl, `chains`)
 }
@@ -45,6 +55,31 @@ NULL
 
 `rs_bayes_ess_tail` <- function(`chains`) {
   .Call(savvy_rs_bayes_ess_tail__impl, `chains`)
+}
+
+
+`rs_bayes_eti` <- function(`samples`, `prob`) {
+  .Call(savvy_rs_bayes_eti__impl, `samples`, `prob`)
+}
+
+
+`rs_bayes_factor` <- function(`log_z_1`, `log_z_0`) {
+  .Call(savvy_rs_bayes_factor__impl, `log_z_1`, `log_z_0`)
+}
+
+
+`rs_bayes_fit_hierarchical_normal` <- function(`y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`) {
+  .savvy_wrap_BayesIdataHandle(.Call(savvy_rs_bayes_fit_hierarchical_normal__impl, `y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`))
+}
+
+
+`rs_bayes_hdi` <- function(`samples`, `prob`) {
+  .Call(savvy_rs_bayes_hdi__impl, `samples`, `prob`)
+}
+
+
+`rs_bayes_hierarchical_normal_model` <- function(`y`, `sigma`, `centered`, `mu_prior_loc` = NULL, `mu_prior_scale` = NULL, `tau_prior_scale` = NULL) {
+  .savvy_wrap_BayesCompiledModelHandle(.Call(savvy_rs_bayes_hierarchical_normal_model__impl, `y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`))
 }
 
 
@@ -58,13 +93,33 @@ NULL
 }
 
 
+`rs_bayes_mcse_mean` <- function(`chains`) {
+  .Call(savvy_rs_bayes_mcse_mean__impl, `chains`)
+}
+
+
+`rs_bayes_mcse_sd` <- function(`chains`) {
+  .Call(savvy_rs_bayes_mcse_sd__impl, `chains`)
+}
+
+
 `rs_bayes_psis_loo` <- function(`log_lik`) {
   .Call(savvy_rs_bayes_psis_loo__impl, `log_lik`)
 }
 
 
+`rs_bayes_psis_smooth_log_weights` <- function(`log_weights`, `r_eff`) {
+  .Call(savvy_rs_bayes_psis_smooth_log_weights__impl, `log_weights`, `r_eff`)
+}
+
+
 `rs_bayes_rhat` <- function(`chains`) {
   .Call(savvy_rs_bayes_rhat__impl, `chains`)
+}
+
+
+`rs_bayes_savage_dickey_bf` <- function(`posterior_draws`, `prior_density_at_null`, `null_value`) {
+  .Call(savvy_rs_bayes_savage_dickey_bf__impl, `posterior_draws`, `prior_density_at_null`, `null_value`)
 }
 
 
@@ -138,6 +193,16 @@ NULL
 }
 
 
+`rs_infer_ess_basic_matrix` <- function(`draws`) {
+  .Call(savvy_rs_infer_ess_basic_matrix__impl, `draws`)
+}
+
+
+`rs_infer_hac_mean_test` <- function(`x`, `kernel`, `small_sample_adjust`, `lags` = NULL, `bandwidth` = NULL, `auto` = NULL) {
+  .Call(savvy_rs_infer_hac_mean_test__impl, `x`, `kernel`, `small_sample_adjust`, `lags`, `bandwidth`, `auto`)
+}
+
+
 `rs_linalg_cholesky_solve` <- function(`a`, `b`) {
   .Call(savvy_rs_linalg_cholesky_solve__impl, `a`, `b`)
 }
@@ -193,8 +258,8 @@ NULL
 }
 
 
-`rs_multivar_sem` <- function(`syntax`, `data`, `col_names`, `std_lv`) {
-  .Call(savvy_rs_multivar_sem__impl, `syntax`, `data`, `col_names`, `std_lv`)
+`rs_multivar_sem` <- function(`syntax`, `data`, `col_names`, `estimator`, `se`, `std_lv`) {
+  .Call(savvy_rs_multivar_sem__impl, `syntax`, `data`, `col_names`, `estimator`, `se`, `std_lv`)
 }
 
 
@@ -260,6 +325,346 @@ NULL
 
 `rs_optim_solve_quantile_lp` <- function(`x`, `y`, `tau`, `max_iter`, `tol`) {
   .Call(savvy_rs_optim_solve_quantile_lp__impl, `x`, `y`, `tau`, `max_iter`, `tol`)
+}
+
+
+`rs_panel_augmented_synth` <- function(`y_panel`, `treated_unit`, `treat_time`, `scm_ridge`, `ipm_tol`, `lambda` = NULL) {
+  .Call(savvy_rs_panel_augmented_synth__impl, `y_panel`, `treated_unit`, `treat_time`, `scm_ridge`, `ipm_tol`, `lambda`)
+}
+
+
+`rs_panel_between` <- function(`y`, `x`, `entity_ids`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .Call(savvy_rs_panel_between__impl, `y`, `x`, `entity_ids`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names`, `cluster`, `time_ids`, `lags`)
+}
+
+
+`rs_panel_borusyak_imputation` <- function(`y`, `unit_id`, `time_id`, `first_treat`, `hdfe_tol`, `hdfe_max_iter`, `level`) {
+  .Call(savvy_rs_panel_borusyak_imputation__impl, `y`, `unit_id`, `time_id`, `first_treat`, `hdfe_tol`, `hdfe_max_iter`, `level`)
+}
+
+
+`rs_panel_dynamic_gmm` <- function(`y`, `entity_ids`, `time_ids`, `method`, `lags_y`, `two_step`, `windmeijer`, `collapse`, `level`, `x_exog` = NULL, `max_iv_lags` = NULL, `exog_names` = NULL) {
+  .Call(savvy_rs_panel_dynamic_gmm__impl, `y`, `entity_ids`, `time_ids`, `method`, `lags_y`, `two_step`, `windmeijer`, `collapse`, `level`, `x_exog`, `max_iv_lags`, `exog_names`)
+}
+
+
+`rs_panel_event_study` <- function(`y`, `unit_id`, `time_id`, `first_treat`, `ref_period`, `cluster_by_unit`, `level`, `min_event` = NULL, `max_event` = NULL) {
+  .Call(savvy_rs_panel_event_study__impl, `y`, `unit_id`, `time_id`, `first_treat`, `ref_period`, `cluster_by_unit`, `level`, `min_event`, `max_event`)
+}
+
+
+`rs_panel_fama_macbeth` <- function(`returns`, `factors`, `se_method`, `include_intercept`, `level`, `time_ids` = NULL, `hac_lags` = NULL, `factor_names` = NULL) {
+  .Call(savvy_rs_panel_fama_macbeth__impl, `returns`, `factors`, `se_method`, `include_intercept`, `level`, `time_ids`, `hac_lags`, `factor_names`)
+}
+
+
+`rs_panel_first_difference` <- function(`y`, `x`, `entity_ids`, `time_ids`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `require_consecutive`, `level`, `col_names` = NULL, `cluster` = NULL, `lags` = NULL) {
+  .Call(savvy_rs_panel_first_difference__impl, `y`, `x`, `entity_ids`, `time_ids`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `require_consecutive`, `level`, `col_names`, `cluster`, `lags`)
+}
+
+
+`rs_panel_hausman_test` <- function(`fe_beta`, `fe_vcov`, `re_beta`, `re_vcov`) {
+  .Call(savvy_rs_panel_hausman_test__impl, `fe_beta`, `fe_vcov`, `re_beta`, `re_vcov`)
+}
+
+
+`rs_panel_honest_did` <- function(`beta_hat`, `vcov`, `n_pre`, `l_vec`, `method`, `m_bar`, `m`, `level`) {
+  .Call(savvy_rs_panel_honest_did__impl, `beta_hat`, `vcov`, `n_pre`, `l_vec`, `method`, `m_bar`, `m`, `level`)
+}
+
+
+`rs_panel_iv_c_statistic` <- function(`y`, `x_endog`, `z_excl`, `suspect_indices`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `level`, `x_exog` = NULL, `fe_groups` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .Call(savvy_rs_panel_iv_c_statistic__impl, `y`, `x_endog`, `z_excl`, `suspect_indices`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `level`, `x_exog`, `fe_groups`, `cluster`, `time_ids`, `lags`, `weights`)
+}
+
+
+`rs_panel_iv_endogeneity_c_statistic` <- function(`y`, `x_endog`, `z_excl`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `level`, `x_exog` = NULL, `tested_endog_indices` = NULL, `fe_groups` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .Call(savvy_rs_panel_iv_endogeneity_c_statistic__impl, `y`, `x_endog`, `z_excl`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `level`, `x_exog`, `tested_endog_indices`, `fe_groups`, `cluster`, `time_ids`, `lags`, `weights`)
+}
+
+
+`rs_panel_pesaran_cd_test` <- function(`residuals`, `entity_ids`, `time_ids`) {
+  .Call(savvy_rs_panel_pesaran_cd_test__impl, `residuals`, `entity_ids`, `time_ids`)
+}
+
+
+`rs_panel_pooled_ols` <- function(`y`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .Call(savvy_rs_panel_pooled_ols__impl, `y`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names`, `cluster`, `time_ids`, `lags`)
+}
+
+
+`rs_panel_random_effects` <- function(`y`, `x`, `entity_ids`, `method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .Call(savvy_rs_panel_random_effects__impl, `y`, `x`, `entity_ids`, `method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `col_names`, `cluster`, `time_ids`, `lags`)
+}
+
+
+`rs_panel_rdd_density_test` <- function(`running_var`, `cutoff`) {
+  .Call(savvy_rs_panel_rdd_density_test__impl, `running_var`, `cutoff`)
+}
+
+
+`rs_panel_sun_abraham` <- function(`y`, `unit_id`, `time_id`, `first_treat`, `ref_period`, `cluster_by_unit`, `level`) {
+  .Call(savvy_rs_panel_sun_abraham__impl, `y`, `unit_id`, `time_id`, `first_treat`, `ref_period`, `cluster_by_unit`, `level`)
+}
+
+
+`rs_panel_sur` <- function(`equations`, `iterated`, `debiased_sigma`, `max_iter`, `tol`, `level`) {
+  .Call(savvy_rs_panel_sur__impl, `equations`, `iterated`, `debiased_sigma`, `max_iter`, `tol`, `level`)
+}
+
+
+`rs_panel_synthetic_did` <- function(`y_panel`, `treated_units`, `treat_time`, `se_method`, `n_reps`, `seed`, `level`, `ipm_tol`, `zeta_unit` = NULL, `zeta_time` = NULL) {
+  .Call(savvy_rs_panel_synthetic_did__impl, `y_panel`, `treated_units`, `treat_time`, `se_method`, `n_reps`, `seed`, `level`, `ipm_tol`, `zeta_unit`, `zeta_time`)
+}
+
+
+`rs_panel_three_sls` <- function(`equations`, `instruments`, `iterated`, `debiased_sigma`, `max_iter`, `tol`, `level`) {
+  .Call(savvy_rs_panel_three_sls__impl, `equations`, `instruments`, `iterated`, `debiased_sigma`, `max_iter`, `tol`, `level`)
+}
+
+
+`rs_reg_anova_lm_nested` <- function(`x_models`, `y`) {
+  .Call(savvy_rs_reg_anova_lm_nested__impl, `x_models`, `y`)
+}
+
+
+`rs_reg_breusch_godfrey_test` <- function(`x`, `resid`, `nlags`) {
+  .Call(savvy_rs_reg_breusch_godfrey_test__impl, `x`, `resid`, `nlags`)
+}
+
+
+`rs_reg_breusch_pagan_test` <- function(`x`, `resid`) {
+  .Call(savvy_rs_reg_breusch_pagan_test__impl, `x`, `resid`)
+}
+
+
+`rs_reg_chow_test` <- function(`x`, `y`, `split_idx`) {
+  .Call(savvy_rs_reg_chow_test__impl, `x`, `y`, `split_idx`)
+}
+
+
+`rs_reg_compute_cr2_vcov` <- function(`x`, `resid`, `clusters`, `weights` = NULL) {
+  .Call(savvy_rs_reg_compute_cr2_vcov__impl, `x`, `resid`, `clusters`, `weights`)
+}
+
+
+`rs_reg_compute_sandwich_vcov` <- function(`x`, `resid`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL) {
+  .Call(savvy_rs_reg_compute_sandwich_vcov__impl, `x`, `resid`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `clusters`, `time_ids`, `hac_lags`, `weights`)
+}
+
+
+`rs_reg_compute_sandwich_vcov_from_scores` <- function(`bread`, `scores`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `df_resid` = NULL, `hat_diag` = NULL, `sigma2` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL) {
+  .Call(savvy_rs_reg_compute_sandwich_vcov_from_scores__impl, `bread`, `scores`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `df_resid`, `hat_diag`, `sigma2`, `clusters`, `time_ids`, `hac_lags`, `weights`)
+}
+
+
+`rs_reg_delta_method` <- function(`params`, `vcov`, `g_vals`, `jac_mat`, `alpha`) {
+  .Call(savvy_rs_reg_delta_method__impl, `params`, `vcov`, `g_vals`, `jac_mat`, `alpha`)
+}
+
+
+`rs_reg_durbin_watson` <- function(`resid`) {
+  .Call(savvy_rs_reg_durbin_watson__impl, `resid`)
+}
+
+
+`rs_reg_fit_beta_reg` <- function(`x`, `y`, `link`, `max_iter`, `tol`, `alpha`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_beta_reg__impl, `x`, `y`, `link`, `max_iter`, `tol`, `alpha`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_debiased_lasso` <- function(`x`, `y`, `fit_intercept`, `n_folds`, `seed`, `alpha`, `lambda_init` = NULL, `lambda_nodewise` = NULL, `col_names` = NULL) {
+  .Call(savvy_rs_reg_fit_debiased_lasso__impl, `x`, `y`, `fit_intercept`, `n_folds`, `seed`, `alpha`, `lambda_init`, `lambda_nodewise`, `col_names`)
+}
+
+
+`rs_reg_fit_elastic_net_cv` <- function(`x`, `y`, `alpha`, `n_folds`, `seed`, `fit_intercept`, `non_negative`, `tol`, `max_iter`, `lambdas` = NULL) {
+  .Call(savvy_rs_reg_fit_elastic_net_cv__impl, `x`, `y`, `alpha`, `n_folds`, `seed`, `fit_intercept`, `non_negative`, `tol`, `max_iter`, `lambdas`)
+}
+
+
+`rs_reg_fit_gam` <- function(`x_smooths`, `y`, `family`, `n_basis`, `degree`, `max_iter`, `tol`, `link` = NULL, `lambdas` = NULL, `x_new` = NULL, `link_power` = NULL) {
+  .Call(savvy_rs_reg_fit_gam__impl, `x_smooths`, `y`, `family`, `n_basis`, `degree`, `max_iter`, `tol`, `link`, `lambdas`, `x_new`, `link_power`)
+}
+
+
+`rs_reg_fit_gee` <- function(`x`, `y`, `groups`, `family`, `corr_kind`, `max_iter`, `tol`, `link` = NULL, `col_names` = NULL, `x_new` = NULL, `link_power` = NULL) {
+  .Call(savvy_rs_reg_fit_gee__impl, `x`, `y`, `groups`, `family`, `corr_kind`, `max_iter`, `tol`, `link`, `col_names`, `x_new`, `link_power`)
+}
+
+
+`rs_reg_fit_glmm` <- function(`x`, `y`, `groups`, `family`, `n_agq`, `col_names` = NULL) {
+  .Call(savvy_rs_reg_fit_glmm__impl, `x`, `y`, `groups`, `family`, `n_agq`, `col_names`)
+}
+
+
+`rs_reg_fit_gls` <- function(`x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_gls__impl, `x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`)
+}
+
+
+`rs_reg_fit_glsar` <- function(`x`, `y`, `rho_order`, `max_iter`, `tol`) {
+  .Call(savvy_rs_reg_fit_glsar__impl, `x`, `y`, `rho_order`, `max_iter`, `tol`)
+}
+
+
+`rs_reg_fit_heckman` <- function(`x_outcome`, `z_select`, `y_outcome`, `selected`, `col_names` = NULL) {
+  .Call(savvy_rs_reg_fit_heckman__impl, `x_outcome`, `z_select`, `y_outcome`, `selected`, `col_names`)
+}
+
+
+`rs_reg_fit_hurdle` <- function(`x_count`, `y`, `kind`, `ridge`, `x_zero` = NULL, `x_new` = NULL, `x_zero_new` = NULL) {
+  .Call(savvy_rs_reg_fit_hurdle__impl, `x_count`, `y`, `kind`, `ridge`, `x_zero`, `x_new`, `x_zero_new`)
+}
+
+
+`rs_reg_fit_kernel_reg` <- function(`x`, `y`, `kind`, `kernel`, `x_eval` = NULL, `bandwidth` = NULL) {
+  .Call(savvy_rs_reg_fit_kernel_reg__impl, `x`, `y`, `kind`, `kernel`, `x_eval`, `bandwidth`)
+}
+
+
+`rs_reg_fit_lmm` <- function(`x`, `y`, `z`, `groups`, `reml`, `col_names` = NULL) {
+  .Call(savvy_rs_reg_fit_lmm__impl, `x`, `y`, `z`, `groups`, `reml`, `col_names`)
+}
+
+
+`rs_reg_fit_logit` <- function(`x`, `y`, `ridge`, `compute_ame`, `compute_mem`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_logit__impl, `x`, `y`, `ridge`, `compute_ame`, `compute_mem`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_mm` <- function(`x`, `y`, `seed`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_mm__impl, `x`, `y`, `seed`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_mnlogit` <- function(`x`, `y_classes`, `ridge`, `n_classes` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_mnlogit__impl, `x`, `y_classes`, `ridge`, `n_classes`, `x_new`)
+}
+
+
+`rs_reg_fit_negbin` <- function(`x`, `y`, `ridge`, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_negbin__impl, `x`, `y`, `ridge`, `x_new`)
+}
+
+
+`rs_reg_fit_ordered` <- function(`x`, `y_levels`, `link`, `ridge`, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_ordered__impl, `x`, `y_levels`, `link`, `ridge`, `x_new`)
+}
+
+
+`rs_reg_fit_penalized_logit` <- function(`x`, `y`, `lam`, `alpha`, `fit_intercept`, `max_iter`, `tol`, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_penalized_logit__impl, `x`, `y`, `lam`, `alpha`, `fit_intercept`, `max_iter`, `tol`, `x_new`)
+}
+
+
+`rs_reg_fit_probit` <- function(`x`, `y`, `ridge`, `compute_ame`, `compute_mem`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_probit__impl, `x`, `y`, `ridge`, `compute_ame`, `compute_mem`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_quantreg` <- function(`x`, `y`, `tau`, `se_method`, `n_boot`, `seed`, `tol`, `max_iter`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_quantreg__impl, `x`, `y`, `tau`, `se_method`, `n_boot`, `seed`, `tol`, `max_iter`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_quantreg_multi` <- function(`x`, `y`, `taus`, `se_method`, `n_boot`, `seed`, `tol`, `max_iter`, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_quantreg_multi__impl, `x`, `y`, `taus`, `se_method`, `n_boot`, `seed`, `tol`, `max_iter`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_recursive_ls` <- function(`x`, `y`) {
+  .Call(savvy_rs_reg_fit_recursive_ls__impl, `x`, `y`)
+}
+
+
+`rs_reg_fit_restricted_ls` <- function(`x`, `y`, `r_mat`, `q_vec`) {
+  .Call(savvy_rs_reg_fit_restricted_ls__impl, `x`, `y`, `r_mat`, `q_vec`)
+}
+
+
+`rs_reg_fit_ridge_cv` <- function(`x`, `y`, `criterion`, `fit_intercept`, `non_negative`, `lambdas` = NULL) {
+  .Call(savvy_rs_reg_fit_ridge_cv__impl, `x`, `y`, `criterion`, `fit_intercept`, `non_negative`, `lambdas`)
+}
+
+
+`rs_reg_fit_rlm` <- function(`x`, `y`, `norm`, `cov_type`, `scale_estimator`, `update_scale`, `max_iter`, `tol`, `tuning` = NULL, `col_names` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_rlm__impl, `x`, `y`, `norm`, `cov_type`, `scale_estimator`, `update_scale`, `max_iter`, `tol`, `tuning`, `col_names`, `x_new`)
+}
+
+
+`rs_reg_fit_rolling_ols` <- function(`x`, `y`, `window`, `missing`, `weights` = NULL, `min_n_obs` = NULL) {
+  .Call(savvy_rs_reg_fit_rolling_ols__impl, `x`, `y`, `window`, `missing`, `weights`, `min_n_obs`)
+}
+
+
+`rs_reg_fit_smoothing_spline` <- function(`x`, `y`, `lam` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_smoothing_spline__impl, `x`, `y`, `lam`, `x_new`)
+}
+
+
+`rs_reg_fit_tobit` <- function(`x`, `y`, `ridge`, `lower_bound` = NULL, `upper_bound` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_tobit__impl, `x`, `y`, `ridge`, `lower_bound`, `upper_bound`, `x_new`)
+}
+
+
+`rs_reg_fit_wls` <- function(`x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL) {
+  .Call(savvy_rs_reg_fit_wls__impl, `x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`)
+}
+
+
+`rs_reg_fit_zero_inflated` <- function(`x_count`, `y`, `kind`, `ridge`, `x_inflate` = NULL, `x_new` = NULL, `x_inflate_new` = NULL) {
+  .Call(savvy_rs_reg_fit_zero_inflated__impl, `x_count`, `y`, `kind`, `ridge`, `x_inflate`, `x_new`, `x_inflate_new`)
+}
+
+
+`rs_reg_goldfeld_quandt_test` <- function(`x`, `y`, `split_frac`) {
+  .Call(savvy_rs_reg_goldfeld_quandt_test__impl, `x`, `y`, `split_frac`)
+}
+
+
+`rs_reg_likelihood_ratio_test` <- function(`ll_full`, `ll_restricted`, `df_diff`) {
+  .Call(savvy_rs_reg_likelihood_ratio_test__impl, `ll_full`, `ll_restricted`, `df_diff`)
+}
+
+
+`rs_reg_lowess` <- function(`x`, `y`, `frac`, `iters`, `degree`) {
+  .Call(savvy_rs_reg_lowess__impl, `x`, `y`, `frac`, `iters`, `degree`)
+}
+
+
+`rs_reg_ols_influence_diagnostics` <- function(`x`, `y`, `weights` = NULL) {
+  .Call(savvy_rs_reg_ols_influence_diagnostics__impl, `x`, `y`, `weights`)
+}
+
+
+`rs_reg_ramsey_reset_test` <- function(`x`, `y`, `max_power`) {
+  .Call(savvy_rs_reg_ramsey_reset_test__impl, `x`, `y`, `max_power`)
+}
+
+
+`rs_reg_solve_ridge_gram` <- function(`xtx`, `xty`, `n`, `lam`, `non_negative`, `x_mean` = NULL, `y_mean` = NULL) {
+  .Call(savvy_rs_reg_solve_ridge_gram__impl, `xtx`, `xty`, `n`, `lam`, `non_negative`, `x_mean`, `y_mean`)
+}
+
+
+`rs_reg_solve_ridge_gram_path` <- function(`xtx`, `xty`, `n`, `lambdas`, `non_negative`, `x_mean` = NULL, `y_mean` = NULL) {
+  .Call(savvy_rs_reg_solve_ridge_gram_path__impl, `xtx`, `xty`, `n`, `lambdas`, `non_negative`, `x_mean`, `y_mean`)
+}
+
+
+`rs_reg_theil_sen_1d` <- function(`x`, `y`, `alpha`) {
+  .Call(savvy_rs_reg_theil_sen_1d__impl, `x`, `y`, `alpha`)
+}
+
+
+`rs_reg_white_test` <- function(`x`, `resid`) {
+  .Call(savvy_rs_reg_white_test__impl, `x`, `resid`)
+}
+
+
+`rs_reg_wild_cluster_bootstrap` <- function(`x`, `y`, `clusters`, `coef_idx`, `null_val`, `n_boot`, `seed`, `weight`, `small_sample_correction`) {
+  .Call(savvy_rs_reg_wild_cluster_bootstrap__impl, `x`, `y`, `clusters`, `coef_idx`, `null_val`, `n_boot`, `seed`, `weight`, `small_sample_correction`)
 }
 
 
@@ -403,8 +808,28 @@ NULL
 }
 
 
-`rs_survival_logrank_test` <- function(`time`, `event`, `group`, `weight`, `strata` = NULL) {
-  .Call(savvy_rs_survival_logrank_test__impl, `time`, `event`, `group`, `weight`, `strata`)
+`rs_survival_integrated_brier_score` <- function(`train_time`, `train_event`, `test_time`, `test_event`, `survival_probs`, `times`) {
+  .Call(savvy_rs_survival_integrated_brier_score__impl, `train_time`, `train_event`, `test_time`, `test_event`, `survival_probs`, `times`)
+}
+
+
+`rs_survival_ipcw_brier_score` <- function(`train_time`, `train_event`, `test_time`, `test_event`, `survival_probs`, `time`) {
+  .Call(savvy_rs_survival_ipcw_brier_score__impl, `train_time`, `train_event`, `test_time`, `test_event`, `survival_probs`, `time`)
+}
+
+
+`rs_survival_logrank_test` <- function(`time`, `event`, `group`, `weight`, `rho`, `gamma`, `strata` = NULL) {
+  .Call(savvy_rs_survival_logrank_test__impl, `time`, `event`, `group`, `weight`, `rho`, `gamma`, `strata`)
+}
+
+
+`rs_survival_logrank_trend_test` <- function(`time`, `event`, `group`, `weight`, `rho`, `gamma`, `scores` = NULL, `strata` = NULL) {
+  .Call(savvy_rs_survival_logrank_trend_test__impl, `time`, `event`, `group`, `weight`, `rho`, `gamma`, `scores`, `strata`)
+}
+
+
+`rs_survival_time_dependent_auc` <- function(`train_time`, `train_event`, `test_time`, `test_event`, `risk_scores`, `time`) {
+  .Call(savvy_rs_survival_time_dependent_auc__impl, `train_time`, `train_event`, `test_time`, `test_event`, `risk_scores`, `time`)
 }
 
 
@@ -541,12 +966,12 @@ class(`AalenJohansenHandle`) <- c("statoxide::AalenJohansenHandle__bundle", "sav
 
 ### associated functions for AftHandle
 
-`AftHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights` = NULL) {
-  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights`))
+`AftHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights` = NULL, `knots` = NULL) {
+  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights`, `knots`))
 }
 
-`AftHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights` = NULL, `col_names` = NULL) {
-  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_matrix__impl, `x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights`, `col_names`))
+`AftHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights` = NULL, `col_names` = NULL, `knots` = NULL) {
+  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_matrix__impl, `x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights`, `col_names`, `knots`))
 }
 
 
@@ -655,7 +1080,165 @@ class(`ArimaHandle`) <- c("statoxide::ArimaHandle__bundle", "savvy_statoxide__se
   cat('statoxide::ArimaHandle\n')
 }
 
+### wrapper functions for BayesCompiledModelHandle
+
+`BayesCompiledModelHandle_constrain_draw` <- function(self) {
+  function(`z`) {
+    .Call(savvy_BayesCompiledModelHandle_constrain_draw__impl, `self`, `z`)
+  }
+}
+
+`BayesCompiledModelHandle_eval_logp` <- function(self) {
+  function(`z`) {
+    .Call(savvy_BayesCompiledModelHandle_eval_logp__impl, `self`, `z`)
+  }
+}
+
+`BayesCompiledModelHandle_eval_logp_and_grad` <- function(self) {
+  function(`z`) {
+    .Call(savvy_BayesCompiledModelHandle_eval_logp_and_grad__impl, `self`, `z`)
+  }
+}
+
+`BayesCompiledModelHandle_fit_advi` <- function(self) {
+  function(`mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_fit_advi__impl, `self`, `mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_fit_laplace` <- function(self) {
+  function(`max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_fit_laplace__impl, `self`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_fit_pathfinder` <- function(self) {
+  function(`n_paths`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_fit_pathfinder__impl, `self`, `n_paths`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_n_obs` <- function(self) {
+  function() {
+    .Call(savvy_BayesCompiledModelHandle_n_obs__impl, `self`)
+  }
+}
+
+`BayesCompiledModelHandle_obs_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesCompiledModelHandle_obs_names__impl, `self`)
+  }
+}
+
+`BayesCompiledModelHandle_param_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesCompiledModelHandle_param_names__impl, `self`)
+  }
+}
+
+`BayesCompiledModelHandle_sample_hmc` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_sample_metropolis` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_metropolis__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_sample_nuts` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_sample_posterior_predictive` <- function(self) {
+  function(`idata`, `seed`) {
+    `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+    .Call(savvy_BayesCompiledModelHandle_sample_posterior_predictive__impl, `self`, `idata`, `seed`)
+  }
+}
+
+`BayesCompiledModelHandle_sample_prior_predictive` <- function(self) {
+  function(`n_draws`, `seed`) {
+    .Call(savvy_BayesCompiledModelHandle_sample_prior_predictive__impl, `self`, `n_draws`, `seed`)
+  }
+}
+
+`BayesCompiledModelHandle_sample_slice` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_slice__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_sample_smc` <- function(self) {
+  function(`n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_smc__impl, `self`, `n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_unconstrained_dim` <- function(self) {
+  function() {
+    .Call(savvy_BayesCompiledModelHandle_unconstrained_dim__impl, `self`)
+  }
+}
+
+`BayesCompiledModelHandle_unconstrained_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesCompiledModelHandle_unconstrained_names__impl, `self`)
+  }
+}
+
+`.savvy_wrap_BayesCompiledModelHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`constrain_draw` <- `BayesCompiledModelHandle_constrain_draw`(ptr)
+  e$`eval_logp` <- `BayesCompiledModelHandle_eval_logp`(ptr)
+  e$`eval_logp_and_grad` <- `BayesCompiledModelHandle_eval_logp_and_grad`(ptr)
+  e$`fit_advi` <- `BayesCompiledModelHandle_fit_advi`(ptr)
+  e$`fit_laplace` <- `BayesCompiledModelHandle_fit_laplace`(ptr)
+  e$`fit_pathfinder` <- `BayesCompiledModelHandle_fit_pathfinder`(ptr)
+  e$`n_obs` <- `BayesCompiledModelHandle_n_obs`(ptr)
+  e$`obs_names` <- `BayesCompiledModelHandle_obs_names`(ptr)
+  e$`param_names` <- `BayesCompiledModelHandle_param_names`(ptr)
+  e$`sample_hmc` <- `BayesCompiledModelHandle_sample_hmc`(ptr)
+  e$`sample_metropolis` <- `BayesCompiledModelHandle_sample_metropolis`(ptr)
+  e$`sample_nuts` <- `BayesCompiledModelHandle_sample_nuts`(ptr)
+  e$`sample_posterior_predictive` <- `BayesCompiledModelHandle_sample_posterior_predictive`(ptr)
+  e$`sample_prior_predictive` <- `BayesCompiledModelHandle_sample_prior_predictive`(ptr)
+  e$`sample_slice` <- `BayesCompiledModelHandle_sample_slice`(ptr)
+  e$`sample_smc` <- `BayesCompiledModelHandle_sample_smc`(ptr)
+  e$`unconstrained_dim` <- `BayesCompiledModelHandle_unconstrained_dim`(ptr)
+  e$`unconstrained_names` <- `BayesCompiledModelHandle_unconstrained_names`(ptr)
+
+  class(e) <- c("statoxide::BayesCompiledModelHandle", "BayesCompiledModelHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`BayesCompiledModelHandle` <- new.env(parent = emptyenv())
+
+### associated functions for BayesCompiledModelHandle
+
+
+
+class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::BayesCompiledModelHandle__bundle` <- function(x, ...) {
+  cat('statoxide::BayesCompiledModelHandle\n')
+}
+
 ### wrapper functions for BayesIdataHandle
+
+`BayesIdataHandle_bfmi` <- function(self) {
+  function() {
+    .Call(savvy_BayesIdataHandle_bfmi__impl, `self`)
+  }
+}
 
 `BayesIdataHandle_diagnostics` <- function(self) {
   function() {
@@ -702,6 +1285,7 @@ class(`ArimaHandle`) <- c("statoxide::ArimaHandle__bundle", "savvy_statoxide__se
 `.savvy_wrap_BayesIdataHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`bfmi` <- `BayesIdataHandle_bfmi`(ptr)
   e$`diagnostics` <- `BayesIdataHandle_diagnostics`(ptr)
   e$`draws_matrix` <- `BayesIdataHandle_draws_matrix`(ptr)
   e$`log_likelihood` <- `BayesIdataHandle_log_likelihood`(ptr)
@@ -731,15 +1315,33 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 
 ### wrapper functions for BayesModelHandle
 
+`BayesModelHandle_add_potential` <- function(self) {
+  function(`name`, `logp_var`) {
+    invisible(.Call(savvy_BayesModelHandle_add_potential__impl, `self`, `name`, `logp_var`))
+  }
+}
+
 `BayesModelHandle_beta` <- function(self) {
   function(`name`, `alpha`, `beta`) {
     .Call(savvy_BayesModelHandle_beta__impl, `self`, `name`, `alpha`, `beta`)
   }
 }
 
+`BayesModelHandle_beta_vec` <- function(self) {
+  function(`name`, `dim`, `alpha`, `beta`) {
+    .Call(savvy_BayesModelHandle_beta_vec__impl, `self`, `name`, `dim`, `alpha`, `beta`)
+  }
+}
+
 `BayesModelHandle_cauchy` <- function(self) {
   function(`name`, `loc`, `scale`) {
     .Call(savvy_BayesModelHandle_cauchy__impl, `self`, `name`, `loc`, `scale`)
+  }
+}
+
+`BayesModelHandle_compile` <- function(self) {
+  function() {
+    .savvy_wrap_BayesCompiledModelHandle(.Call(savvy_BayesModelHandle_compile__impl, `self`))
   }
 }
 
@@ -755,9 +1357,27 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_dirichlet_vars` <- function(self) {
+  function(`name`, `alpha`) {
+    .Call(savvy_BayesModelHandle_dirichlet_vars__impl, `self`, `name`, `alpha`)
+  }
+}
+
+`BayesModelHandle_dot` <- function(self) {
+  function(`name`, `lhs`, `rhs`) {
+    .Call(savvy_BayesModelHandle_dot__impl, `self`, `name`, `lhs`, `rhs`)
+  }
+}
+
 `BayesModelHandle_exponential` <- function(self) {
   function(`name`, `rate`) {
     .Call(savvy_BayesModelHandle_exponential__impl, `self`, `name`, `rate`)
+  }
+}
+
+`BayesModelHandle_exponential_vec` <- function(self) {
+  function(`name`, `dim`, `rate`) {
+    .Call(savvy_BayesModelHandle_exponential_vec__impl, `self`, `name`, `dim`, `rate`)
   }
 }
 
@@ -785,6 +1405,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_gamma_vec` <- function(self) {
+  function(`name`, `dim`, `shape`, `rate`) {
+    .Call(savvy_BayesModelHandle_gamma_vec__impl, `self`, `name`, `dim`, `shape`, `rate`)
+  }
+}
+
 `BayesModelHandle_half_cauchy` <- function(self) {
   function(`name`, `scale`) {
     .Call(savvy_BayesModelHandle_half_cauchy__impl, `self`, `name`, `scale`)
@@ -803,9 +1429,39 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_inverse_gamma` <- function(self) {
+  function(`name`, `shape`, `scale`) {
+    .Call(savvy_BayesModelHandle_inverse_gamma__impl, `self`, `name`, `shape`, `scale`)
+  }
+}
+
+`BayesModelHandle_laplace` <- function(self) {
+  function(`name`, `loc`, `scale`) {
+    .Call(savvy_BayesModelHandle_laplace__impl, `self`, `name`, `loc`, `scale`)
+  }
+}
+
+`BayesModelHandle_linear_combination` <- function(self) {
+  function(`name`, `weights`, `vars`) {
+    .Call(savvy_BayesModelHandle_linear_combination__impl, `self`, `name`, `weights`, `vars`)
+  }
+}
+
+`BayesModelHandle_lkj_cholesky` <- function(self) {
+  function(`name`, `dim`, `eta`) {
+    .Call(savvy_BayesModelHandle_lkj_cholesky__impl, `self`, `name`, `dim`, `eta`)
+  }
+}
+
 `BayesModelHandle_log_normal` <- function(self) {
   function(`name`, `mu`, `sigma`) {
     .Call(savvy_BayesModelHandle_log_normal__impl, `self`, `name`, `mu`, `sigma`)
+  }
+}
+
+`BayesModelHandle_logsumexp` <- function(self) {
+  function(`name`, `vars`) {
+    .Call(savvy_BayesModelHandle_logsumexp__impl, `self`, `name`, `vars`)
   }
 }
 
@@ -827,9 +1483,33 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_observe_bernoulli_logit` <- function(self) {
+  function(`name`, `logit_p`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_bernoulli_logit__impl, `self`, `name`, `logit_p`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_beta` <- function(self) {
+  function(`name`, `alpha`, `beta`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_beta__impl, `self`, `name`, `alpha`, `beta`, `y`))
+  }
+}
+
 `BayesModelHandle_observe_binomial` <- function(self) {
   function(`name`, `n_trials`, `p`, `k`) {
     invisible(.Call(savvy_BayesModelHandle_observe_binomial__impl, `self`, `name`, `n_trials`, `p`, `k`))
+  }
+}
+
+`BayesModelHandle_observe_exponential` <- function(self) {
+  function(`name`, `rate`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_exponential__impl, `self`, `name`, `rate`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_gamma` <- function(self) {
+  function(`name`, `shape`, `rate`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_gamma__impl, `self`, `name`, `shape`, `rate`, `y`))
   }
 }
 
@@ -851,15 +1531,57 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_observe_multinomial` <- function(self) {
+  function(`name`, `probs`, `counts`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_multinomial__impl, `self`, `name`, `probs`, `counts`))
+  }
+}
+
 `BayesModelHandle_observe_normal` <- function(self) {
   function(`name`, `mu`, `sigma`, `y`) {
     invisible(.Call(savvy_BayesModelHandle_observe_normal__impl, `self`, `name`, `mu`, `sigma`, `y`))
   }
 }
 
+`BayesModelHandle_observe_normal_known_sd` <- function(self) {
+  function(`name`, `mu`, `sigma`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_normal_known_sd__impl, `self`, `name`, `mu`, `sigma`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_normal_vec` <- function(self) {
+  function(`name`, `mu`, `sigma`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_normal_vec__impl, `self`, `name`, `mu`, `sigma`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_normal_vec_sd` <- function(self) {
+  function(`name`, `mu`, `sigma`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_normal_vec_sd__impl, `self`, `name`, `mu`, `sigma`, `y`))
+  }
+}
+
 `BayesModelHandle_observe_poisson` <- function(self) {
   function(`name`, `rate`, `y`) {
     invisible(.Call(savvy_BayesModelHandle_observe_poisson__impl, `self`, `name`, `rate`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_poisson_log` <- function(self) {
+  function(`name`, `log_rate`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_poisson_log__impl, `self`, `name`, `log_rate`, `y`))
+  }
+}
+
+`BayesModelHandle_observe_student_t` <- function(self) {
+  function(`name`, `df`, `loc`, `scale`, `y`) {
+    invisible(.Call(savvy_BayesModelHandle_observe_student_t__impl, `self`, `name`, `df`, `loc`, `scale`, `y`))
+  }
+}
+
+`BayesModelHandle_ordered_normal` <- function(self) {
+  function(`name`, `dim`, `mu`, `sigma`) {
+    .Call(savvy_BayesModelHandle_ordered_normal__impl, `self`, `name`, `dim`, `mu`, `sigma`)
   }
 }
 
@@ -875,9 +1597,21 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_sample_metropolis` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_metropolis__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`))
+  }
+}
+
 `BayesModelHandle_sample_nuts` <- function(self) {
   function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`) {
     .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesModelHandle_sample_slice` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_slice__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`))
   }
 }
 
@@ -893,6 +1627,18 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_student_t_vec` <- function(self) {
+  function(`name`, `dim`, `df`, `loc`, `scale`) {
+    .Call(savvy_BayesModelHandle_student_t_vec__impl, `self`, `name`, `dim`, `df`, `loc`, `scale`)
+  }
+}
+
+`BayesModelHandle_sum` <- function(self) {
+  function(`name`, `vars`) {
+    .Call(savvy_BayesModelHandle_sum__impl, `self`, `name`, `vars`)
+  }
+}
+
 `BayesModelHandle_uniform` <- function(self) {
   function(`name`, `low`, `high`) {
     .Call(savvy_BayesModelHandle_uniform__impl, `self`, `name`, `low`, `high`)
@@ -902,33 +1648,60 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 `.savvy_wrap_BayesModelHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`add_potential` <- `BayesModelHandle_add_potential`(ptr)
   e$`beta` <- `BayesModelHandle_beta`(ptr)
+  e$`beta_vec` <- `BayesModelHandle_beta_vec`(ptr)
   e$`cauchy` <- `BayesModelHandle_cauchy`(ptr)
+  e$`compile` <- `BayesModelHandle_compile`(ptr)
   e$`deterministic` <- `BayesModelHandle_deterministic`(ptr)
   e$`dirichlet` <- `BayesModelHandle_dirichlet`(ptr)
+  e$`dirichlet_vars` <- `BayesModelHandle_dirichlet_vars`(ptr)
+  e$`dot` <- `BayesModelHandle_dot`(ptr)
   e$`exponential` <- `BayesModelHandle_exponential`(ptr)
+  e$`exponential_vec` <- `BayesModelHandle_exponential_vec`(ptr)
   e$`fit_advi` <- `BayesModelHandle_fit_advi`(ptr)
   e$`fit_laplace` <- `BayesModelHandle_fit_laplace`(ptr)
   e$`fit_pathfinder` <- `BayesModelHandle_fit_pathfinder`(ptr)
   e$`gamma` <- `BayesModelHandle_gamma`(ptr)
+  e$`gamma_vec` <- `BayesModelHandle_gamma_vec`(ptr)
   e$`half_cauchy` <- `BayesModelHandle_half_cauchy`(ptr)
   e$`half_normal` <- `BayesModelHandle_half_normal`(ptr)
   e$`half_normal_vec` <- `BayesModelHandle_half_normal_vec`(ptr)
+  e$`inverse_gamma` <- `BayesModelHandle_inverse_gamma`(ptr)
+  e$`laplace` <- `BayesModelHandle_laplace`(ptr)
+  e$`linear_combination` <- `BayesModelHandle_linear_combination`(ptr)
+  e$`lkj_cholesky` <- `BayesModelHandle_lkj_cholesky`(ptr)
   e$`log_normal` <- `BayesModelHandle_log_normal`(ptr)
+  e$`logsumexp` <- `BayesModelHandle_logsumexp`(ptr)
   e$`normal` <- `BayesModelHandle_normal`(ptr)
   e$`normal_vec` <- `BayesModelHandle_normal_vec`(ptr)
   e$`observe_bernoulli` <- `BayesModelHandle_observe_bernoulli`(ptr)
+  e$`observe_bernoulli_logit` <- `BayesModelHandle_observe_bernoulli_logit`(ptr)
+  e$`observe_beta` <- `BayesModelHandle_observe_beta`(ptr)
   e$`observe_binomial` <- `BayesModelHandle_observe_binomial`(ptr)
+  e$`observe_exponential` <- `BayesModelHandle_observe_exponential`(ptr)
+  e$`observe_gamma` <- `BayesModelHandle_observe_gamma`(ptr)
   e$`observe_linear_bernoulli_logit` <- `BayesModelHandle_observe_linear_bernoulli_logit`(ptr)
   e$`observe_linear_normal` <- `BayesModelHandle_observe_linear_normal`(ptr)
   e$`observe_linear_poisson_log` <- `BayesModelHandle_observe_linear_poisson_log`(ptr)
+  e$`observe_multinomial` <- `BayesModelHandle_observe_multinomial`(ptr)
   e$`observe_normal` <- `BayesModelHandle_observe_normal`(ptr)
+  e$`observe_normal_known_sd` <- `BayesModelHandle_observe_normal_known_sd`(ptr)
+  e$`observe_normal_vec` <- `BayesModelHandle_observe_normal_vec`(ptr)
+  e$`observe_normal_vec_sd` <- `BayesModelHandle_observe_normal_vec_sd`(ptr)
   e$`observe_poisson` <- `BayesModelHandle_observe_poisson`(ptr)
+  e$`observe_poisson_log` <- `BayesModelHandle_observe_poisson_log`(ptr)
+  e$`observe_student_t` <- `BayesModelHandle_observe_student_t`(ptr)
+  e$`ordered_normal` <- `BayesModelHandle_ordered_normal`(ptr)
   e$`param_names` <- `BayesModelHandle_param_names`(ptr)
   e$`sample_hmc` <- `BayesModelHandle_sample_hmc`(ptr)
+  e$`sample_metropolis` <- `BayesModelHandle_sample_metropolis`(ptr)
   e$`sample_nuts` <- `BayesModelHandle_sample_nuts`(ptr)
+  e$`sample_slice` <- `BayesModelHandle_sample_slice`(ptr)
   e$`sample_smc` <- `BayesModelHandle_sample_smc`(ptr)
   e$`student_t` <- `BayesModelHandle_student_t`(ptr)
+  e$`student_t_vec` <- `BayesModelHandle_student_t_vec`(ptr)
+  e$`sum` <- `BayesModelHandle_sum`(ptr)
   e$`uniform` <- `BayesModelHandle_uniform`(ptr)
 
   class(e) <- c("statoxide::BayesModelHandle", "BayesModelHandle", "savvy_statoxide__sealed")
@@ -1019,8 +1792,8 @@ class(`BayesModelHandle`) <- c("statoxide::BayesModelHandle__bundle", "savvy_sta
   .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_did_cs__impl, `y`, `unit_id`, `time_id`, `first_treat`, `control_group`, `method`, `aggregation`, `n_boot`, `level`, `seed`, `covariates`))
 }
 
-`CausalFitHandle`$`fit_did_twfe` <- function(`y`, `treat`, `unit_id`, `time_id`, `vcov`, `x_cov` = NULL, `cluster` = NULL) {
-  .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_did_twfe__impl, `y`, `treat`, `unit_id`, `time_id`, `vcov`, `x_cov`, `cluster`))
+`CausalFitHandle`$`fit_did_twfe` <- function(`y`, `treat`, `unit_id`, `time_id`, `vcov`, `x_cov` = NULL, `cluster` = NULL, `lags` = NULL) {
+  .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_did_twfe__impl, `y`, `treat`, `unit_id`, `time_id`, `vcov`, `x_cov`, `cluster`, `lags`))
 }
 
 `CausalFitHandle`$`fit_dml_irm` <- function(`y`, `d`, `x`, `ml_g`, `ml_m`, `score`, `n_folds`, `n_rep`, `propensity_clip`, `level`, `seed`) {
@@ -1035,8 +1808,8 @@ class(`BayesModelHandle`) <- c("statoxide::BayesModelHandle__bundle", "savvy_sta
   .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_ipw__impl, `y`, `treat`, `x`, `estimand`, `propensity`, `stabilized`, `n_folds`, `propensity_clip`, `level`, `seed`))
 }
 
-`CausalFitHandle`$`fit_iv_2sls` <- function(`y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `level`, `x_exog` = NULL, `fe_groups` = NULL, `cluster` = NULL) {
-  .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_iv_2sls__impl, `y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `level`, `x_exog`, `fe_groups`, `cluster`))
+`CausalFitHandle`$`fit_iv_2sls` <- function(`y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `level`, `fuller_alpha`, `x_exog` = NULL, `fe_groups` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .savvy_wrap_CausalFitHandle(.Call(savvy_CausalFitHandle_fit_iv_2sls__impl, `y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `level`, `fuller_alpha`, `x_exog`, `fe_groups`, `cluster`, `time_ids`, `lags`))
 }
 
 `CausalFitHandle`$`fit_psm` <- function(`y`, `treat`, `x`, `estimand`, `metric`, `n_neighbors`, `bias_adjustment`, `level`, `caliper` = NULL, `propensity_scores` = NULL) {
@@ -1366,8 +2139,8 @@ class(`CoxPhHandle`) <- c("statoxide::CoxPhHandle__bundle", "savvy_statoxide__se
 
 ### associated functions for DecisionTreeClfHandle
 
-`DecisionTreeClfHandle`$`fit` <- function(`x`, `y`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `seed`, `max_features` = NULL, `weights` = NULL) {
-  .savvy_wrap_DecisionTreeClfHandle(.Call(savvy_DecisionTreeClfHandle_fit__impl, `x`, `y`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `seed`, `max_features`, `weights`))
+`DecisionTreeClfHandle`$`fit` <- function(`x`, `y`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `criterion`, `seed`, `max_features` = NULL, `weights` = NULL) {
+  .savvy_wrap_DecisionTreeClfHandle(.Call(savvy_DecisionTreeClfHandle_fit__impl, `x`, `y`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `criterion`, `seed`, `max_features`, `weights`))
 }
 
 
@@ -1425,6 +2198,55 @@ class(`DecisionTreeRegHandle`) <- c("statoxide::DecisionTreeRegHandle__bundle", 
 #' @export
 `print.statoxide::DecisionTreeRegHandle__bundle` <- function(x, ...) {
   cat('statoxide::DecisionTreeRegHandle\n')
+}
+
+### wrapper functions for ElasticNetLearnerHandle
+
+`ElasticNetLearnerHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_ElasticNetLearnerHandle_coef__impl, `self`)
+  }
+}
+
+`ElasticNetLearnerHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_ElasticNetLearnerHandle_info__impl, `self`)
+  }
+}
+
+`ElasticNetLearnerHandle_predict` <- function(self) {
+  function(`x`) {
+    .Call(savvy_ElasticNetLearnerHandle_predict__impl, `self`, `x`)
+  }
+}
+
+`.savvy_wrap_ElasticNetLearnerHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`coef` <- `ElasticNetLearnerHandle_coef`(ptr)
+  e$`info` <- `ElasticNetLearnerHandle_info`(ptr)
+  e$`predict` <- `ElasticNetLearnerHandle_predict`(ptr)
+
+  class(e) <- c("statoxide::ElasticNetLearnerHandle", "ElasticNetLearnerHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`ElasticNetLearnerHandle` <- new.env(parent = emptyenv())
+
+### associated functions for ElasticNetLearnerHandle
+
+`ElasticNetLearnerHandle`$`fit` <- function(`x`, `y`, `alpha`, `n_folds`, `use_1se`, `fit_intercept`, `max_iter`, `tol`, `seed`, `lambda` = NULL, `lambdas` = NULL, `weights` = NULL) {
+  .savvy_wrap_ElasticNetLearnerHandle(.Call(savvy_ElasticNetLearnerHandle_fit__impl, `x`, `y`, `alpha`, `n_folds`, `use_1se`, `fit_intercept`, `max_iter`, `tol`, `seed`, `lambda`, `lambdas`, `weights`))
+}
+
+
+class(`ElasticNetLearnerHandle`) <- c("statoxide::ElasticNetLearnerHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::ElasticNetLearnerHandle__bundle` <- function(x, ...) {
+  cat('statoxide::ElasticNetLearnerHandle\n')
 }
 
 ### wrapper functions for FaHandle
@@ -1541,12 +2363,12 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
 
 ### associated functions for FeolsHandle
 
-`FeolsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `drop_singletons`, `missing`, `cluster` = NULL, `lags` = NULL) {
-  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `drop_singletons`, `missing`, `cluster`, `lags`))
+`FeolsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster`, `time_ids`, `lags`, `weights`))
 }
 
-`FeolsHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `vcov`, `drop_singletons`, `col_names` = NULL, `cluster` = NULL, `lags` = NULL) {
-  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `vcov`, `drop_singletons`, `col_names`, `cluster`, `lags`))
+`FeolsHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
 }
 
 
@@ -1632,6 +2454,55 @@ class(`FineGrayHandle`) <- c("statoxide::FineGrayHandle__bundle", "savvy_statoxi
 #' @export
 `print.statoxide::FineGrayHandle__bundle` <- function(x, ...) {
   cat('statoxide::FineGrayHandle\n')
+}
+
+### wrapper functions for FlemingHarringtonHandle
+
+`FlemingHarringtonHandle_cumhaz_at` <- function(self) {
+  function(`times`) {
+    .Call(savvy_FlemingHarringtonHandle_cumhaz_at__impl, `self`, `times`)
+  }
+}
+
+`FlemingHarringtonHandle_survival_at` <- function(self) {
+  function(`times`) {
+    .Call(savvy_FlemingHarringtonHandle_survival_at__impl, `self`, `times`)
+  }
+}
+
+`FlemingHarringtonHandle_table` <- function(self) {
+  function() {
+    .Call(savvy_FlemingHarringtonHandle_table__impl, `self`)
+  }
+}
+
+`.savvy_wrap_FlemingHarringtonHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`cumhaz_at` <- `FlemingHarringtonHandle_cumhaz_at`(ptr)
+  e$`survival_at` <- `FlemingHarringtonHandle_survival_at`(ptr)
+  e$`table` <- `FlemingHarringtonHandle_table`(ptr)
+
+  class(e) <- c("statoxide::FlemingHarringtonHandle", "FlemingHarringtonHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`FlemingHarringtonHandle` <- new.env(parent = emptyenv())
+
+### associated functions for FlemingHarringtonHandle
+
+`FlemingHarringtonHandle`$`fit` <- function(`time`, `event`, `level`, `weights` = NULL) {
+  .savvy_wrap_FlemingHarringtonHandle(.Call(savvy_FlemingHarringtonHandle_fit__impl, `time`, `event`, `level`, `weights`))
+}
+
+
+class(`FlemingHarringtonHandle`) <- c("statoxide::FlemingHarringtonHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::FlemingHarringtonHandle__bundle` <- function(x, ...) {
+  cat('statoxide::FlemingHarringtonHandle\n')
 }
 
 ### wrapper functions for GlmHandle
@@ -1734,12 +2605,12 @@ class(`FineGrayHandle`) <- c("statoxide::FineGrayHandle__bundle", "savvy_statoxi
 
 ### associated functions for GlmHandle
 
-`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `link` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `link`))
+`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link` = NULL, `link_power` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link`, `link_power`))
 }
 
-`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `col_names` = NULL, `link` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `col_names`, `link`))
+`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names` = NULL, `link` = NULL, `link_power` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names`, `link`, `link_power`))
 }
 
 
@@ -1797,6 +2668,167 @@ class(`GmmHandle`) <- c("statoxide::GmmHandle__bundle", "savvy_statoxide__sealed
 #' @export
 `print.statoxide::GmmHandle__bundle` <- function(x, ...) {
   cat('statoxide::GmmHandle\n')
+}
+
+### wrapper functions for GrfIvForestHandle
+
+`GrfIvForestHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_GrfIvForestHandle_info__impl, `self`)
+  }
+}
+
+`GrfIvForestHandle_predict` <- function(self) {
+  function(`x`) {
+    .Call(savvy_GrfIvForestHandle_predict__impl, `self`, `x`)
+  }
+}
+
+`GrfIvForestHandle_predict_with_se` <- function(self) {
+  function(`x`, `level`) {
+    .Call(savvy_GrfIvForestHandle_predict_with_se__impl, `self`, `x`, `level`)
+  }
+}
+
+`GrfIvForestHandle_variable_importances` <- function(self) {
+  function() {
+    .Call(savvy_GrfIvForestHandle_variable_importances__impl, `self`)
+  }
+}
+
+`.savvy_wrap_GrfIvForestHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`info` <- `GrfIvForestHandle_info`(ptr)
+  e$`predict` <- `GrfIvForestHandle_predict`(ptr)
+  e$`predict_with_se` <- `GrfIvForestHandle_predict_with_se`(ptr)
+  e$`variable_importances` <- `GrfIvForestHandle_variable_importances`(ptr)
+
+  class(e) <- c("statoxide::GrfIvForestHandle", "GrfIvForestHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`GrfIvForestHandle` <- new.env(parent = emptyenv())
+
+### associated functions for GrfIvForestHandle
+
+`GrfIvForestHandle`$`fit` <- function(`x`, `y`, `w`, `z`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `mtry` = NULL) {
+  .savvy_wrap_GrfIvForestHandle(.Call(savvy_GrfIvForestHandle_fit__impl, `x`, `y`, `w`, `z`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `mtry`))
+}
+
+
+class(`GrfIvForestHandle`) <- c("statoxide::GrfIvForestHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::GrfIvForestHandle__bundle` <- function(x, ...) {
+  cat('statoxide::GrfIvForestHandle\n')
+}
+
+### wrapper functions for GrfQuantileForestHandle
+
+`GrfQuantileForestHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_GrfQuantileForestHandle_info__impl, `self`)
+  }
+}
+
+`GrfQuantileForestHandle_predict_quantiles` <- function(self) {
+  function(`x`, `taus`) {
+    .Call(savvy_GrfQuantileForestHandle_predict_quantiles__impl, `self`, `x`, `taus`)
+  }
+}
+
+`GrfQuantileForestHandle_variable_importances` <- function(self) {
+  function() {
+    .Call(savvy_GrfQuantileForestHandle_variable_importances__impl, `self`)
+  }
+}
+
+`.savvy_wrap_GrfQuantileForestHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`info` <- `GrfQuantileForestHandle_info`(ptr)
+  e$`predict_quantiles` <- `GrfQuantileForestHandle_predict_quantiles`(ptr)
+  e$`variable_importances` <- `GrfQuantileForestHandle_variable_importances`(ptr)
+
+  class(e) <- c("statoxide::GrfQuantileForestHandle", "GrfQuantileForestHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`GrfQuantileForestHandle` <- new.env(parent = emptyenv())
+
+### associated functions for GrfQuantileForestHandle
+
+`GrfQuantileForestHandle`$`fit` <- function(`x`, `y`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `split_quantiles` = NULL, `mtry` = NULL) {
+  .savvy_wrap_GrfQuantileForestHandle(.Call(savvy_GrfQuantileForestHandle_fit__impl, `x`, `y`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `split_quantiles`, `mtry`))
+}
+
+
+class(`GrfQuantileForestHandle`) <- c("statoxide::GrfQuantileForestHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::GrfQuantileForestHandle__bundle` <- function(x, ...) {
+  cat('statoxide::GrfQuantileForestHandle\n')
+}
+
+### wrapper functions for GrfRegressionForestHandle
+
+`GrfRegressionForestHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_GrfRegressionForestHandle_info__impl, `self`)
+  }
+}
+
+`GrfRegressionForestHandle_predict` <- function(self) {
+  function(`x`) {
+    .Call(savvy_GrfRegressionForestHandle_predict__impl, `self`, `x`)
+  }
+}
+
+`GrfRegressionForestHandle_predict_with_se` <- function(self) {
+  function(`x`, `level`) {
+    .Call(savvy_GrfRegressionForestHandle_predict_with_se__impl, `self`, `x`, `level`)
+  }
+}
+
+`GrfRegressionForestHandle_variable_importances` <- function(self) {
+  function() {
+    .Call(savvy_GrfRegressionForestHandle_variable_importances__impl, `self`)
+  }
+}
+
+`.savvy_wrap_GrfRegressionForestHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`info` <- `GrfRegressionForestHandle_info`(ptr)
+  e$`predict` <- `GrfRegressionForestHandle_predict`(ptr)
+  e$`predict_with_se` <- `GrfRegressionForestHandle_predict_with_se`(ptr)
+  e$`variable_importances` <- `GrfRegressionForestHandle_variable_importances`(ptr)
+
+  class(e) <- c("statoxide::GrfRegressionForestHandle", "GrfRegressionForestHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`GrfRegressionForestHandle` <- new.env(parent = emptyenv())
+
+### associated functions for GrfRegressionForestHandle
+
+`GrfRegressionForestHandle`$`fit` <- function(`x`, `y`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `mtry` = NULL) {
+  .savvy_wrap_GrfRegressionForestHandle(.Call(savvy_GrfRegressionForestHandle_fit__impl, `x`, `y`, `n_trees`, `sample_fraction`, `honesty`, `min_node_size`, `max_depth`, `seed`, `mtry`))
+}
+
+
+class(`GrfRegressionForestHandle`) <- c("statoxide::GrfRegressionForestHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::GrfRegressionForestHandle__bundle` <- function(x, ...) {
+  cat('statoxide::GrfRegressionForestHandle\n')
 }
 
 ### wrapper functions for HistGbdtClfHandle
@@ -1892,8 +2924,8 @@ class(`HistGbdtClfHandle`) <- c("statoxide::HistGbdtClfHandle__bundle", "savvy_s
 
 ### associated functions for HistGbdtRegHandle
 
-`HistGbdtRegHandle`$`fit` <- function(`x`, `y`, `n_estimators`, `learning_rate`, `max_depth`, `max_leaves`, `min_child_samples`, `reg_lambda`, `reg_alpha`, `seed`, `weights` = NULL) {
-  .savvy_wrap_HistGbdtRegHandle(.Call(savvy_HistGbdtRegHandle_fit__impl, `x`, `y`, `n_estimators`, `learning_rate`, `max_depth`, `max_leaves`, `min_child_samples`, `reg_lambda`, `reg_alpha`, `seed`, `weights`))
+`HistGbdtRegHandle`$`fit` <- function(`x`, `y`, `n_estimators`, `learning_rate`, `max_depth`, `max_leaves`, `min_child_samples`, `reg_lambda`, `reg_alpha`, `loss`, `huber_delta`, `quantile_tau`, `seed`, `weights` = NULL) {
+  .savvy_wrap_HistGbdtRegHandle(.Call(savvy_HistGbdtRegHandle_fit__impl, `x`, `y`, `n_estimators`, `learning_rate`, `max_depth`, `max_leaves`, `min_child_samples`, `reg_lambda`, `reg_alpha`, `loss`, `huber_delta`, `quantile_tau`, `seed`, `weights`))
 }
 
 
@@ -2088,6 +3120,113 @@ class(`InferBootstrapEstimateHandle`) <- c("statoxide::InferBootstrapEstimateHan
   cat('statoxide::InferBootstrapEstimateHandle\n')
 }
 
+### wrapper functions for InferBootstrapJointEstimateHandle
+
+`InferBootstrapJointEstimateHandle_col_names` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_col_names__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_component` <- function(self) {
+  function(`index`) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferBootstrapJointEstimateHandle_component__impl, `self`, `index`))
+  }
+}
+
+`InferBootstrapJointEstimateHandle_contrast` <- function(self) {
+  function(`weights`, `label` = NULL) {
+    .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferBootstrapJointEstimateHandle_contrast__impl, `self`, `weights`, `label`))
+  }
+}
+
+`InferBootstrapJointEstimateHandle_estimates` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_estimates__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_jackknife_loo` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_jackknife_loo__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_n_params` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_n_params__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_n_replicates` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_n_replicates__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_replicates` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_replicates__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_same_plan` <- function(self) {
+  function(`other`) {
+    `other` <- .savvy_extract_ptr(`other`, "statoxide::InferBootstrapJointEstimateHandle")
+    .Call(savvy_InferBootstrapJointEstimateHandle_same_plan__impl, `self`, `other`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_std_errors` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_std_errors__impl, `self`)
+  }
+}
+
+`InferBootstrapJointEstimateHandle_vcov` <- function(self) {
+  function() {
+    .Call(savvy_InferBootstrapJointEstimateHandle_vcov__impl, `self`)
+  }
+}
+
+`.savvy_wrap_InferBootstrapJointEstimateHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`col_names` <- `InferBootstrapJointEstimateHandle_col_names`(ptr)
+  e$`component` <- `InferBootstrapJointEstimateHandle_component`(ptr)
+  e$`contrast` <- `InferBootstrapJointEstimateHandle_contrast`(ptr)
+  e$`estimates` <- `InferBootstrapJointEstimateHandle_estimates`(ptr)
+  e$`jackknife_loo` <- `InferBootstrapJointEstimateHandle_jackknife_loo`(ptr)
+  e$`n_params` <- `InferBootstrapJointEstimateHandle_n_params`(ptr)
+  e$`n_replicates` <- `InferBootstrapJointEstimateHandle_n_replicates`(ptr)
+  e$`replicates` <- `InferBootstrapJointEstimateHandle_replicates`(ptr)
+  e$`same_plan` <- `InferBootstrapJointEstimateHandle_same_plan`(ptr)
+  e$`std_errors` <- `InferBootstrapJointEstimateHandle_std_errors`(ptr)
+  e$`vcov` <- `InferBootstrapJointEstimateHandle_vcov`(ptr)
+
+  class(e) <- c("statoxide::InferBootstrapJointEstimateHandle", "InferBootstrapJointEstimateHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`InferBootstrapJointEstimateHandle` <- new.env(parent = emptyenv())
+
+### associated functions for InferBootstrapJointEstimateHandle
+
+`InferBootstrapJointEstimateHandle`$`from_replicates` <- function(`plan`, `estimates`, `replicates`, `jackknife_loo` = NULL, `col_names` = NULL) {
+  `plan` <- .savvy_extract_ptr(`plan`, "statoxide::InferResamplingPlanHandle")
+  .savvy_wrap_InferBootstrapJointEstimateHandle(.Call(savvy_InferBootstrapJointEstimateHandle_from_replicates__impl, `plan`, `estimates`, `replicates`, `jackknife_loo`, `col_names`))
+}
+
+
+class(`InferBootstrapJointEstimateHandle`) <- c("statoxide::InferBootstrapJointEstimateHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::InferBootstrapJointEstimateHandle__bundle` <- function(x, ...) {
+  cat('statoxide::InferBootstrapJointEstimateHandle\n')
+}
+
 ### wrapper functions for InferDesignColumnsHandle
 
 `InferDesignColumnsHandle_push_fixed` <- function(self) {
@@ -2129,6 +3268,45 @@ class(`InferDesignColumnsHandle`) <- c("statoxide::InferDesignColumnsHandle__bun
 #' @export
 `print.statoxide::InferDesignColumnsHandle__bundle` <- function(x, ...) {
   cat('statoxide::InferDesignColumnsHandle\n')
+}
+
+### wrapper functions for InferEstimateBatchHandle
+
+`InferEstimateBatchHandle_get` <- function(self) {
+  function(`index`) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferEstimateBatchHandle_get__impl, `self`, `index`))
+  }
+}
+
+`InferEstimateBatchHandle_len` <- function(self) {
+  function() {
+    .Call(savvy_InferEstimateBatchHandle_len__impl, `self`)
+  }
+}
+
+`.savvy_wrap_InferEstimateBatchHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`get` <- `InferEstimateBatchHandle_get`(ptr)
+  e$`len` <- `InferEstimateBatchHandle_len`(ptr)
+
+  class(e) <- c("statoxide::InferEstimateBatchHandle", "InferEstimateBatchHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`InferEstimateBatchHandle` <- new.env(parent = emptyenv())
+
+### associated functions for InferEstimateBatchHandle
+
+
+
+class(`InferEstimateBatchHandle`) <- c("statoxide::InferEstimateBatchHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::InferEstimateBatchHandle__bundle` <- function(x, ...) {
+  cat('statoxide::InferEstimateBatchHandle\n')
 }
 
 ### wrapper functions for InferEstimateHandle
@@ -2910,6 +4088,87 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
   cat('statoxide::InferPosteriorEstimateHandle\n')
 }
 
+### wrapper functions for InferPreparedFeOlsHandle
+
+`InferPreparedFeOlsHandle_absorbed_dof` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_absorbed_dof__impl, `self`)
+  }
+}
+
+`InferPreparedFeOlsHandle_estimate_outcome` <- function(self) {
+  function(`y`, `target_col`, `weights` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferPreparedFeOlsHandle_estimate_outcome__impl, `self`, `y`, `target_col`, `weights`))
+  }
+}
+
+`InferPreparedFeOlsHandle_estimate_outcome_all` <- function(self) {
+  function(`y`, `weights` = NULL) {
+    .savvy_wrap_InferEstimateBatchHandle(.Call(savvy_InferPreparedFeOlsHandle_estimate_outcome_all__impl, `self`, `y`, `weights`))
+  }
+}
+
+`InferPreparedFeOlsHandle_n_features` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_n_features__impl, `self`)
+  }
+}
+
+`InferPreparedFeOlsHandle_n_obs` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_n_obs__impl, `self`)
+  }
+}
+
+`InferPreparedFeOlsHandle_n_obs_input` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_n_obs_input__impl, `self`)
+  }
+}
+
+`InferPreparedFeOlsHandle_n_singletons_dropped` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_n_singletons_dropped__impl, `self`)
+  }
+}
+
+`InferPreparedFeOlsHandle_rank` <- function(self) {
+  function() {
+    .Call(savvy_InferPreparedFeOlsHandle_rank__impl, `self`)
+  }
+}
+
+`.savvy_wrap_InferPreparedFeOlsHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`absorbed_dof` <- `InferPreparedFeOlsHandle_absorbed_dof`(ptr)
+  e$`estimate_outcome` <- `InferPreparedFeOlsHandle_estimate_outcome`(ptr)
+  e$`estimate_outcome_all` <- `InferPreparedFeOlsHandle_estimate_outcome_all`(ptr)
+  e$`n_features` <- `InferPreparedFeOlsHandle_n_features`(ptr)
+  e$`n_obs` <- `InferPreparedFeOlsHandle_n_obs`(ptr)
+  e$`n_obs_input` <- `InferPreparedFeOlsHandle_n_obs_input`(ptr)
+  e$`n_singletons_dropped` <- `InferPreparedFeOlsHandle_n_singletons_dropped`(ptr)
+  e$`rank` <- `InferPreparedFeOlsHandle_rank`(ptr)
+
+  class(e) <- c("statoxide::InferPreparedFeOlsHandle", "InferPreparedFeOlsHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`InferPreparedFeOlsHandle` <- new.env(parent = emptyenv())
+
+### associated functions for InferPreparedFeOlsHandle
+
+
+
+class(`InferPreparedFeOlsHandle`) <- c("statoxide::InferPreparedFeOlsHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::InferPreparedFeOlsHandle__bundle` <- function(x, ...) {
+  cat('statoxide::InferPreparedFeOlsHandle\n')
+}
+
 ### wrapper functions for InferResamplingPlanHandle
 
 `InferResamplingPlanHandle_acf_column` <- function(self) {
@@ -2963,6 +4222,12 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
 `InferResamplingPlanHandle_ols_formula` <- function(self) {
   function(`data`, `unit_col`, `formula`, `term`, `where_col` = NULL, `where_mask` = NULL) {
     .savvy_wrap_InferBootstrapEstimateHandle(.Call(savvy_InferResamplingPlanHandle_ols_formula__impl, `self`, `data`, `unit_col`, `formula`, `term`, `where_col`, `where_mask`))
+  }
+}
+
+`InferResamplingPlanHandle_ols_joint_xy` <- function(self) {
+  function(`x`, `y`) {
+    .savvy_wrap_InferBootstrapJointEstimateHandle(.Call(savvy_InferResamplingPlanHandle_ols_joint_xy__impl, `self`, `x`, `y`))
   }
 }
 
@@ -3027,6 +4292,7 @@ class(`InferPosteriorEstimateHandle`) <- c("statoxide::InferPosteriorEstimateHan
   e$`n_time_periods` <- `InferResamplingPlanHandle_n_time_periods`(ptr)
   e$`n_units` <- `InferResamplingPlanHandle_n_units`(ptr)
   e$`ols_formula` <- `InferResamplingPlanHandle_ols_formula`(ptr)
+  e$`ols_joint_xy` <- `InferResamplingPlanHandle_ols_joint_xy`(ptr)
   e$`ols_xy` <- `InferResamplingPlanHandle_ols_xy`(ptr)
   e$`same_plan` <- `InferResamplingPlanHandle_same_plan`(ptr)
   e$`scheme` <- `InferResamplingPlanHandle_scheme`(ptr)
@@ -3196,6 +4462,12 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
   }
 }
 
+`InferSampleHandle_prepare_fe_ols_xy` <- function(self) {
+  function(`x`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `fe_groups` = NULL, `weights` = NULL) {
+    .savvy_wrap_InferPreparedFeOlsHandle(.Call(savvy_InferSampleHandle_prepare_fe_ols_xy__impl, `self`, `x`, `drop_singletons`, `hdfe_tol`, `hdfe_max_iter`, `fe_groups`, `weights`))
+  }
+}
+
 `InferSampleHandle_resampling_plan` <- function(self) {
   function(`scheme`, `n_replicates`, `seed`, `block_length` = NULL, `avg_block_len` = NULL) {
     .savvy_wrap_InferResamplingPlanHandle(.Call(savvy_InferSampleHandle_resampling_plan__impl, `self`, `scheme`, `n_replicates`, `seed`, `block_length`, `avg_block_len`))
@@ -3247,6 +4519,7 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
   e$`ols_columns` <- `InferSampleHandle_ols_columns`(ptr)
   e$`ols_formula` <- `InferSampleHandle_ols_formula`(ptr)
   e$`ols_xy` <- `InferSampleHandle_ols_xy`(ptr)
+  e$`prepare_fe_ols_xy` <- `InferSampleHandle_prepare_fe_ols_xy`(ptr)
   e$`resampling_plan` <- `InferSampleHandle_resampling_plan`(ptr)
   e$`residual_mean_column` <- `InferSampleHandle_residual_mean_column`(ptr)
   e$`select_ids` <- `InferSampleHandle_select_ids`(ptr)
@@ -3280,6 +4553,12 @@ class(`InferSampleHandle`) <- c("statoxide::InferSampleHandle__bundle", "savvy_s
 
 ### wrapper functions for KmHandle
 
+`KmHandle_life_table` <- function(self) {
+  function() {
+    .Call(savvy_KmHandle_life_table__impl, `self`)
+  }
+}
+
 `KmHandle_median_survival` <- function(self) {
   function() {
     .Call(savvy_KmHandle_median_survival__impl, `self`)
@@ -3307,6 +4586,7 @@ class(`InferSampleHandle`) <- c("statoxide::InferSampleHandle__bundle", "savvy_s
 `.savvy_wrap_KmHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`life_table` <- `KmHandle_life_table`(ptr)
   e$`median_survival` <- `KmHandle_median_survival`(ptr)
   e$`rmst` <- `KmHandle_rmst`(ptr)
   e$`survival_at` <- `KmHandle_survival_at`(ptr)
@@ -3611,6 +4891,97 @@ class(`OlsHandle`) <- c("statoxide::OlsHandle__bundle", "savvy_statoxide__sealed
   cat('statoxide::OlsHandle\n')
 }
 
+### wrapper functions for PanelFeolsMultiHandle
+
+`PanelFeolsMultiHandle_get` <- function(self) {
+  function(`idx`) {
+    .savvy_wrap_FeolsHandle(.Call(savvy_PanelFeolsMultiHandle_get__impl, `self`, `idx`))
+  }
+}
+
+`PanelFeolsMultiHandle_len` <- function(self) {
+  function() {
+    .Call(savvy_PanelFeolsMultiHandle_len__impl, `self`)
+  }
+}
+
+`.savvy_wrap_PanelFeolsMultiHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`get` <- `PanelFeolsMultiHandle_get`(ptr)
+  e$`len` <- `PanelFeolsMultiHandle_len`(ptr)
+
+  class(e) <- c("statoxide::PanelFeolsMultiHandle", "PanelFeolsMultiHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`PanelFeolsMultiHandle` <- new.env(parent = emptyenv())
+
+### associated functions for PanelFeolsMultiHandle
+
+`PanelFeolsMultiHandle`$`fit_multi` <- function(`ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .savvy_wrap_PanelFeolsMultiHandle(.Call(savvy_PanelFeolsMultiHandle_fit_multi__impl, `ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
+}
+
+
+class(`PanelFeolsMultiHandle`) <- c("statoxide::PanelFeolsMultiHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::PanelFeolsMultiHandle__bundle` <- function(x, ...) {
+  cat('statoxide::PanelFeolsMultiHandle\n')
+}
+
+### wrapper functions for PanelPreparedFeolsHandle
+
+`PanelPreparedFeolsHandle_fit_outcome` <- function(self) {
+  function(`y`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `vcov` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .savvy_wrap_FeolsHandle(.Call(savvy_PanelPreparedFeolsHandle_fit_outcome__impl, `self`, `y`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `vcov`, `cluster`, `time_ids`, `lags`))
+  }
+}
+
+`PanelPreparedFeolsHandle_fit_outcomes` <- function(self) {
+  function(`ys`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `vcov` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .savvy_wrap_PanelFeolsMultiHandle(.Call(savvy_PanelPreparedFeolsHandle_fit_outcomes__impl, `self`, `ys`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `vcov`, `cluster`, `time_ids`, `lags`))
+  }
+}
+
+`PanelPreparedFeolsHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_PanelPreparedFeolsHandle_info__impl, `self`)
+  }
+}
+
+`.savvy_wrap_PanelPreparedFeolsHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`fit_outcome` <- `PanelPreparedFeolsHandle_fit_outcome`(ptr)
+  e$`fit_outcomes` <- `PanelPreparedFeolsHandle_fit_outcomes`(ptr)
+  e$`info` <- `PanelPreparedFeolsHandle_info`(ptr)
+
+  class(e) <- c("statoxide::PanelPreparedFeolsHandle", "PanelPreparedFeolsHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`PanelPreparedFeolsHandle` <- new.env(parent = emptyenv())
+
+### associated functions for PanelPreparedFeolsHandle
+
+`PanelPreparedFeolsHandle`$`prepare` <- function(`x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
+  .savvy_wrap_PanelPreparedFeolsHandle(.Call(savvy_PanelPreparedFeolsHandle_prepare__impl, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
+}
+
+
+class(`PanelPreparedFeolsHandle`) <- c("statoxide::PanelPreparedFeolsHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::PanelPreparedFeolsHandle__bundle` <- function(x, ...) {
+  cat('statoxide::PanelPreparedFeolsHandle\n')
+}
+
 ### wrapper functions for PcaHandle
 
 `PcaHandle_details` <- function(self) {
@@ -3704,12 +5075,12 @@ class(`PcaHandle`) <- c("statoxide::PcaHandle__bundle", "savvy_statoxide__sealed
 
 ### associated functions for PenalizedHandle
 
-`PenalizedHandle`$`fit_lasso` <- function(`x`, `y`, `lambda`, `alpha`, `fit_intercept`, `col_names` = NULL) {
-  .savvy_wrap_PenalizedHandle(.Call(savvy_PenalizedHandle_fit_lasso__impl, `x`, `y`, `lambda`, `alpha`, `fit_intercept`, `col_names`))
+`PenalizedHandle`$`fit_lasso` <- function(`x`, `y`, `lambda`, `alpha`, `fit_intercept`, `non_negative`, `col_names` = NULL) {
+  .savvy_wrap_PenalizedHandle(.Call(savvy_PenalizedHandle_fit_lasso__impl, `x`, `y`, `lambda`, `alpha`, `fit_intercept`, `non_negative`, `col_names`))
 }
 
-`PenalizedHandle`$`fit_ridge` <- function(`x`, `y`, `lambda`, `fit_intercept`, `col_names` = NULL) {
-  .savvy_wrap_PenalizedHandle(.Call(savvy_PenalizedHandle_fit_ridge__impl, `x`, `y`, `lambda`, `fit_intercept`, `col_names`))
+`PenalizedHandle`$`fit_ridge` <- function(`x`, `y`, `lambda`, `fit_intercept`, `non_negative`, `col_names` = NULL) {
+  .savvy_wrap_PenalizedHandle(.Call(savvy_PenalizedHandle_fit_ridge__impl, `x`, `y`, `lambda`, `fit_intercept`, `non_negative`, `col_names`))
 }
 
 
@@ -3718,6 +5089,55 @@ class(`PenalizedHandle`) <- c("statoxide::PenalizedHandle__bundle", "savvy_stato
 #' @export
 `print.statoxide::PenalizedHandle__bundle` <- function(x, ...) {
   cat('statoxide::PenalizedHandle\n')
+}
+
+### wrapper functions for PenalizedLogitLearnerHandle
+
+`PenalizedLogitLearnerHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_PenalizedLogitLearnerHandle_coef__impl, `self`)
+  }
+}
+
+`PenalizedLogitLearnerHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_PenalizedLogitLearnerHandle_info__impl, `self`)
+  }
+}
+
+`PenalizedLogitLearnerHandle_predict_proba` <- function(self) {
+  function(`x`) {
+    .Call(savvy_PenalizedLogitLearnerHandle_predict_proba__impl, `self`, `x`)
+  }
+}
+
+`.savvy_wrap_PenalizedLogitLearnerHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`coef` <- `PenalizedLogitLearnerHandle_coef`(ptr)
+  e$`info` <- `PenalizedLogitLearnerHandle_info`(ptr)
+  e$`predict_proba` <- `PenalizedLogitLearnerHandle_predict_proba`(ptr)
+
+  class(e) <- c("statoxide::PenalizedLogitLearnerHandle", "PenalizedLogitLearnerHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`PenalizedLogitLearnerHandle` <- new.env(parent = emptyenv())
+
+### associated functions for PenalizedLogitLearnerHandle
+
+`PenalizedLogitLearnerHandle`$`fit` <- function(`x`, `y`, `alpha`, `n_folds`, `fit_intercept`, `max_iter`, `tol`, `seed`, `lambda` = NULL, `lambdas` = NULL, `weights` = NULL) {
+  .savvy_wrap_PenalizedLogitLearnerHandle(.Call(savvy_PenalizedLogitLearnerHandle_fit__impl, `x`, `y`, `alpha`, `n_folds`, `fit_intercept`, `max_iter`, `tol`, `seed`, `lambda`, `lambdas`, `weights`))
+}
+
+
+class(`PenalizedLogitLearnerHandle`) <- c("statoxide::PenalizedLogitLearnerHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::PenalizedLogitLearnerHandle__bundle` <- function(x, ...) {
+  cat('statoxide::PenalizedLogitLearnerHandle\n')
 }
 
 ### wrapper functions for PlsHandle
@@ -3862,8 +5282,8 @@ class(`QdaHandle`) <- c("statoxide::QdaHandle__bundle", "savvy_statoxide__sealed
 
 ### associated functions for RandomForestClfHandle
 
-`RandomForestClfHandle`$`fit` <- function(`x`, `y`, `n_trees`, `max_depth`, `min_samples_leaf`, `sample_fraction`, `honesty`, `seed`, `max_features` = NULL, `weights` = NULL) {
-  .savvy_wrap_RandomForestClfHandle(.Call(savvy_RandomForestClfHandle_fit__impl, `x`, `y`, `n_trees`, `max_depth`, `min_samples_leaf`, `sample_fraction`, `honesty`, `seed`, `max_features`, `weights`))
+`RandomForestClfHandle`$`fit` <- function(`x`, `y`, `n_trees`, `max_depth`, `min_samples_leaf`, `sample_fraction`, `honesty`, `criterion`, `seed`, `max_features` = NULL, `weights` = NULL) {
+  .savvy_wrap_RandomForestClfHandle(.Call(savvy_RandomForestClfHandle_fit__impl, `x`, `y`, `n_trees`, `max_depth`, `min_samples_leaf`, `sample_fraction`, `honesty`, `criterion`, `seed`, `max_features`, `weights`))
 }
 
 
@@ -3928,5 +5348,222 @@ class(`RandomForestRegHandle`) <- c("statoxide::RandomForestRegHandle__bundle", 
 #' @export
 `print.statoxide::RandomForestRegHandle__bundle` <- function(x, ...) {
   cat('statoxide::RandomForestRegHandle\n')
+}
+
+### wrapper functions for RidgeLearnerHandle
+
+`RidgeLearnerHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_RidgeLearnerHandle_coef__impl, `self`)
+  }
+}
+
+`RidgeLearnerHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_RidgeLearnerHandle_info__impl, `self`)
+  }
+}
+
+`RidgeLearnerHandle_predict` <- function(self) {
+  function(`x`) {
+    .Call(savvy_RidgeLearnerHandle_predict__impl, `self`, `x`)
+  }
+}
+
+`.savvy_wrap_RidgeLearnerHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`coef` <- `RidgeLearnerHandle_coef`(ptr)
+  e$`info` <- `RidgeLearnerHandle_info`(ptr)
+  e$`predict` <- `RidgeLearnerHandle_predict`(ptr)
+
+  class(e) <- c("statoxide::RidgeLearnerHandle", "RidgeLearnerHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`RidgeLearnerHandle` <- new.env(parent = emptyenv())
+
+### associated functions for RidgeLearnerHandle
+
+`RidgeLearnerHandle`$`fit` <- function(`x`, `y`, `criterion`, `fit_intercept`, `lambda` = NULL, `lambdas` = NULL, `weights` = NULL) {
+  .savvy_wrap_RidgeLearnerHandle(.Call(savvy_RidgeLearnerHandle_fit__impl, `x`, `y`, `criterion`, `fit_intercept`, `lambda`, `lambdas`, `weights`))
+}
+
+
+class(`RidgeLearnerHandle`) <- c("statoxide::RidgeLearnerHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::RidgeLearnerHandle__bundle` <- function(x, ...) {
+  cat('statoxide::RidgeLearnerHandle\n')
+}
+
+### wrapper functions for RoystonParmarHandle
+
+`RoystonParmarHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_RoystonParmarHandle_coef__impl, `self`)
+  }
+}
+
+`RoystonParmarHandle_coef_table` <- function(self) {
+  function(`level`) {
+    .Call(savvy_RoystonParmarHandle_coef_table__impl, `self`, `level`)
+  }
+}
+
+`RoystonParmarHandle_confint` <- function(self) {
+  function(`level`) {
+    .Call(savvy_RoystonParmarHandle_confint__impl, `self`, `level`)
+  }
+}
+
+`RoystonParmarHandle_diagnostics` <- function(self) {
+  function() {
+    .Call(savvy_RoystonParmarHandle_diagnostics__impl, `self`)
+  }
+}
+
+`RoystonParmarHandle_predict_hazard` <- function(self) {
+  function(`times`, `x_new` = NULL) {
+    .Call(savvy_RoystonParmarHandle_predict_hazard__impl, `self`, `times`, `x_new`)
+  }
+}
+
+`RoystonParmarHandle_predict_survival` <- function(self) {
+  function(`times`, `x_new` = NULL) {
+    .Call(savvy_RoystonParmarHandle_predict_survival__impl, `self`, `times`, `x_new`)
+  }
+}
+
+`RoystonParmarHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_RoystonParmarHandle_summary_text__impl, `self`)
+  }
+}
+
+`RoystonParmarHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_RoystonParmarHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`.savvy_wrap_RoystonParmarHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`coef` <- `RoystonParmarHandle_coef`(ptr)
+  e$`coef_table` <- `RoystonParmarHandle_coef_table`(ptr)
+  e$`confint` <- `RoystonParmarHandle_confint`(ptr)
+  e$`diagnostics` <- `RoystonParmarHandle_diagnostics`(ptr)
+  e$`predict_hazard` <- `RoystonParmarHandle_predict_hazard`(ptr)
+  e$`predict_survival` <- `RoystonParmarHandle_predict_survival`(ptr)
+  e$`summary_text` <- `RoystonParmarHandle_summary_text`(ptr)
+  e$`vcov_matrix` <- `RoystonParmarHandle_vcov_matrix`(ptr)
+
+  class(e) <- c("statoxide::RoystonParmarHandle", "RoystonParmarHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`RoystonParmarHandle` <- new.env(parent = emptyenv())
+
+### associated functions for RoystonParmarHandle
+
+`RoystonParmarHandle`$`fit` <- function(`time`, `event`, `df`, `scale`, `level`, `x` = NULL, `col_names` = NULL) {
+  .savvy_wrap_RoystonParmarHandle(.Call(savvy_RoystonParmarHandle_fit__impl, `time`, `event`, `df`, `scale`, `level`, `x`, `col_names`))
+}
+
+
+class(`RoystonParmarHandle`) <- c("statoxide::RoystonParmarHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::RoystonParmarHandle__bundle` <- function(x, ...) {
+  cat('statoxide::RoystonParmarHandle\n')
+}
+
+### wrapper functions for SplineGamClfHandle
+
+`SplineGamClfHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_SplineGamClfHandle_info__impl, `self`)
+  }
+}
+
+`SplineGamClfHandle_predict_proba` <- function(self) {
+  function(`x`) {
+    .Call(savvy_SplineGamClfHandle_predict_proba__impl, `self`, `x`)
+  }
+}
+
+`.savvy_wrap_SplineGamClfHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`info` <- `SplineGamClfHandle_info`(ptr)
+  e$`predict_proba` <- `SplineGamClfHandle_predict_proba`(ptr)
+
+  class(e) <- c("statoxide::SplineGamClfHandle", "SplineGamClfHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`SplineGamClfHandle` <- new.env(parent = emptyenv())
+
+### associated functions for SplineGamClfHandle
+
+`SplineGamClfHandle`$`fit` <- function(`x`, `y`, `basis_kind`, `n_basis`, `degree`, `max_iter`, `tol`, `seed`, `lambdas` = NULL, `weights` = NULL) {
+  .savvy_wrap_SplineGamClfHandle(.Call(savvy_SplineGamClfHandle_fit__impl, `x`, `y`, `basis_kind`, `n_basis`, `degree`, `max_iter`, `tol`, `seed`, `lambdas`, `weights`))
+}
+
+
+class(`SplineGamClfHandle`) <- c("statoxide::SplineGamClfHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::SplineGamClfHandle__bundle` <- function(x, ...) {
+  cat('statoxide::SplineGamClfHandle\n')
+}
+
+### wrapper functions for SplineGamRegHandle
+
+`SplineGamRegHandle_info` <- function(self) {
+  function() {
+    .Call(savvy_SplineGamRegHandle_info__impl, `self`)
+  }
+}
+
+`SplineGamRegHandle_predict` <- function(self) {
+  function(`x`) {
+    .Call(savvy_SplineGamRegHandle_predict__impl, `self`, `x`)
+  }
+}
+
+`.savvy_wrap_SplineGamRegHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`info` <- `SplineGamRegHandle_info`(ptr)
+  e$`predict` <- `SplineGamRegHandle_predict`(ptr)
+
+  class(e) <- c("statoxide::SplineGamRegHandle", "SplineGamRegHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`SplineGamRegHandle` <- new.env(parent = emptyenv())
+
+### associated functions for SplineGamRegHandle
+
+`SplineGamRegHandle`$`fit` <- function(`x`, `y`, `basis_kind`, `n_basis`, `degree`, `max_iter`, `tol`, `lambdas` = NULL, `weights` = NULL) {
+  .savvy_wrap_SplineGamRegHandle(.Call(savvy_SplineGamRegHandle_fit__impl, `x`, `y`, `basis_kind`, `n_basis`, `degree`, `max_iter`, `tol`, `lambdas`, `weights`))
+}
+
+
+class(`SplineGamRegHandle`) <- c("statoxide::SplineGamRegHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::SplineGamRegHandle__bundle` <- function(x, ...) {
+  cat('statoxide::SplineGamRegHandle\n')
 }
 

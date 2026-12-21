@@ -17,7 +17,7 @@ so_sample_nuts(
 )
 }
 \arguments{
-\item{model}{A \code{so_bayes_model} built with \code{\link[=so_bayes_model]{so_bayes_model()}}.}
+\item{model}{A \code{so_bayes_model} or \code{so_bayes_compiled_model}.}
 
 \item{n_chains}{Number of parallel chains (default \code{4L}).}
 
