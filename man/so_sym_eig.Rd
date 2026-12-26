@@ -10,8 +10,8 @@ so_sym_eig(a)
 \item{a}{Symmetric numeric matrix (\verb{n x n}).}
 }
 \value{
-A named list with \code{values}, \code{vectors}, \code{condition_number}, and
-\code{effective_rank}.
+A named list with \code{values}, \code{vectors}, \code{condition_number},
+\code{effective_rank}, and \code{participation_ratio}.
 }
 \description{
 Computes eigenvalues in ascending order and orthonormal eigenvectors of a

@@ -2597,3 +2597,27 @@ so_kdend <- function(data, eval_points = NULL, bw = "scott", log = FALSE) {
     class = "so_kdend"
   )
 }
+
+#' Out-of-Sample Predictive R-Squared via StatOxide
+#'
+#' Computes out-of-sample predictive `R^2` comparing predictions `y_pred`
+#' against realized values `y_true` via `so_stats::r2_oos`, using either the
+#' sample-mean benchmark (`zero_benchmark = FALSE`, default) or the zero
+#' benchmark (`zero_benchmark = TRUE`). Uses power-of-two equilibration and
+#' compensated centering for numerical stability across extreme scales and
+#' strictly rejects `NA`, `NaN`, and `±Inf`.
+#'
+#' @param y_true Numeric vector of realized target values (`length >= 2`).
+#' @param y_pred Numeric vector of predicted values matching `y_true`.
+#' @param zero_benchmark Logical; use `sum(y_true^2)` as the benchmark
+#'   denominator (`TRUE`) instead of `sum((y_true - mean(y_true))^2)`
+#'   (`FALSE`, default)?
+#' @returns Numeric scalar out-of-sample `R^2`.
+#' @export
+so_r2_oos <- function(y_true, y_pred, zero_benchmark = FALSE) {
+  rs_stats_r2_oos(
+    ensure_real_vec(y_true, "y_true"),
+    ensure_real_vec(y_pred, "y_pred"),
+    isTRUE(zero_benchmark)
+  )
+}

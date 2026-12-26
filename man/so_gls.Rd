@@ -14,7 +14,7 @@ so_gls(
   time_ids = NULL,
   lags = NULL,
   hac_kernel = "bartlett",
-  small_sample_correction = TRUE,
+  small_sample_correction = NULL,
   clip_psd = TRUE,
   n_boot = 500L,
   seed = 42L,
@@ -42,7 +42,8 @@ so_gls(
 \item{hac_kernel}{HAC kernel: \code{"bartlett"} (default), \code{"parzen"}, or
 \code{"quadratic_spectral"}.}
 
-\item{small_sample_correction}{Logical; apply finite-sample cluster correction?}
+\item{small_sample_correction}{Optional logical finite-sample correction
+(\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and \code{TRUE} for \code{"Cluster"}).}
 
 \item{clip_psd}{Logical; project multi-way cluster vcov to PSD cone?}
 

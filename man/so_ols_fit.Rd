@@ -4,7 +4,15 @@
 \alias{so_ols_fit}
 \title{Matrix-Interface Ordinary Least Squares via StatOxide}
 \usage{
-so_ols_fit(x, y, vcov = "OLS", cluster = NULL, lags = NULL, col_names = NULL)
+so_ols_fit(
+  x,
+  y,
+  vcov = "OLS",
+  cluster = NULL,
+  lags = NULL,
+  col_names = NULL,
+  small_sample_correction = NULL
+)
 }
 \arguments{
 \item{x}{Numeric design matrix (\verb{n x p}).}
@@ -24,6 +32,9 @@ length \code{n}.}
 
 \item{col_names}{Optional character vector of predictor names (defaults to
 \code{colnames(x)} if present).}
+
+\item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
+correction (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and \code{TRUE} for \code{"Cluster"}).}
 }
 \value{
 An S3 object of class \code{c("so_ols", "so_fit")}.

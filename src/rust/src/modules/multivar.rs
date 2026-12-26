@@ -27,9 +27,9 @@ use so_multivar::{
     FactorAnalysisConfig, FactorMethod, FactorRotation, FactorScoreMethod, FastIca, FastIcaConfig,
     GaussianCopula, GaussianMixture, GevFit, GmmConfig, GmmCovType, GpdFit, HotellingResult,
     IcaAlgorithm, IcaFun, LdaModel, LowOverlapPolicy, LowRankLedoitWolfResult, ManovaStat, Pca,
-    PlsRegression, ProbabilisticPca, QdaModel, RandomizedPca, ReturnLevelResult, SemConfig,
-    SemEstimator, SemModel, SemModelSpec, SemSeKind, ShrinkageCovResult, SparsePca, StudentTCopula,
-    TailIndexEstimate, VineCopula, VineCriterion, VineStructure,
+    PcaConfig, PlsRegression, ProbabilisticPca, QdaModel, RandomizedPca, ReturnLevelResult,
+    SemConfig, SemEstimator, SemModel, SemModelSpec, SemSeKind, ShrinkageCovResult, SparsePca,
+    StudentTCopula, TailIndexEstimate, VineCopula, VineCriterion, VineStructure,
 };
 
 use crate::convert::{level_to_alpha, mat_to_r_matrix, scalar_bool, so_err, usize_to_i32};
@@ -103,16 +103,27 @@ struct PcaHandle {
 
 #[savvy]
 impl PcaHandle {
-    fn fit(x: RealSexp, standardize: bool, n_components: Option<i32>) -> savvy::Result<Self> {
+    fn fit(
+        x: RealSexp,
+        center: bool,
+        standardize: bool,
+        zero_pad_rank_deficient: bool,
+        n_components: Option<i32>,
+    ) -> savvy::Result<Self> {
         let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let max_k = x_ref.nrows().min(x_ref.ncols());
         let k = match n_components {
-            None => max_k,
-            Some(v) => validate_positive_usize(v, "n_components")?,
+            None => None,
+            Some(v) => Some(validate_positive_usize(v, "n_components")?),
         };
         let col_names = extract_matrix_colnames(&x, x_ref.ncols())
             .unwrap_or_else(|| (1..=x_ref.ncols()).map(|j| format!("V{j}")).collect());
-        let model = Pca::fit(x_ref, k, standardize).map_err(so_err)?;
+        let cfg = PcaConfig {
+            n_components: k,
+            center,
+            standardize,
+            zero_pad_rank_deficient,
+        };
+        let model = Pca::fit_with_config(x_ref, &cfg).map_err(so_err)?;
         Ok(Self { model, col_names })
     }
 
@@ -126,7 +137,7 @@ impl PcaHandle {
             .iter()
             .map(|&v| v.max(0.0).sqrt())
             .collect();
-        let mut out = OwnedListSexp::new(11, true)?;
+        let mut out = OwnedListSexp::new(13, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -186,6 +197,8 @@ impl PcaHandle {
                 Some(&pc_names),
             )?,
         )?;
+        out.set_name_and_value(11, "centered", scalar_bool(self.model.center)?)?;
+        out.set_name_and_value(12, "standardized", scalar_bool(self.model.standardize)?)?;
         Ok(out.into())
     }
 
@@ -196,6 +209,12 @@ impl PcaHandle {
             .map(|j| format!("PC{j}"))
             .collect();
         mat_to_r_matrix(scores.as_ref(), None, Some(&pc_names))
+    }
+
+    fn inverse_transform(&self, scores: RealSexp) -> savvy::Result<Sexp> {
+        let s_ref = real_matrix_as_mat_ref(&scores, "scores")?;
+        let recon = self.model.inverse_transform(s_ref).map_err(so_err)?;
+        mat_to_r_matrix(recon.as_ref(), None, Some(&self.col_names))
     }
 }
 

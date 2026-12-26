@@ -15,9 +15,9 @@ use so_special::{
     gauss_legendre_nodes_weights, hurwitz_zeta, hyp1f1, hyp2f1, ifft, lambert_w0, lambert_wm1,
     lbeta, lgamma, lgamma_sign, ln_binomial, ln_factorial, log1mexp, log_ndtr, log_norm_sf,
     logaddexp, logit, logsubexp, logsumexp, ncf_cdf, ncf_log_pdf, ncf_sf, nchisq_cdf, nchisq_sf,
-    nct_cdf, ndtri_exp, norm_cdf, norm_isf, norm_pdf, norm_ppf, norm_sf, owens_t, polygamma,
-    quad_adaptive, rfft, softplus, spence, student_t_cdf, tgamma, trigamma, wright_omega, xlog1py,
-    xlogy, zeta, Complex64,
+    nct_cdf, ndtri_exp, norm_cdf, norm_isf, norm_pdf, norm_ppf, norm_ppf_slice, norm_sf, owens_t,
+    polygamma, quad_adaptive, rfft, softplus, spence, student_t_cdf, tgamma, trigamma,
+    wright_omega, xlog1py, xlogy, zeta, Complex64,
 };
 
 use crate::na_bridge::{
@@ -403,7 +403,27 @@ fn rs_special_norm_sf(x: RealSexp) -> savvy::Result<Sexp> {
 
 #[savvy]
 fn rs_special_ndtri(p: RealSexp) -> savvy::Result<Sexp> {
-    map_unary(p, norm_ppf)
+    let slice = p.as_slice();
+    let n = slice.len();
+    let mut out = OwnedRealSexp::new(n)?;
+    if n == 1 {
+        let v = slice[0];
+        if is_r_na_real(v) {
+            out.set_na(0)?;
+        } else if v.is_nan() {
+            out.set_elt(0, f64::NAN)?;
+        } else {
+            out.set_elt(0, norm_ppf(v))?;
+        }
+    } else {
+        norm_ppf_slice(slice, out.as_mut_slice());
+        for (i, &v) in slice.iter().enumerate() {
+            if is_r_na_real(v) {
+                out.set_na(i)?;
+            }
+        }
+    }
+    Ok(out.into())
 }
 
 #[savvy]

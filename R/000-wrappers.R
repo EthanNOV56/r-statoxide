@@ -468,6 +468,11 @@ NULL
 }
 
 
+`rs_linalg_shrink_off_diagonal` <- function(`mat`, `shrinkage`) {
+  .Call(savvy_rs_linalg_shrink_off_diagonal__impl, `mat`, `shrinkage`)
+}
+
+
 `rs_linalg_solve_banded_spd` <- function(`lower_bands`, `b`) {
   .Call(savvy_rs_linalg_solve_banded_spd__impl, `lower_bands`, `b`)
 }
@@ -530,6 +535,11 @@ NULL
 
 `rs_linalg_sym_eig` <- function(`a`) {
   .Call(savvy_rs_linalg_sym_eig__impl, `a`)
+}
+
+
+`rs_linalg_sym_eig_participation_ratio` <- function(`a`) {
+  .Call(savvy_rs_linalg_sym_eig_participation_ratio__impl, `a`)
 }
 
 
@@ -758,6 +768,11 @@ NULL
 }
 
 
+`rs_optim_solve_log_barrier_qp` <- function(`q`, `b`, `tol`, `max_newton_iter`, `max_ccd_iter`) {
+  .Call(savvy_rs_optim_solve_log_barrier_qp__impl, `q`, `b`, `tol`, `max_newton_iter`, `max_ccd_iter`)
+}
+
+
 `rs_optim_solve_lp` <- function(`c_vec`, `a_mat`, `b_vec`, `max_iter`, `tol`) {
   .Call(savvy_rs_optim_solve_lp__impl, `c_vec`, `a_mat`, `b_vec`, `max_iter`, `tol`)
 }
@@ -770,6 +785,11 @@ NULL
 
 `rs_optim_solve_quantile_lp` <- function(`x`, `y`, `tau`, `max_iter`, `tol`) {
   .Call(savvy_rs_optim_solve_quantile_lp__impl, `x`, `y`, `tau`, `max_iter`, `tol`)
+}
+
+
+`rs_optim_solve_woodbury_admm_qp` <- function(`diag_q`, `c`, `gamma`, `alpha_relax`, `tol`, `max_iter`, `adaptive_rho`, `low_rank_b` = NULL, `l1_weight` = NULL, `l1_center` = NULL, `lb` = NULL, `ub` = NULL, `a_mat` = NULL, `a_lo` = NULL, `a_hi` = NULL, `rho` = NULL, `warm_start` = NULL) {
+  .Call(savvy_rs_optim_solve_woodbury_admm_qp__impl, `diag_q`, `c`, `gamma`, `alpha_relax`, `tol`, `max_iter`, `adaptive_rho`, `low_rank_b`, `l1_weight`, `l1_center`, `lb`, `ub`, `a_mat`, `a_lo`, `a_hi`, `rho`, `warm_start`)
 }
 
 
@@ -898,13 +918,13 @@ NULL
 }
 
 
-`rs_reg_compute_sandwich_vcov` <- function(`x`, `resid`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL) {
-  .Call(savvy_rs_reg_compute_sandwich_vcov__impl, `x`, `resid`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `clusters`, `time_ids`, `hac_lags`, `weights`)
+`rs_reg_compute_sandwich_vcov` <- function(`x`, `resid`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL, `small_sample_correction` = NULL) {
+  .Call(savvy_rs_reg_compute_sandwich_vcov__impl, `x`, `resid`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `clusters`, `time_ids`, `hac_lags`, `weights`, `small_sample_correction`)
 }
 
 
-`rs_reg_compute_sandwich_vcov_from_scores` <- function(`bread`, `scores`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `df_resid` = NULL, `hat_diag` = NULL, `sigma2` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL) {
-  .Call(savvy_rs_reg_compute_sandwich_vcov_from_scores__impl, `bread`, `scores`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `df_resid`, `hat_diag`, `sigma2`, `clusters`, `time_ids`, `hac_lags`, `weights`)
+`rs_reg_compute_sandwich_vcov_from_scores` <- function(`bread`, `scores`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `df_resid` = NULL, `hat_diag` = NULL, `sigma2` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `weights` = NULL, `small_sample_correction` = NULL) {
+  .Call(savvy_rs_reg_compute_sandwich_vcov_from_scores__impl, `bread`, `scores`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `df_resid`, `hat_diag`, `sigma2`, `clusters`, `time_ids`, `hac_lags`, `weights`, `small_sample_correction`)
 }
 
 
@@ -948,8 +968,8 @@ NULL
 }
 
 
-`rs_reg_fit_gls` <- function(`x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL) {
-  .Call(savvy_rs_reg_fit_gls__impl, `x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`)
+`rs_reg_fit_gls` <- function(`x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL, `small_sample_correction` = NULL) {
+  .Call(savvy_rs_reg_fit_gls__impl, `x`, `y`, `sigma`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`, `small_sample_correction`)
 }
 
 
@@ -1058,8 +1078,8 @@ NULL
 }
 
 
-`rs_reg_fit_wls` <- function(`x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL) {
-  .Call(savvy_rs_reg_fit_wls__impl, `x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`)
+`rs_reg_fit_wls` <- function(`x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL, `small_sample_correction` = NULL) {
+  .Call(savvy_rs_reg_fit_wls__impl, `x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`, `small_sample_correction`)
 }
 
 
@@ -1953,6 +1973,11 @@ NULL
 }
 
 
+`rs_stats_r2_oos` <- function(`y_true`, `y_pred`, `zero_benchmark`) {
+  .Call(savvy_rs_stats_r2_oos__impl, `y_true`, `y_pred`, `zero_benchmark`)
+}
+
+
 `rs_stats_rank_data` <- function(`x`, `method`) {
   .Call(savvy_rs_stats_rank_data__impl, `x`, `method`)
 }
@@ -2255,6 +2280,11 @@ NULL
 
 `rs_tsa_classical_decompose` <- function(`x`, `period`, `kind`) {
   .Call(savvy_rs_tsa_classical_decompose__impl, `x`, `period`, `kind`)
+}
+
+
+`rs_tsa_cscv_overfitting_test` <- function(`scores`, `n_blocks`, `metric`, `ddof`, `oos_threshold`, `seed`, `max_combinations` = NULL) {
+  .Call(savvy_rs_tsa_cscv_overfitting_test__impl, `scores`, `n_blocks`, `metric`, `ddof`, `oos_threshold`, `seed`, `max_combinations`)
 }
 
 
@@ -4612,12 +4642,12 @@ class(`GevFitHandle`) <- c("statoxide::GevFitHandle__bundle", "savvy_statoxide__
 
 ### associated functions for GlmHandle
 
-`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link` = NULL, `link_power` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link`, `link_power`))
+`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link`, `link_power`, `small_sample_correction`))
 }
 
-`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names` = NULL, `link` = NULL, `link_power` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names`, `link`, `link_power`))
+`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names` = NULL, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names`, `link`, `link_power`, `small_sample_correction`))
 }
 
 
@@ -7064,8 +7094,8 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_coef_table` <- function(self) {
-  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL) {
-    .Call(savvy_OlsHandle_coef_table__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`)
+  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+    .Call(savvy_OlsHandle_coef_table__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
   }
 }
 
@@ -7076,8 +7106,8 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_confint` <- function(self) {
-  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL) {
-    .Call(savvy_OlsHandle_confint__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`)
+  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+    .Call(savvy_OlsHandle_confint__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
   }
 }
 
@@ -7112,14 +7142,14 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_summary_text` <- function(self) {
-  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL) {
-    .Call(savvy_OlsHandle_summary_text__impl, `self`, `vcov_type`, `lags`, `cluster`)
+  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+    .Call(savvy_OlsHandle_summary_text__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
   }
 }
 
 `OlsHandle_vcov_matrix` <- function(self) {
-  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL) {
-    .Call(savvy_OlsHandle_vcov_matrix__impl, `self`, `vcov_type`, `lags`, `cluster`)
+  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+    .Call(savvy_OlsHandle_vcov_matrix__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
   }
 }
 
@@ -7148,12 +7178,12 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 
 ### associated functions for OlsHandle
 
-`OlsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `missing`, `lags` = NULL, `cluster` = NULL) {
-  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `missing`, `lags`, `cluster`))
+`OlsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `missing`, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `missing`, `lags`, `cluster`, `small_sample_correction`))
 }
 
-`OlsHandle`$`fit_matrix` <- function(`x`, `y`, `vcov`, `col_names` = NULL, `lags` = NULL, `cluster` = NULL) {
-  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_matrix__impl, `x`, `y`, `vcov`, `col_names`, `lags`, `cluster`))
+`OlsHandle`$`fit_matrix` <- function(`x`, `y`, `vcov`, `col_names` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
+  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_matrix__impl, `x`, `y`, `vcov`, `col_names`, `lags`, `cluster`, `small_sample_correction`))
 }
 
 
@@ -7263,6 +7293,12 @@ class(`PanelPreparedFeolsHandle`) <- c("statoxide::PanelPreparedFeolsHandle__bun
   }
 }
 
+`PcaHandle_inverse_transform` <- function(self) {
+  function(`scores`) {
+    .Call(savvy_PcaHandle_inverse_transform__impl, `self`, `scores`)
+  }
+}
+
 `PcaHandle_transform` <- function(self) {
   function(`x_new`) {
     .Call(savvy_PcaHandle_transform__impl, `self`, `x_new`)
@@ -7273,6 +7309,7 @@ class(`PanelPreparedFeolsHandle`) <- c("statoxide::PanelPreparedFeolsHandle__bun
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
   e$`details` <- `PcaHandle_details`(ptr)
+  e$`inverse_transform` <- `PcaHandle_inverse_transform`(ptr)
   e$`transform` <- `PcaHandle_transform`(ptr)
 
   class(e) <- c("statoxide::PcaHandle", "PcaHandle", "savvy_statoxide__sealed")
@@ -7285,8 +7322,8 @@ class(`PanelPreparedFeolsHandle`) <- c("statoxide::PanelPreparedFeolsHandle__bun
 
 ### associated functions for PcaHandle
 
-`PcaHandle`$`fit` <- function(`x`, `standardize`, `n_components` = NULL) {
-  .savvy_wrap_PcaHandle(.Call(savvy_PcaHandle_fit__impl, `x`, `standardize`, `n_components`))
+`PcaHandle`$`fit` <- function(`x`, `center`, `standardize`, `zero_pad_rank_deficient`, `n_components` = NULL) {
+  .savvy_wrap_PcaHandle(.Call(savvy_PcaHandle_fit__impl, `x`, `center`, `standardize`, `zero_pad_rank_deficient`, `n_components`))
 }
 
 

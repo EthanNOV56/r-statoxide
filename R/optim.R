@@ -811,3 +811,119 @@ so_solve_quantile_lp <- function(x, y, tau = 0.5, max_iter = 200L, tol = 1e-10) 
     as.double(tol)[1L]
   )
 }
+
+#' Composite Convex Quadratic Programming via Over-Relaxed Woodbury-ADMM
+#'
+#' Solves the composite convex quadratic program with low-rank-plus-diagonal
+#' curvature, separable L1 center regularization, coordinate box bounds, and
+#' two-sided linear band constraints via `so-optim::solve_woodbury_admm_qp`:
+#'
+#' `min 0.5 * x' (diag(diag_q) + gamma * B' B) x + c' x + sum(lam_i * |x_i - x0_i|)`
+#' subject to `lb <= x <= ub` and `a_lo <= A x <= a_hi`.
+#'
+#' @param diag_q Numeric vector of non-negative diagonal curvature entries
+#'   (length `n`).
+#' @param c Numeric linear cost vector (length `n`).
+#' @param low_rank_b Optional numeric `k x n` low-rank curvature factor matrix.
+#' @param gamma Non-negative scalar multiplier on `t(B) %*% B` (default `1.0`).
+#' @param l1_weight Optional `NULL`, non-negative scalar, or length-`n` numeric
+#'   vector of coordinate-wise L1 penalty weights.
+#' @param l1_center Optional numeric length-`n` L1 regularization center vector
+#'   (defaults to zero).
+#' @param lb Optional numeric scalar or length-`n` vector of coordinate lower
+#'   bounds (`-Inf` allowed; default `-Inf`).
+#' @param ub Optional numeric scalar or length-`n` vector of coordinate upper
+#'   bounds (`Inf` allowed; default `Inf`).
+#' @param a_mat Optional numeric `m x n` linear constraint matrix `A`.
+#' @param a_lo Optional numeric scalar or length-`m` lower bounds on `A x`.
+#' @param a_hi Optional numeric scalar or length-`m` upper bounds on `A x`.
+#' @param rho Optional strictly positive initial ADMM consensus penalty.
+#' @param alpha_relax Over-relaxation parameter in `[1.0, 1.95]` (default `1.6`).
+#' @param tol Strictly positive relative KKT tolerance (default `1e-7`).
+#' @param max_iter Positive integer maximum ADMM iterations (default `1200L`).
+#' @param adaptive_rho Logical; enable adaptive `rho` balancing? Default `TRUE`.
+#' @param warm_start Optional named list returned as `$warm_start` by a previous
+#'   call of the same dimensions `(n, m)`.
+#' @returns A named list with `x`, `objective`, `primal_residual`,
+#'   `dual_residual`, `max_constraint_violation`, `iterations`, `converged`,
+#'   `status`, and `warm_start`.
+#' @export
+so_solve_woodbury_admm_qp <- function(
+  diag_q,
+  c,
+  low_rank_b = NULL,
+  gamma = 1.0,
+  l1_weight = NULL,
+  l1_center = NULL,
+  lb = NULL,
+  ub = NULL,
+  a_mat = NULL,
+  a_lo = NULL,
+  a_hi = NULL,
+  rho = NULL,
+  alpha_relax = 1.6,
+  tol = 1e-7,
+  max_iter = 1200L,
+  adaptive_rho = TRUE,
+  warm_start = NULL
+) {
+  if (!is.null(warm_start) && !is.list(warm_start)) {
+    stop("`warm_start` must be a named list or NULL.", call. = FALSE)
+  }
+  rs_optim_solve_woodbury_admm_qp(
+    ensure_real_vec(diag_q, "diag_q"),
+    ensure_real_vec(c, "c"),
+    as.double(gamma)[1L],
+    as.double(alpha_relax)[1L],
+    as.double(tol)[1L],
+    as.integer(max_iter)[1L],
+    isTRUE(adaptive_rho),
+    if (is.null(low_rank_b)) NULL else ensure_real_matrix(low_rank_b, "low_rank_b"),
+    if (is.null(l1_weight)) NULL else ensure_real_vec(l1_weight, "l1_weight"),
+    if (is.null(l1_center)) NULL else ensure_real_vec(l1_center, "l1_center"),
+    if (is.null(lb)) NULL else ensure_real_vec(lb, "lb"),
+    if (is.null(ub)) NULL else ensure_real_vec(ub, "ub"),
+    if (is.null(a_mat)) NULL else ensure_real_matrix(a_mat, "a_mat"),
+    if (is.null(a_lo)) NULL else ensure_real_vec(a_lo, "a_lo"),
+    if (is.null(a_hi)) NULL else ensure_real_vec(a_hi, "a_hi"),
+    if (is.null(rho)) NULL else as.double(rho)[1L],
+    warm_start
+  )
+}
+
+#' Strictly Convex Positive-Orthant Log-Barrier Quadratic Programming
+#'
+#' Solves `min_{y > 0} 0.5 * y' Q y - sum(b_i * log(y_i))` for symmetric PSD
+#' `Q` (with no non-negative nullspace ray) and strictly positive barrier
+#' weights `b > 0` via dyadic-equilibrated Spinu self-concordant damped Newton
+#' with cancellation-free cyclical coordinate descent fallback
+#' (`so-optim::solve_log_barrier_qp`).
+#'
+#' @param q Symmetric positive-semidefinite numeric matrix (`n x n`).
+#' @param b Strictly positive numeric barrier weight vector (length `n`).
+#' @param tol Strictly positive dual-metric KKT optimality tolerance
+#'   (default `1e-10`).
+#' @param max_newton_iter Non-negative integer maximum damped Newton iterations
+#'   (default `100L`).
+#' @param max_ccd_iter Non-negative integer maximum cyclical coordinate descent
+#'   fallback sweeps (`0L` disables CCD fallback; default `5000L`).
+#' @returns A named list with `y`, `weights` (simplex-normalized `y`),
+#'   `contributions` (`w_i * (Q w)_i / (w' Q w)`), `objective`,
+#'   `max_kkt_error`, `iterations`, `converged`, `used_ccd_fallback`, and
+#'   `status`.
+#' @export
+so_solve_log_barrier_qp <- function(
+  q,
+  b,
+  tol = 1e-10,
+  max_newton_iter = 100L,
+  max_ccd_iter = 5000L
+) {
+  rs_optim_solve_log_barrier_qp(
+    ensure_real_matrix(q, "q"),
+    ensure_real_vec(b, "b"),
+    as.double(tol)[1L],
+    as.integer(max_newton_iter)[1L],
+    as.integer(max_ccd_iter)[1L]
+  )
+}

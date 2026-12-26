@@ -16,24 +16,24 @@ use so_special::norm_isf;
 use so_tsa::{
     acf, adf_test, andrews_bandwidth, arch_lm_test, bds_test, bipower_variation, bk_filter,
     bns_jump_test, box_pierce_test, burg, ccf, cf_filter, circular_block_bootstrap,
-    classical_decompose, df_gls_test, engle_granger_test, fit_ccr, fit_dols, fit_fmols,
-    hamilton_filter, hannan_rissanen_arma, hp_filter, is_ar_stationary, johansen_test,
+    classical_decompose, cscv_overfitting_test, df_gls_test, engle_granger_test, fit_ccr, fit_dols,
+    fit_fmols, hamilton_filter, hannan_rissanen_arma, hp_filter, is_ar_stationary, johansen_test,
     kalman_filter, kalman_smoother, kpss_test, ljung_box_test, model_confidence_set,
     moving_block_bootstrap, mstl_decompose, pacf, periodogram, phillips_ouliaris_test,
     phillips_perron_test, realized_kernel, realized_variance, select_var_order,
     simulation_smoother, spa_test, stationary_bootstrap, stl_decompose, variance_ratio_test,
     welch_psd, yule_walker, zivot_andrews_test, AdfTrend, ArEstimate, ArimaConfig, ArimaFit,
     ArimaModel, ArimaOrder, AutoArima, AutoArimaConfig, AutoArimaCriterion, CointRegConfig,
-    CointRegFit, CointTrend, CriticalValues, DccConfig, DccGarch, DecomposeKind, DecomposeResult,
-    DfGlsTrend, DfmConfig, DynamicFactorModel, EtsConfig, EtsError, EtsModel, EtsSeasonal, EtsSpec,
-    EtsTrend, ForecastResult, GarchConfig, GarchFit, GarchForecast, GarchModel, GrangerResult,
-    InnovationDist, IrfBootstrapConfig, IrfResult, JohansenDetOrder, KalmanFilterResult,
-    KpssCriticalValues, KpssTrend, LagSelection, LocalProjections, MarkovSwitchingConfig,
-    MarkovSwitchingModel, McsConfig, McsStat, MeanSpec, MstlConfig, PoTestType, SeasonalOrder,
-    SpaConfig, SpectralDensity, StateInit, StateSpaceForecast, StateSpaceSpec, StlConfig,
-    SvarIdent, SvarModel, ThetaModel, TimeMatrix, TimeVector, TrendCycleResult, UcConfig, UcLevel,
-    UnobservedComponentsModel, VarFit, VarForecast, VarModel, VarTrend, VecmModel,
-    VolForecastMethod, VolSpec, ZaBreak,
+    CointRegFit, CointTrend, CriticalValues, CscvConfig, CscvMetric, DccConfig, DccGarch,
+    DecomposeKind, DecomposeResult, DfGlsTrend, DfmConfig, DynamicFactorModel, EtsConfig, EtsError,
+    EtsModel, EtsSeasonal, EtsSpec, EtsTrend, ForecastResult, GarchConfig, GarchFit, GarchForecast,
+    GarchModel, GrangerResult, InnovationDist, IrfBootstrapConfig, IrfResult, JohansenDetOrder,
+    KalmanFilterResult, KpssCriticalValues, KpssTrend, LagSelection, LocalProjections,
+    MarkovSwitchingConfig, MarkovSwitchingModel, McsConfig, McsStat, MeanSpec, MstlConfig,
+    PoTestType, SeasonalOrder, SpaConfig, SpectralDensity, StateInit, StateSpaceForecast,
+    StateSpaceSpec, StlConfig, SvarIdent, SvarModel, ThetaModel, TimeMatrix, TimeVector,
+    TrendCycleResult, UcConfig, UcLevel, UnobservedComponentsModel, VarFit, VarForecast, VarModel,
+    VarTrend, VecmModel, VolForecastMethod, VolSpec, ZaBreak,
 };
 
 use crate::convert::{
@@ -3646,6 +3646,149 @@ fn rs_tsa_model_confidence_set(
         8,
         "n_models",
         OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_models))?,
+    )?;
+    Ok(out.into())
+}
+
+fn parse_cscv_metric(name: &str, ddof: i32) -> savvy::Result<CscvMetric> {
+    match name.to_ascii_lowercase().as_str() {
+        "mean" => Ok(CscvMetric::Mean),
+        "studentized" | "t_ratio" | "t-ratio" => Ok(CscvMetric::Studentized {
+            ddof: validate_nonneg_usize(ddof, "ddof")?,
+        }),
+        other => Err(savvy::Error::new(format!(
+            "invalid CSCV metric `{other}` (expected 'mean' or 'studentized')"
+        ))),
+    }
+}
+
+#[savvy]
+fn rs_tsa_cscv_overfitting_test(
+    scores: RealSexp,
+    n_blocks: i32,
+    metric: &str,
+    ddof: i32,
+    oos_threshold: f64,
+    seed: i32,
+    max_combinations: Option<i32>,
+) -> savvy::Result<Sexp> {
+    let sref = real_matrix_as_mat_ref(&scores, "scores")?;
+    let cfg = CscvConfig {
+        n_blocks: validate_positive_usize(n_blocks, "n_blocks")?,
+        metric: parse_cscv_metric(metric, ddof)?,
+        max_combinations: parse_opt_positive_usize(max_combinations, "max_combinations")?,
+        oos_threshold: validate_scalar_f64(oos_threshold, "oos_threshold")?,
+        seed: validate_seed(seed)?,
+    };
+    let res = cscv_overfitting_test(sref, &cfg).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(23, true)?;
+    out.set_name_and_value(
+        0,
+        "p_overfit",
+        OwnedRealSexp::try_from_scalar(res.p_overfit)?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "logit_mean",
+        OwnedRealSexp::try_from_scalar(res.logit_mean)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "logit_std",
+        OwnedRealSexp::try_from_scalar(res.logit_std)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "logit_median",
+        OwnedRealSexp::try_from_scalar(res.logit_median)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "logit_q05",
+        OwnedRealSexp::try_from_scalar(res.logit_q05)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "logit_q25",
+        OwnedRealSexp::try_from_scalar(res.logit_q25)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "logit_q75",
+        OwnedRealSexp::try_from_scalar(res.logit_q75)?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "logit_q95",
+        OwnedRealSexp::try_from_scalar(res.logit_q95)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "degradation_slope",
+        OwnedRealSexp::try_from_scalar(res.degradation_slope)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "degradation_intercept",
+        OwnedRealSexp::try_from_scalar(res.degradation_intercept)?,
+    )?;
+    out.set_name_and_value(
+        10,
+        "prob_oos_below_threshold",
+        OwnedRealSexp::try_from_scalar(res.prob_oos_below_threshold)?,
+    )?;
+    out.set_name_and_value(11, "logits", OwnedRealSexp::try_from_slice(&res.logits)?)?;
+    out.set_name_and_value(
+        12,
+        "relative_ranks",
+        OwnedRealSexp::try_from_slice(&res.relative_ranks)?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "selected_is_scores",
+        OwnedRealSexp::try_from_slice(&res.selected_is_scores)?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "selected_oos_scores",
+        OwnedRealSexp::try_from_slice(&res.selected_oos_scores)?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "selected_models",
+        usize_vec_to_r_1based_sexp(&res.selected_models)?,
+    )?;
+    out.set_name_and_value(
+        16,
+        "n_combinations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_combinations))?,
+    )?;
+    out.set_name_and_value(
+        17,
+        "n_blocks",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_blocks))?,
+    )?;
+    out.set_name_and_value(
+        18,
+        "block_len",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.block_len))?,
+    )?;
+    out.set_name_and_value(
+        19,
+        "n_obs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_obs))?,
+    )?;
+    out.set_name_and_value(
+        20,
+        "n_models",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_models))?,
+    )?;
+    out.set_name_and_value(21, "subsampled", scalar_bool(res.subsampled)?)?;
+    out.set_name_and_value(
+        22,
+        "oos_threshold",
+        OwnedRealSexp::try_from_scalar(res.oos_threshold)?,
     )?;
     Ok(out.into())
 }

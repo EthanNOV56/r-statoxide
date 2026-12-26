@@ -469,6 +469,11 @@ SEXP savvy_rs_linalg_real_eigenvalues__impl(SEXP c_arg__a) {
     return handle_result(res);
 }
 
+SEXP savvy_rs_linalg_shrink_off_diagonal__impl(SEXP c_arg__mat, SEXP c_arg__shrinkage) {
+    SEXP res = savvy_rs_linalg_shrink_off_diagonal__ffi(c_arg__mat, c_arg__shrinkage);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_linalg_solve_banded_spd__impl(SEXP c_arg__lower_bands, SEXP c_arg__b) {
     SEXP res = savvy_rs_linalg_solve_banded_spd__ffi(c_arg__lower_bands, c_arg__b);
     return handle_result(res);
@@ -531,6 +536,11 @@ SEXP savvy_rs_linalg_svd_solve_ls__impl(SEXP c_arg__a, SEXP c_arg__b, SEXP c_arg
 
 SEXP savvy_rs_linalg_sym_eig__impl(SEXP c_arg__a) {
     SEXP res = savvy_rs_linalg_sym_eig__ffi(c_arg__a);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_linalg_sym_eig_participation_ratio__impl(SEXP c_arg__a) {
+    SEXP res = savvy_rs_linalg_sym_eig_participation_ratio__ffi(c_arg__a);
     return handle_result(res);
 }
 
@@ -759,6 +769,11 @@ SEXP savvy_rs_optim_project_simplex__impl(SEXP c_arg__v, SEXP c_arg__radius) {
     return handle_result(res);
 }
 
+SEXP savvy_rs_optim_solve_log_barrier_qp__impl(SEXP c_arg__q, SEXP c_arg__b, SEXP c_arg__tol, SEXP c_arg__max_newton_iter, SEXP c_arg__max_ccd_iter) {
+    SEXP res = savvy_rs_optim_solve_log_barrier_qp__ffi(c_arg__q, c_arg__b, c_arg__tol, c_arg__max_newton_iter, c_arg__max_ccd_iter);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_optim_solve_lp__impl(SEXP c_arg__c_vec, SEXP c_arg__a_mat, SEXP c_arg__b_vec, SEXP c_arg__max_iter, SEXP c_arg__tol) {
     SEXP res = savvy_rs_optim_solve_lp__ffi(c_arg__c_vec, c_arg__a_mat, c_arg__b_vec, c_arg__max_iter, c_arg__tol);
     return handle_result(res);
@@ -771,6 +786,11 @@ SEXP savvy_rs_optim_solve_qp__impl(SEXP c_arg__h_mat, SEXP c_arg__c_vec, SEXP c_
 
 SEXP savvy_rs_optim_solve_quantile_lp__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__tau, SEXP c_arg__max_iter, SEXP c_arg__tol) {
     SEXP res = savvy_rs_optim_solve_quantile_lp__ffi(c_arg__x, c_arg__y, c_arg__tau, c_arg__max_iter, c_arg__tol);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_optim_solve_woodbury_admm_qp__impl(SEXP c_arg__diag_q, SEXP c_arg__c, SEXP c_arg__gamma, SEXP c_arg__alpha_relax, SEXP c_arg__tol, SEXP c_arg__max_iter, SEXP c_arg__adaptive_rho, SEXP c_arg__low_rank_b, SEXP c_arg__l1_weight, SEXP c_arg__l1_center, SEXP c_arg__lb, SEXP c_arg__ub, SEXP c_arg__a_mat, SEXP c_arg__a_lo, SEXP c_arg__a_hi, SEXP c_arg__rho, SEXP c_arg__warm_start) {
+    SEXP res = savvy_rs_optim_solve_woodbury_admm_qp__ffi(c_arg__diag_q, c_arg__c, c_arg__gamma, c_arg__alpha_relax, c_arg__tol, c_arg__max_iter, c_arg__adaptive_rho, c_arg__low_rank_b, c_arg__l1_weight, c_arg__l1_center, c_arg__lb, c_arg__ub, c_arg__a_mat, c_arg__a_lo, c_arg__a_hi, c_arg__rho, c_arg__warm_start);
     return handle_result(res);
 }
 
@@ -899,13 +919,13 @@ SEXP savvy_rs_reg_compute_cr2_vcov__impl(SEXP c_arg__x, SEXP c_arg__resid, SEXP 
     return handle_result(res);
 }
 
-SEXP savvy_rs_reg_compute_sandwich_vcov__impl(SEXP c_arg__x, SEXP c_arg__resid, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__weights) {
-    SEXP res = savvy_rs_reg_compute_sandwich_vcov__ffi(c_arg__x, c_arg__resid, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__weights);
+SEXP savvy_rs_reg_compute_sandwich_vcov__impl(SEXP c_arg__x, SEXP c_arg__resid, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__weights, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_rs_reg_compute_sandwich_vcov__ffi(c_arg__x, c_arg__resid, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__weights, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
-SEXP savvy_rs_reg_compute_sandwich_vcov_from_scores__impl(SEXP c_arg__bread, SEXP c_arg__scores, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__df_resid, SEXP c_arg__hat_diag, SEXP c_arg__sigma2, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__weights) {
-    SEXP res = savvy_rs_reg_compute_sandwich_vcov_from_scores__ffi(c_arg__bread, c_arg__scores, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__df_resid, c_arg__hat_diag, c_arg__sigma2, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__weights);
+SEXP savvy_rs_reg_compute_sandwich_vcov_from_scores__impl(SEXP c_arg__bread, SEXP c_arg__scores, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__df_resid, SEXP c_arg__hat_diag, SEXP c_arg__sigma2, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__weights, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_rs_reg_compute_sandwich_vcov_from_scores__ffi(c_arg__bread, c_arg__scores, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__df_resid, c_arg__hat_diag, c_arg__sigma2, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__weights, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -949,8 +969,8 @@ SEXP savvy_rs_reg_fit_glmm__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__group
     return handle_result(res);
 }
 
-SEXP savvy_rs_reg_fit_gls__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__sigma, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__pred_alpha, SEXP c_arg__col_names, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__x_new) {
-    SEXP res = savvy_rs_reg_fit_gls__ffi(c_arg__x, c_arg__y, c_arg__sigma, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__pred_alpha, c_arg__col_names, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__x_new);
+SEXP savvy_rs_reg_fit_gls__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__sigma, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__pred_alpha, SEXP c_arg__col_names, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__x_new, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_rs_reg_fit_gls__ffi(c_arg__x, c_arg__y, c_arg__sigma, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__pred_alpha, c_arg__col_names, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__x_new, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -1059,8 +1079,8 @@ SEXP savvy_rs_reg_fit_tobit__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__ridg
     return handle_result(res);
 }
 
-SEXP savvy_rs_reg_fit_wls__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__weights, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__pred_alpha, SEXP c_arg__col_names, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__x_new) {
-    SEXP res = savvy_rs_reg_fit_wls__ffi(c_arg__x, c_arg__y, c_arg__weights, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__pred_alpha, c_arg__col_names, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__x_new);
+SEXP savvy_rs_reg_fit_wls__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__weights, SEXP c_arg__vcov_kind, SEXP c_arg__hac_kernel, SEXP c_arg__clip_psd, SEXP c_arg__n_boot, SEXP c_arg__seed, SEXP c_arg__pred_alpha, SEXP c_arg__col_names, SEXP c_arg__clusters, SEXP c_arg__time_ids, SEXP c_arg__hac_lags, SEXP c_arg__x_new, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_rs_reg_fit_wls__ffi(c_arg__x, c_arg__y, c_arg__weights, c_arg__vcov_kind, c_arg__hac_kernel, c_arg__clip_psd, c_arg__n_boot, c_arg__seed, c_arg__pred_alpha, c_arg__col_names, c_arg__clusters, c_arg__time_ids, c_arg__hac_lags, c_arg__x_new, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -1954,6 +1974,11 @@ SEXP savvy_rs_stats_quantiles__impl(SEXP c_arg__x, SEXP c_arg__qs, SEXP c_arg__m
     return handle_result(res);
 }
 
+SEXP savvy_rs_stats_r2_oos__impl(SEXP c_arg__y_true, SEXP c_arg__y_pred, SEXP c_arg__zero_benchmark) {
+    SEXP res = savvy_rs_stats_r2_oos__ffi(c_arg__y_true, c_arg__y_pred, c_arg__zero_benchmark);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_stats_rank_data__impl(SEXP c_arg__x, SEXP c_arg__method) {
     SEXP res = savvy_rs_stats_rank_data__ffi(c_arg__x, c_arg__method);
     return handle_result(res);
@@ -2256,6 +2281,11 @@ SEXP savvy_rs_tsa_circular_block_bootstrap__impl(SEXP c_arg__n, SEXP c_arg__bloc
 
 SEXP savvy_rs_tsa_classical_decompose__impl(SEXP c_arg__x, SEXP c_arg__period, SEXP c_arg__kind) {
     SEXP res = savvy_rs_tsa_classical_decompose__ffi(c_arg__x, c_arg__period, c_arg__kind);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_tsa_cscv_overfitting_test__impl(SEXP c_arg__scores, SEXP c_arg__n_blocks, SEXP c_arg__metric, SEXP c_arg__ddof, SEXP c_arg__oos_threshold, SEXP c_arg__seed, SEXP c_arg__max_combinations) {
+    SEXP res = savvy_rs_tsa_cscv_overfitting_test__ffi(c_arg__scores, c_arg__n_blocks, c_arg__metric, c_arg__ddof, c_arg__oos_threshold, c_arg__seed, c_arg__max_combinations);
     return handle_result(res);
 }
 
@@ -3639,13 +3669,13 @@ SEXP savvy_GlmHandle_diagnostics__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_GlmHandle_fit_formula__impl(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__family, SEXP c_arg__vcov, SEXP c_arg__missing, SEXP c_arg__nb_alpha, SEXP c_arg__tweedie_power, SEXP c_arg__scale_method, SEXP c_arg__link, SEXP c_arg__link_power) {
-    SEXP res = savvy_GlmHandle_fit_formula__ffi(c_arg__formula, c_arg__data, c_arg__family, c_arg__vcov, c_arg__missing, c_arg__nb_alpha, c_arg__tweedie_power, c_arg__scale_method, c_arg__link, c_arg__link_power);
+SEXP savvy_GlmHandle_fit_formula__impl(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__family, SEXP c_arg__vcov, SEXP c_arg__missing, SEXP c_arg__nb_alpha, SEXP c_arg__tweedie_power, SEXP c_arg__scale_method, SEXP c_arg__link, SEXP c_arg__link_power, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_GlmHandle_fit_formula__ffi(c_arg__formula, c_arg__data, c_arg__family, c_arg__vcov, c_arg__missing, c_arg__nb_alpha, c_arg__tweedie_power, c_arg__scale_method, c_arg__link, c_arg__link_power, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
-SEXP savvy_GlmHandle_fit_matrix__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__family, SEXP c_arg__vcov, SEXP c_arg__nb_alpha, SEXP c_arg__tweedie_power, SEXP c_arg__scale_method, SEXP c_arg__col_names, SEXP c_arg__link, SEXP c_arg__link_power) {
-    SEXP res = savvy_GlmHandle_fit_matrix__ffi(c_arg__x, c_arg__y, c_arg__family, c_arg__vcov, c_arg__nb_alpha, c_arg__tweedie_power, c_arg__scale_method, c_arg__col_names, c_arg__link, c_arg__link_power);
+SEXP savvy_GlmHandle_fit_matrix__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__family, SEXP c_arg__vcov, SEXP c_arg__nb_alpha, SEXP c_arg__tweedie_power, SEXP c_arg__scale_method, SEXP c_arg__col_names, SEXP c_arg__link, SEXP c_arg__link_power, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_GlmHandle_fit_matrix__ffi(c_arg__x, c_arg__y, c_arg__family, c_arg__vcov, c_arg__nb_alpha, c_arg__tweedie_power, c_arg__scale_method, c_arg__col_names, c_arg__link, c_arg__link_power, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -4959,8 +4989,8 @@ SEXP savvy_OlsHandle_coef__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_coef_table__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_coef_table__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_coef_table__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_coef_table__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -4969,8 +4999,8 @@ SEXP savvy_OlsHandle_col_names__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_confint__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_confint__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_confint__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_confint__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -4979,13 +5009,13 @@ SEXP savvy_OlsHandle_diagnostics__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_fit_formula__impl(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__vcov, SEXP c_arg__missing, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_fit_formula__ffi(c_arg__formula, c_arg__data, c_arg__vcov, c_arg__missing, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_fit_formula__impl(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__vcov, SEXP c_arg__missing, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_fit_formula__ffi(c_arg__formula, c_arg__data, c_arg__vcov, c_arg__missing, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_fit_matrix__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__vcov, SEXP c_arg__col_names, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_fit_matrix__ffi(c_arg__x, c_arg__y, c_arg__vcov, c_arg__col_names, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_fit_matrix__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__vcov, SEXP c_arg__col_names, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_fit_matrix__ffi(c_arg__x, c_arg__y, c_arg__vcov, c_arg__col_names, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -5009,13 +5039,13 @@ SEXP savvy_OlsHandle_residuals__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_summary_text__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_summary_text__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_summary_text__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_summary_text__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_vcov_matrix__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster) {
-    SEXP res = savvy_OlsHandle_vcov_matrix__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster);
+SEXP savvy_OlsHandle_vcov_matrix__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
+    SEXP res = savvy_OlsHandle_vcov_matrix__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
     return handle_result(res);
 }
 
@@ -5059,8 +5089,13 @@ SEXP savvy_PcaHandle_details__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_PcaHandle_fit__impl(SEXP c_arg__x, SEXP c_arg__standardize, SEXP c_arg__n_components) {
-    SEXP res = savvy_PcaHandle_fit__ffi(c_arg__x, c_arg__standardize, c_arg__n_components);
+SEXP savvy_PcaHandle_fit__impl(SEXP c_arg__x, SEXP c_arg__center, SEXP c_arg__standardize, SEXP c_arg__zero_pad_rank_deficient, SEXP c_arg__n_components) {
+    SEXP res = savvy_PcaHandle_fit__ffi(c_arg__x, c_arg__center, c_arg__standardize, c_arg__zero_pad_rank_deficient, c_arg__n_components);
+    return handle_result(res);
+}
+
+SEXP savvy_PcaHandle_inverse_transform__impl(SEXP self__, SEXP c_arg__scores) {
+    SEXP res = savvy_PcaHandle_inverse_transform__ffi(self__, c_arg__scores);
     return handle_result(res);
 }
 
@@ -5652,6 +5687,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_linalg_nearest_psd__impl", (DL_FUNC) &savvy_rs_linalg_nearest_psd__impl, 2},
     {"savvy_rs_linalg_psd_pinv__impl", (DL_FUNC) &savvy_rs_linalg_psd_pinv__impl, 2},
     {"savvy_rs_linalg_real_eigenvalues__impl", (DL_FUNC) &savvy_rs_linalg_real_eigenvalues__impl, 1},
+    {"savvy_rs_linalg_shrink_off_diagonal__impl", (DL_FUNC) &savvy_rs_linalg_shrink_off_diagonal__impl, 2},
     {"savvy_rs_linalg_solve_banded_spd__impl", (DL_FUNC) &savvy_rs_linalg_solve_banded_spd__impl, 2},
     {"savvy_rs_linalg_solve_discrete_lyapunov__impl", (DL_FUNC) &savvy_rs_linalg_solve_discrete_lyapunov__impl, 2},
     {"savvy_rs_linalg_solve_discrete_sylvester__impl", (DL_FUNC) &savvy_rs_linalg_solve_discrete_sylvester__impl, 3},
@@ -5665,6 +5701,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_linalg_svd_rank__impl", (DL_FUNC) &savvy_rs_linalg_svd_rank__impl, 2},
     {"savvy_rs_linalg_svd_solve_ls__impl", (DL_FUNC) &savvy_rs_linalg_svd_solve_ls__impl, 3},
     {"savvy_rs_linalg_sym_eig__impl", (DL_FUNC) &savvy_rs_linalg_sym_eig__impl, 1},
+    {"savvy_rs_linalg_sym_eig_participation_ratio__impl", (DL_FUNC) &savvy_rs_linalg_sym_eig_participation_ratio__impl, 1},
     {"savvy_rs_linalg_sym_eig_sqrt_psd__impl", (DL_FUNC) &savvy_rs_linalg_sym_eig_sqrt_psd__impl, 1},
     {"savvy_rs_linalg_symmetric_inverse_or_pinv__impl", (DL_FUNC) &savvy_rs_linalg_symmetric_inverse_or_pinv__impl, 1},
     {"savvy_rs_linalg_woodbury_update__impl", (DL_FUNC) &savvy_rs_linalg_woodbury_update__impl, 4},
@@ -5710,9 +5747,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_optim_powell__impl", (DL_FUNC) &savvy_rs_optim_powell__impl, 6},
     {"savvy_rs_optim_project_box_simplex__impl", (DL_FUNC) &savvy_rs_optim_project_box_simplex__impl, 4},
     {"savvy_rs_optim_project_simplex__impl", (DL_FUNC) &savvy_rs_optim_project_simplex__impl, 2},
+    {"savvy_rs_optim_solve_log_barrier_qp__impl", (DL_FUNC) &savvy_rs_optim_solve_log_barrier_qp__impl, 5},
     {"savvy_rs_optim_solve_lp__impl", (DL_FUNC) &savvy_rs_optim_solve_lp__impl, 5},
     {"savvy_rs_optim_solve_qp__impl", (DL_FUNC) &savvy_rs_optim_solve_qp__impl, 8},
     {"savvy_rs_optim_solve_quantile_lp__impl", (DL_FUNC) &savvy_rs_optim_solve_quantile_lp__impl, 5},
+    {"savvy_rs_optim_solve_woodbury_admm_qp__impl", (DL_FUNC) &savvy_rs_optim_solve_woodbury_admm_qp__impl, 17},
     {"savvy_rs_optim_trust_region_ncg__impl", (DL_FUNC) &savvy_rs_optim_trust_region_ncg__impl, 10},
     {"savvy_rs_panel_augmented_synth__impl", (DL_FUNC) &savvy_rs_panel_augmented_synth__impl, 6},
     {"savvy_rs_panel_between__impl", (DL_FUNC) &savvy_rs_panel_between__impl, 12},
@@ -5949,6 +5988,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_stats_quantile__impl", (DL_FUNC) &savvy_rs_stats_quantile__impl, 3},
     {"savvy_rs_stats_quantile_sorted__impl", (DL_FUNC) &savvy_rs_stats_quantile_sorted__impl, 3},
     {"savvy_rs_stats_quantiles__impl", (DL_FUNC) &savvy_rs_stats_quantiles__impl, 3},
+    {"savvy_rs_stats_r2_oos__impl", (DL_FUNC) &savvy_rs_stats_r2_oos__impl, 3},
     {"savvy_rs_stats_rank_data__impl", (DL_FUNC) &savvy_rs_stats_rank_data__impl, 2},
     {"savvy_rs_stats_rank_gauss__impl", (DL_FUNC) &savvy_rs_stats_rank_gauss__impl, 2},
     {"savvy_rs_stats_ratio_metric_ab_test__impl", (DL_FUNC) &savvy_rs_stats_ratio_metric_ab_test__impl, 5},
@@ -6010,6 +6050,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_tsa_cf_filter__impl", (DL_FUNC) &savvy_rs_tsa_cf_filter__impl, 4},
     {"savvy_rs_tsa_circular_block_bootstrap__impl", (DL_FUNC) &savvy_rs_tsa_circular_block_bootstrap__impl, 4},
     {"savvy_rs_tsa_classical_decompose__impl", (DL_FUNC) &savvy_rs_tsa_classical_decompose__impl, 3},
+    {"savvy_rs_tsa_cscv_overfitting_test__impl", (DL_FUNC) &savvy_rs_tsa_cscv_overfitting_test__impl, 7},
     {"savvy_rs_tsa_dcc_garch__impl", (DL_FUNC) &savvy_rs_tsa_dcc_garch__impl, 8},
     {"savvy_rs_tsa_df_gls_test__impl", (DL_FUNC) &savvy_rs_tsa_df_gls_test__impl, 5},
     {"savvy_rs_tsa_dfm__impl", (DL_FUNC) &savvy_rs_tsa_dfm__impl, 5},
@@ -6286,8 +6327,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_GlmHandle_col_names__impl", (DL_FUNC) &savvy_GlmHandle_col_names__impl, 1},
     {"savvy_GlmHandle_confint__impl", (DL_FUNC) &savvy_GlmHandle_confint__impl, 2},
     {"savvy_GlmHandle_diagnostics__impl", (DL_FUNC) &savvy_GlmHandle_diagnostics__impl, 1},
-    {"savvy_GlmHandle_fit_formula__impl", (DL_FUNC) &savvy_GlmHandle_fit_formula__impl, 10},
-    {"savvy_GlmHandle_fit_matrix__impl", (DL_FUNC) &savvy_GlmHandle_fit_matrix__impl, 10},
+    {"savvy_GlmHandle_fit_formula__impl", (DL_FUNC) &savvy_GlmHandle_fit_formula__impl, 11},
+    {"savvy_GlmHandle_fit_matrix__impl", (DL_FUNC) &savvy_GlmHandle_fit_matrix__impl, 11},
     {"savvy_GlmHandle_fitted__impl", (DL_FUNC) &savvy_GlmHandle_fitted__impl, 1},
     {"savvy_GlmHandle_linear_predictors__impl", (DL_FUNC) &savvy_GlmHandle_linear_predictors__impl, 1},
     {"savvy_GlmHandle_predict_df__impl", (DL_FUNC) &savvy_GlmHandle_predict_df__impl, 3},
@@ -6550,18 +6591,18 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_NonParamDmlHandle_effect__impl", (DL_FUNC) &savvy_NonParamDmlHandle_effect__impl, 2},
     {"savvy_NonParamDmlHandle_fit__impl", (DL_FUNC) &savvy_NonParamDmlHandle_fit__impl, 10},
     {"savvy_OlsHandle_coef__impl", (DL_FUNC) &savvy_OlsHandle_coef__impl, 1},
-    {"savvy_OlsHandle_coef_table__impl", (DL_FUNC) &savvy_OlsHandle_coef_table__impl, 5},
+    {"savvy_OlsHandle_coef_table__impl", (DL_FUNC) &savvy_OlsHandle_coef_table__impl, 6},
     {"savvy_OlsHandle_col_names__impl", (DL_FUNC) &savvy_OlsHandle_col_names__impl, 1},
-    {"savvy_OlsHandle_confint__impl", (DL_FUNC) &savvy_OlsHandle_confint__impl, 5},
+    {"savvy_OlsHandle_confint__impl", (DL_FUNC) &savvy_OlsHandle_confint__impl, 6},
     {"savvy_OlsHandle_diagnostics__impl", (DL_FUNC) &savvy_OlsHandle_diagnostics__impl, 1},
-    {"savvy_OlsHandle_fit_formula__impl", (DL_FUNC) &savvy_OlsHandle_fit_formula__impl, 6},
-    {"savvy_OlsHandle_fit_matrix__impl", (DL_FUNC) &savvy_OlsHandle_fit_matrix__impl, 6},
+    {"savvy_OlsHandle_fit_formula__impl", (DL_FUNC) &savvy_OlsHandle_fit_formula__impl, 7},
+    {"savvy_OlsHandle_fit_matrix__impl", (DL_FUNC) &savvy_OlsHandle_fit_matrix__impl, 7},
     {"savvy_OlsHandle_fitted__impl", (DL_FUNC) &savvy_OlsHandle_fitted__impl, 1},
     {"savvy_OlsHandle_predict_df__impl", (DL_FUNC) &savvy_OlsHandle_predict_df__impl, 4},
     {"savvy_OlsHandle_predict_matrix__impl", (DL_FUNC) &savvy_OlsHandle_predict_matrix__impl, 4},
     {"savvy_OlsHandle_residuals__impl", (DL_FUNC) &savvy_OlsHandle_residuals__impl, 1},
-    {"savvy_OlsHandle_summary_text__impl", (DL_FUNC) &savvy_OlsHandle_summary_text__impl, 4},
-    {"savvy_OlsHandle_vcov_matrix__impl", (DL_FUNC) &savvy_OlsHandle_vcov_matrix__impl, 4},
+    {"savvy_OlsHandle_summary_text__impl", (DL_FUNC) &savvy_OlsHandle_summary_text__impl, 5},
+    {"savvy_OlsHandle_vcov_matrix__impl", (DL_FUNC) &savvy_OlsHandle_vcov_matrix__impl, 5},
     {"savvy_PanelFeolsMultiHandle_fit_multi__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_fit_multi__impl, 18},
     {"savvy_PanelFeolsMultiHandle_get__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_get__impl, 2},
     {"savvy_PanelFeolsMultiHandle_len__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_len__impl, 1},
@@ -6570,7 +6611,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_PanelPreparedFeolsHandle_info__impl", (DL_FUNC) &savvy_PanelPreparedFeolsHandle_info__impl, 1},
     {"savvy_PanelPreparedFeolsHandle_prepare__impl", (DL_FUNC) &savvy_PanelPreparedFeolsHandle_prepare__impl, 16},
     {"savvy_PcaHandle_details__impl", (DL_FUNC) &savvy_PcaHandle_details__impl, 1},
-    {"savvy_PcaHandle_fit__impl", (DL_FUNC) &savvy_PcaHandle_fit__impl, 3},
+    {"savvy_PcaHandle_fit__impl", (DL_FUNC) &savvy_PcaHandle_fit__impl, 5},
+    {"savvy_PcaHandle_inverse_transform__impl", (DL_FUNC) &savvy_PcaHandle_inverse_transform__impl, 2},
     {"savvy_PcaHandle_transform__impl", (DL_FUNC) &savvy_PcaHandle_transform__impl, 2},
     {"savvy_PenalizedHandle_coef__impl", (DL_FUNC) &savvy_PenalizedHandle_coef__impl, 1},
     {"savvy_PenalizedHandle_diagnostics__impl", (DL_FUNC) &savvy_PenalizedHandle_diagnostics__impl, 1},

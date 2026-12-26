@@ -160,6 +160,19 @@ so_norm_sf <- function(x) {
   rs_special_norm_sf(ensure_real_vec(x, "x"))
 }
 
+#' Standard Normal Inverse Cumulative Distribution Function (Quantile Function)
+#'
+#' Computes the standard normal inverse CDF `Phi^{-1}(p)` using StatOxide's
+#' vectorized block-SIMD slice kernel (`so-special::norm_ppf_slice`) while
+#' preserving `NA_real_` and `NaN` distinctions.
+#'
+#' @param p Numeric vector of probabilities in `[0, 1]`.
+#' @returns Numeric vector of standard normal quantiles.
+#' @export
+so_norm_ppf <- function(p) {
+  rs_special_ndtri(ensure_real_vec(p, "p"))
+}
+
 #' Standard Normal Inverse Survival Function
 #'
 #' @param q Numeric vector of upper-tail probabilities in `[0, 1]`.

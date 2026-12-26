@@ -2,19 +2,34 @@
 
 #' Principal Component Analysis (PCA) via StatOxide
 #'
-#' Fits exact SVD-based Principal Component Analysis (`so-multivar`).
+#' Fits exact SVD-based Principal Component Analysis (`so-multivar`) using
+#' `Pca::fit_with_config`, supporting optional centering, unit-dispersion
+#' scaling, and rank-deficient zero-padding.
 #'
 #' @param x Numeric data matrix (`n x p`).
 #' @param n_components Optional integer number of components (defaults to
 #'   `min(n, p)`).
-#' @param standardize Logical; scale columns to unit variance before PCA?
-#'   Default `FALSE`.
+#' @param standardize Logical; scale columns to unit sample dispersion (`ddof = 1`)
+#'   before PCA? Default `FALSE`.
+#' @param center Logical; subtract training column means before SVD? Default
+#'   `TRUE`.
+#' @param zero_pad_rank_deficient Logical; allow `n_components <= ncol(x)` when
+#'   `nrow(x) < ncol(x)` or `x` is rank-deficient by zero-padding trailing
+#'   components? Default `FALSE`.
 #' @returns An S3 object of class `c("so_pca", "so_multivar")`.
 #' @export
-so_pca <- function(x, n_components = NULL, standardize = FALSE) {
+so_pca <- function(
+  x,
+  n_components = NULL,
+  standardize = FALSE,
+  center = TRUE,
+  zero_pad_rank_deficient = FALSE
+) {
   handle <- PcaHandle$fit(
     ensure_real_matrix(x, "x"),
+    isTRUE(center),
     isTRUE(standardize),
+    isTRUE(zero_pad_rank_deficient),
     as_opt_int(n_components, "n_components")
   )
   d <- handle$details()

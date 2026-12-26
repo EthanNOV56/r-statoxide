@@ -11,7 +11,7 @@ so_low_rank_plus_diag_quad_form(alpha, b, diag, v)
 
 \item{b}{Numeric factor matrix (\verb{t x n}).}
 
-\item{diag}{Numeric diagonal scalar.}
+\item{diag}{Numeric scalar diagonal value or length-\code{n} diagonal vector.}
 
 \item{v}{Numeric vector of length \code{n}.}
 }
@@ -19,6 +19,7 @@ so_low_rank_plus_diag_quad_form(alpha, b, diag, v)
 Numeric scalar quadratic form value.
 }
 \description{
-Evaluates \code{t(v) \%*\% (alpha * t(B) \%*\% B + diag * I) \%*\% v} without
-materializing \code{t(B) \%*\% B}.
+Evaluates \code{t(v) \%*\% (alpha * t(B) \%*\% B + diag(d)) \%*\% v} without
+materializing \code{t(B) \%*\% B}. Accepts either a scalar diagonal value or a
+coordinate-wise length-\code{n} diagonal vector.
 }

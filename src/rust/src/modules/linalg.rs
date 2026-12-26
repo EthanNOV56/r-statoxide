@@ -13,11 +13,11 @@ use savvy::{
 use so_linalg::{
     banded_spd_trace_ainv_b, cholesky_with_jitter, col_ref_from_slice, col_to_vec,
     factor_equilibrated_qr_mat, generalized_eigenvalues, gram_xtwx, gram_xtx, khatri_rao,
-    kronecker, mat_ref_col_major, real_eigenvalues, solve_banded_spd, solve_discrete_lyapunov,
-    solve_discrete_sylvester, solve_symmetric_toeplitz_into, symmetric_inverse_or_pinv,
-    woodbury_update, CholeskyJitterPolicy, CholeskySolver, ColPivQrSolver, EquilibratedCholesky,
-    EquilibratedLu, GenSymEig, HdfeSpec, LowRankPlusDiag, LuSolver, Mat, SparseCsc, SvdSolver,
-    SymEigSolver, Workspace,
+    kronecker, mat_ref_col_major, real_eigenvalues, shrink_off_diagonal_in_place, solve_banded_spd,
+    solve_discrete_lyapunov, solve_discrete_sylvester, solve_symmetric_toeplitz_into,
+    symmetric_inverse_or_pinv, woodbury_update, CholeskyJitterPolicy, CholeskySolver,
+    ColPivQrSolver, EquilibratedCholesky, EquilibratedLu, GenSymEig, HdfeSpec, LowRankPlusDiag,
+    LuSolver, Mat, SparseCsc, SvdSolver, SymEigSolver, Workspace,
 };
 
 use crate::convert::{mat_to_r_matrix, opt_real_vec, so_err, usize_to_i32};
@@ -396,7 +396,7 @@ fn rs_linalg_svd_rank(a: RealSexp, tol: Option<f64>) -> savvy::Result<Sexp> {
 fn rs_linalg_sym_eig(a: RealSexp) -> savvy::Result<Sexp> {
     let a_ref = real_matrix_as_mat_ref(&a, "a")?;
     let evd = SymEigSolver::factor(a_ref).map_err(so_err)?;
-    let mut out = OwnedListSexp::new(4, true)?;
+    let mut out = OwnedListSexp::new(5, true)?;
     out.set_name_and_value(
         0,
         "values",
@@ -417,7 +417,30 @@ fn rs_linalg_sym_eig(a: RealSexp) -> savvy::Result<Sexp> {
         "effective_rank",
         OwnedRealSexp::try_from_scalar(evd.effective_rank())?,
     )?;
+    out.set_name_and_value(
+        4,
+        "participation_ratio",
+        OwnedRealSexp::try_from_scalar(evd.participation_ratio())?,
+    )?;
     Ok(out.into())
+}
+
+#[savvy]
+fn rs_linalg_sym_eig_participation_ratio(a: RealSexp) -> savvy::Result<Sexp> {
+    let a_ref = real_matrix_as_mat_ref(&a, "a")?;
+    let pr = SymEigSolver::factor(a_ref)
+        .map_err(so_err)?
+        .participation_ratio();
+    Ok(OwnedRealSexp::try_from_scalar(pr)?.into())
+}
+
+#[savvy]
+fn rs_linalg_shrink_off_diagonal(mat: RealSexp, shrinkage: f64) -> savvy::Result<Sexp> {
+    let m_ref = real_matrix_as_mat_ref(&mat, "mat")?;
+    let sh = validate_scalar_f64(shrinkage, "shrinkage")?;
+    let mut owned = m_ref.to_owned_mat();
+    shrink_off_diagonal_in_place(owned.as_mut(), sh).map_err(so_err)?;
+    mat_to_r_matrix(owned.as_ref(), None, None)
 }
 
 #[savvy]
@@ -539,14 +562,18 @@ fn rs_linalg_gram_xtwx(x: RealSexp, w: RealSexp) -> savvy::Result<Sexp> {
 fn rs_linalg_low_rank_plus_diag_matvec(
     alpha: f64,
     b: RealSexp,
-    diag: f64,
+    diag: RealSexp,
     v: RealSexp,
 ) -> savvy::Result<Sexp> {
     let a_val = validate_scalar_f64(alpha, "alpha")?;
     let b_ref = real_matrix_as_mat_ref(&b, "b")?;
-    let d_val = validate_scalar_f64(diag, "diag")?;
+    let d_slice = validate_finite_real_slice("diag", diag.as_slice())?;
     let v_slice = validate_finite_real_slice("v", v.as_slice())?;
-    let op = LowRankPlusDiag::with_scalar_diag(a_val, b_ref, d_val).map_err(so_err)?;
+    let op = if d_slice.len() == 1 {
+        LowRankPlusDiag::with_scalar_diag(a_val, b_ref, d_slice[0]).map_err(so_err)?
+    } else {
+        LowRankPlusDiag::with_diag(a_val, b_ref, d_slice).map_err(so_err)?
+    };
     let y = col_to_vec(op.matvec(v_slice).map_err(so_err)?.as_ref());
     Ok(OwnedRealSexp::try_from_slice(&y)?.into())
 }
@@ -555,14 +582,18 @@ fn rs_linalg_low_rank_plus_diag_matvec(
 fn rs_linalg_low_rank_plus_diag_quad_form(
     alpha: f64,
     b: RealSexp,
-    diag: f64,
+    diag: RealSexp,
     v: RealSexp,
 ) -> savvy::Result<Sexp> {
     let a_val = validate_scalar_f64(alpha, "alpha")?;
     let b_ref = real_matrix_as_mat_ref(&b, "b")?;
-    let d_val = validate_scalar_f64(diag, "diag")?;
+    let d_slice = validate_finite_real_slice("diag", diag.as_slice())?;
     let v_slice = validate_finite_real_slice("v", v.as_slice())?;
-    let op = LowRankPlusDiag::with_scalar_diag(a_val, b_ref, d_val).map_err(so_err)?;
+    let op = if d_slice.len() == 1 {
+        LowRankPlusDiag::with_scalar_diag(a_val, b_ref, d_slice[0]).map_err(so_err)?
+    } else {
+        LowRankPlusDiag::with_diag(a_val, b_ref, d_slice).map_err(so_err)?
+    };
     let q = op.quad_form(v_slice).map_err(so_err)?;
     Ok(OwnedRealSexp::try_from_scalar(q)?.into())
 }

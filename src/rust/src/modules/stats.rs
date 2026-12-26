@@ -25,18 +25,19 @@ use so_stats::{
     mann_whitney_u, mcnemar_test, mean, mean_abs_dev, median, meta_analysis, mood_median_test,
     mood_scale_test, msprt_normal, msprt_stream, odds_ratio_2x2, ols_1d, partial_correlation,
     pearson_r, permutation_test, power_two_proportions, power_two_sample_mean, proportion_confint,
-    proportions_ztest, qn_scale, quantile, quantile_sorted, quantiles, rank_data, rank_gauss,
-    ratio_metric_ab_test, relative_risk_2x2, romano_wolf_stepdown, runs_test, sample_size_log_rank,
-    sample_size_two_proportions, sample_size_two_sample_mean, shannon_entropy, shapiro_wilk,
-    sign_test, skewness, sn_scale, somers_d, spearman_r, split_conformal_regression,
-    statistical_power, std_dev, studentized_range_sf, t_test_1samp, t_test_ind, t_test_rel,
-    tost_ind, trimmed_mean, tukey_hsd, variance, weighted_mean, weighted_variance, weighted_zscore,
-    welch_anova, wilcoxon_signed_rank, winsorize, winsorize_bounds, wls_1d, yeojohnson_llf,
-    yeojohnson_transform, z_test_1samp, z_test_2samp, zscore, AdDistribution, AlphaSpending,
-    BandwidthRule, BootstrapMethod, BoxCoxResult, ConformalIntervals, CupedResult,
-    DiffEntropyMethod, KappaResult, KappaWeights, Kde1d, KdeNd, KendallVariant, KernelKind,
-    LeveneCenter, LillieforsDist, MetaMethod, MultipleTestingMethod, Ols1dResult, PermutationKind,
-    PostHocComparison, PropCiMethod, QuantileMethod, TieMethod, WilcoxonZeroMethod,
+    proportions_ztest, qn_scale, quantile, quantile_sorted, quantiles, r2_oos, rank_data,
+    rank_gauss, ratio_metric_ab_test, relative_risk_2x2, romano_wolf_stepdown, runs_test,
+    sample_size_log_rank, sample_size_two_proportions, sample_size_two_sample_mean,
+    shannon_entropy, shapiro_wilk, sign_test, skewness, sn_scale, somers_d, spearman_r,
+    split_conformal_regression, statistical_power, std_dev, studentized_range_sf, t_test_1samp,
+    t_test_ind, t_test_rel, tost_ind, trimmed_mean, tukey_hsd, variance, weighted_mean,
+    weighted_variance, weighted_zscore, welch_anova, wilcoxon_signed_rank, winsorize,
+    winsorize_bounds, wls_1d, yeojohnson_llf, yeojohnson_transform, z_test_1samp, z_test_2samp,
+    zscore, AdDistribution, AlphaSpending, BandwidthRule, BootstrapMethod, BoxCoxResult,
+    ConformalIntervals, CupedResult, DiffEntropyMethod, KappaResult, KappaWeights, Kde1d, KdeNd,
+    KendallVariant, KernelKind, LeveneCenter, LillieforsDist, MetaMethod, MultipleTestingMethod,
+    Ols1dResult, PermutationKind, PostHocComparison, PropCiMethod, QuantileMethod, TieMethod,
+    WilcoxonZeroMethod,
 };
 
 use crate::convert::{
@@ -2582,4 +2583,16 @@ impl KdeNdHandle {
         }
         Ok(OwnedRealSexp::try_from_slice(&vals)?.into())
     }
+}
+
+#[savvy]
+fn rs_stats_r2_oos(
+    y_true: RealSexp,
+    y_pred: RealSexp,
+    zero_benchmark: bool,
+) -> savvy::Result<Sexp> {
+    let yt = validate_finite_real_slice("y_true", y_true.as_slice())?;
+    let yp = validate_finite_real_slice("y_pred", y_pred.as_slice())?;
+    let val = r2_oos(yt, yp, zero_benchmark).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
 }

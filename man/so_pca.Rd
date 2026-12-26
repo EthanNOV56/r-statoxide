@@ -4,7 +4,13 @@
 \alias{so_pca}
 \title{Principal Component Analysis (PCA) via StatOxide}
 \usage{
-so_pca(x, n_components = NULL, standardize = FALSE)
+so_pca(
+  x,
+  n_components = NULL,
+  standardize = FALSE,
+  center = TRUE,
+  zero_pad_rank_deficient = FALSE
+)
 }
 \arguments{
 \item{x}{Numeric data matrix (\verb{n x p}).}
@@ -12,12 +18,21 @@ so_pca(x, n_components = NULL, standardize = FALSE)
 \item{n_components}{Optional integer number of components (defaults to
 \code{min(n, p)}).}
 
-\item{standardize}{Logical; scale columns to unit variance before PCA?
-Default \code{FALSE}.}
+\item{standardize}{Logical; scale columns to unit sample dispersion (\code{ddof = 1})
+before PCA? Default \code{FALSE}.}
+
+\item{center}{Logical; subtract training column means before SVD? Default
+\code{TRUE}.}
+
+\item{zero_pad_rank_deficient}{Logical; allow \code{n_components <= ncol(x)} when
+\code{nrow(x) < ncol(x)} or \code{x} is rank-deficient by zero-padding trailing
+components? Default \code{FALSE}.}
 }
 \value{
 An S3 object of class \code{c("so_pca", "so_multivar")}.
 }
 \description{
-Fits exact SVD-based Principal Component Analysis (\code{so-multivar}).
+Fits exact SVD-based Principal Component Analysis (\code{so-multivar}) using
+\code{Pca::fit_with_config}, supporting optional centering, unit-dispersion
+scaling, and rank-deficient zero-padding.
 }

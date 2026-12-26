@@ -14,8 +14,8 @@
 use std::cell::RefCell;
 
 use savvy::{
-    savvy, FunctionArgs, FunctionSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedLogicalSexp,
-    OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, TypedSexp,
+    savvy, FunctionArgs, FunctionSexp, ListSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, TypedSexp,
 };
 use so_core::{SoError, SoResult};
 use so_linalg::Mat;
@@ -24,11 +24,13 @@ use so_optim::{
     minimize_fista, minimize_lbfgs, minimize_lbfgs_b, minimize_levenberg_marquardt,
     minimize_trust_region_ncg, nelder_mead, powell, project_box_simplex, project_simplex,
     solve_elastic_net_cd, solve_elastic_net_gram_cd, solve_elastic_net_gram_path,
-    solve_elastic_net_path, solve_lp, solve_non_negative_gram_ridge_active_set, solve_qp,
-    solve_quantile_lp, standardize_columns, unscale_elastic_net, Bounds, CoordinateDescentConfig,
-    DiffObjective, FiniteDiffObjective, FistaConfig, GramSufficientStats, IpmConfig, LbfgsConfig,
-    LeastSquaresObjective, LevenbergMarquardtConfig, NelderMeadConfig, OptimConfig, OptimResult,
-    OptimStatus, PowellConfig, ScalarObjective, TrustRegionConfig, TwiceDiffObjective,
+    solve_elastic_net_path, solve_log_barrier_qp, solve_lp,
+    solve_non_negative_gram_ridge_active_set, solve_qp, solve_quantile_lp, solve_woodbury_admm_qp,
+    standardize_columns, unscale_elastic_net, AdmmQpConfig, AdmmWarmStart, Bounds,
+    CoordinateDescentConfig, DiffObjective, FiniteDiffObjective, FistaConfig, GramSufficientStats,
+    IpmConfig, LbfgsConfig, LeastSquaresObjective, LevenbergMarquardtConfig, LogBarrierQpConfig,
+    NelderMeadConfig, OptimConfig, OptimResult, OptimStatus, PowellConfig, ScalarObjective,
+    TrustRegionConfig, TwiceDiffObjective,
 };
 
 use crate::convert::{
@@ -36,7 +38,7 @@ use crate::convert::{
 };
 use crate::na_bridge::{
     classify_real, is_r_na_int, real_matrix_as_mat_ref, validate_finite_real_slice,
-    validate_positive_usize, validate_scalar_f64, RealSentinel,
+    validate_nonneg_usize, validate_positive_usize, validate_scalar_f64, RealSentinel,
 };
 
 fn optim_status_str(status: OptimStatus) -> &'static str {
@@ -45,6 +47,8 @@ fn optim_status_str(status: OptimStatus) -> &'static str {
         OptimStatus::MaxIterations => "max_iterations",
         OptimStatus::LineSearchFailed => "line_search_failed",
         OptimStatus::Stagnated => "stagnated",
+        OptimStatus::PrimalInfeasible => "primal_infeasible",
+        OptimStatus::DualInfeasible => "dual_infeasible",
     }
 }
 
@@ -1522,4 +1526,256 @@ fn rs_optim_project_box_simplex(
     let ts = validate_scalar_f64(target_sum, "target_sum")?;
     let out = project_box_simplex(vs, &lb_v, &ub_v, ts).map_err(so_err)?;
     Ok(OwnedRealSexp::try_from_slice(&out)?.into())
+}
+
+fn extract_warm_start_vec(ws_list: &ListSexp, key: &str) -> savvy::Result<Vec<f64>> {
+    let field_name = format!("warm_start${key}");
+    for (name, val) in ws_list.iter() {
+        if name == key {
+            if val.is_null() {
+                return Ok(Vec::new());
+            }
+            return match val.into_typed() {
+                TypedSexp::Real(r) => {
+                    let s = validate_finite_real_slice(&field_name, r.as_slice())?;
+                    Ok(s.to_vec())
+                }
+                TypedSexp::Integer(iv) => {
+                    let raw = iv.as_slice();
+                    let mut out = Vec::with_capacity(raw.len());
+                    for (idx, &v) in raw.iter().enumerate() {
+                        if is_r_na_int(v) {
+                            return Err(savvy::Error::new(format!(
+                                "missing NA_integer_ in `{field_name}` at 1-based index {}",
+                                idx + 1
+                            )));
+                        }
+                        out.push(f64::from(v));
+                    }
+                    Ok(out)
+                }
+                _ => Err(savvy::Error::new(format!(
+                    "`{field_name}` must be a numeric vector"
+                ))),
+            };
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn extract_admm_warm_start(ws_list: &ListSexp) -> savvy::Result<AdmmWarmStart> {
+    Ok(AdmmWarmStart {
+        x: extract_warm_start_vec(ws_list, "x")?,
+        z_box: extract_warm_start_vec(ws_list, "z_box")?,
+        z_lin: extract_warm_start_vec(ws_list, "z_lin")?,
+        y_box: extract_warm_start_vec(ws_list, "y_box")?,
+        y_lin: extract_warm_start_vec(ws_list, "y_lin")?,
+    })
+}
+
+#[savvy]
+fn rs_optim_solve_woodbury_admm_qp(
+    diag_q: RealSexp,
+    c: RealSexp,
+    gamma: f64,
+    alpha_relax: f64,
+    tol: f64,
+    max_iter: i32,
+    adaptive_rho: bool,
+    low_rank_b: Option<RealSexp>,
+    l1_weight: Option<RealSexp>,
+    l1_center: Option<RealSexp>,
+    lb: Option<RealSexp>,
+    ub: Option<RealSexp>,
+    a_mat: Option<RealSexp>,
+    a_lo: Option<RealSexp>,
+    a_hi: Option<RealSexp>,
+    rho: Option<f64>,
+    warm_start: Option<ListSexp>,
+) -> savvy::Result<Sexp> {
+    let dq_s = validate_finite_real_slice("diag_q", diag_q.as_slice())?;
+    let c_s = validate_finite_real_slice("c", c.as_slice())?;
+    let n = dq_s.len();
+    let gamma_v = validate_scalar_f64(gamma, "gamma")?;
+    let alpha_v = validate_scalar_f64(alpha_relax, "alpha_relax")?;
+    let tol_v = validate_scalar_f64(tol, "tol")?;
+    let mi = validate_positive_usize(max_iter, "max_iter")?;
+    let rho_opt = match rho {
+        None => None,
+        Some(v) => Some(validate_scalar_f64(v, "rho")?),
+    };
+
+    let b_ref = match &low_rank_b {
+        Some(b) => Some(real_matrix_as_mat_ref(b, "low_rank_b")?),
+        None => None,
+    };
+
+    let (l1_scalar, l1_factors) = match l1_weight {
+        None => (0.0_f64, None),
+        Some(w) => {
+            let ws = validate_finite_real_slice("l1_weight", w.as_slice())?;
+            if ws.len() == 1 {
+                (ws[0], None)
+            } else {
+                (1.0_f64, Some(ws.to_vec()))
+            }
+        }
+    };
+
+    let x0_vec = opt_real_vec(l1_center, "l1_center")?;
+
+    let lb_vec = match lb {
+        Some(b) => expand_box_bound(b, n, "lb")?,
+        None => vec![f64::NEG_INFINITY; n],
+    };
+    let ub_vec = match ub {
+        Some(b) => expand_box_bound(b, n, "ub")?,
+        None => vec![f64::INFINITY; n],
+    };
+
+    let a_ref = match &a_mat {
+        Some(a) => Some(real_matrix_as_mat_ref(a, "a_mat")?),
+        None => None,
+    };
+    if a_ref.is_none() && (a_lo.is_some() || a_hi.is_some()) {
+        return Err(savvy::Error::new(
+            "solve_woodbury_admm_qp: `a_lo`/`a_hi` provided while `a_mat` is NULL",
+        ));
+    }
+    let m = a_ref.map_or(0, |a| a.nrows());
+    let a_lo_vec = match a_lo {
+        Some(v) => Some(expand_box_bound(v, m, "a_lo")?),
+        None => None,
+    };
+    let a_hi_vec = match a_hi {
+        Some(v) => Some(expand_box_bound(v, m, "a_hi")?),
+        None => None,
+    };
+
+    let mut ws = match &warm_start {
+        Some(list) => extract_admm_warm_start(list)?,
+        None => AdmmWarmStart::default(),
+    };
+
+    let cfg = AdmmQpConfig {
+        rho: rho_opt,
+        alpha_relax: alpha_v,
+        tol: tol_v,
+        max_iter: mi,
+        adaptive_rho,
+        l1_penalty_factors: l1_factors,
+    };
+
+    let res = solve_woodbury_admm_qp(
+        dq_s,
+        b_ref,
+        gamma_v,
+        c_s,
+        l1_scalar,
+        x0_vec.as_deref(),
+        &lb_vec,
+        &ub_vec,
+        a_ref,
+        a_lo_vec.as_deref(),
+        a_hi_vec.as_deref(),
+        &cfg,
+        Some(&mut ws),
+    )
+    .map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(0, "x", OwnedRealSexp::try_from_slice(&res.x)?)?;
+    out.set_name_and_value(
+        1,
+        "objective",
+        OwnedRealSexp::try_from_scalar(res.objective)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "primal_residual",
+        OwnedRealSexp::try_from_scalar(res.primal_residual)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "dual_residual",
+        OwnedRealSexp::try_from_scalar(res.dual_residual)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "max_constraint_violation",
+        OwnedRealSexp::try_from_scalar(res.max_constraint_violation)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.iterations))?,
+    )?;
+    out.set_name_and_value(6, "converged", scalar_bool(res.converged)?)?;
+    out.set_name_and_value(
+        7,
+        "status",
+        OwnedStringSexp::try_from_scalar(optim_status_str(res.status))?,
+    )?;
+    if ws.x.is_empty() {
+        out.set_name_and_value(8, "warm_start", NullSexp)?;
+    } else {
+        let mut ws_out = OwnedListSexp::new(5, true)?;
+        ws_out.set_name_and_value(0, "x", OwnedRealSexp::try_from_slice(&ws.x)?)?;
+        ws_out.set_name_and_value(1, "z_box", OwnedRealSexp::try_from_slice(&ws.z_box)?)?;
+        ws_out.set_name_and_value(2, "z_lin", OwnedRealSexp::try_from_slice(&ws.z_lin)?)?;
+        ws_out.set_name_and_value(3, "y_box", OwnedRealSexp::try_from_slice(&ws.y_box)?)?;
+        ws_out.set_name_and_value(4, "y_lin", OwnedRealSexp::try_from_slice(&ws.y_lin)?)?;
+        out.set_name_and_value(8, "warm_start", ws_out)?;
+    }
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_optim_solve_log_barrier_qp(
+    q: RealSexp,
+    b: RealSexp,
+    tol: f64,
+    max_newton_iter: i32,
+    max_ccd_iter: i32,
+) -> savvy::Result<Sexp> {
+    let q_ref = real_matrix_as_mat_ref(&q, "q")?;
+    let b_s = validate_finite_real_slice("b", b.as_slice())?;
+    let cfg = LogBarrierQpConfig {
+        tol: validate_scalar_f64(tol, "tol")?,
+        max_newton_iter: validate_nonneg_usize(max_newton_iter, "max_newton_iter")?,
+        max_ccd_iter: validate_nonneg_usize(max_ccd_iter, "max_ccd_iter")?,
+    };
+    let res = solve_log_barrier_qp(q_ref, b_s, &cfg).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(0, "y", OwnedRealSexp::try_from_slice(&res.y)?)?;
+    out.set_name_and_value(1, "weights", OwnedRealSexp::try_from_slice(&res.weights)?)?;
+    out.set_name_and_value(
+        2,
+        "contributions",
+        OwnedRealSexp::try_from_slice(&res.contributions)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "objective",
+        OwnedRealSexp::try_from_scalar(res.objective)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "max_kkt_error",
+        OwnedRealSexp::try_from_scalar(res.max_kkt_error)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.iterations))?,
+    )?;
+    out.set_name_and_value(6, "converged", scalar_bool(res.converged)?)?;
+    out.set_name_and_value(7, "used_ccd_fallback", scalar_bool(res.used_ccd_fallback)?)?;
+    out.set_name_and_value(
+        8,
+        "status",
+        OwnedStringSexp::try_from_scalar(optim_status_str(res.status))?,
+    )?;
+    Ok(out.into())
 }

@@ -10,7 +10,8 @@ so_ols(
   vcov = "OLS",
   cluster = NULL,
   lags = NULL,
-  missing = c("omit", "raise", "propagate")
+  missing = c("omit", "raise", "propagate"),
+  small_sample_correction = NULL
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ a vector/list of length \code{nrow(data)} or character column name(s) in \code{d
 
 \item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
 \code{"propagate"}.}
+
+\item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
+correction (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and \code{TRUE} for \code{"Cluster"}).}
 }
 \value{
 An S3 object of class \code{c("so_ols", "so_fit")}.

@@ -134,6 +134,16 @@ as_opt_int <- function(x, name) {
   as.integer(x)
 }
 
+as_opt_bool <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.logical(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be TRUE, FALSE, or NULL.", name), call. = FALSE)
+  }
+  x
+}
+
 new_so_htest <- function(raw, method_override = NULL, data_name = NULL, extra_class = NULL) {
   obj <- list(
     method = if (!is.null(method_override)) method_override else raw$test_name,

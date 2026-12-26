@@ -161,11 +161,43 @@ so_svd_rank <- function(a, tol = NULL) {
 #' symmetric matrix via `so-linalg::SymEigSolver`.
 #'
 #' @param a Symmetric numeric matrix (`n x n`).
-#' @returns A named list with `values`, `vectors`, `condition_number`, and
-#'   `effective_rank`.
+#' @returns A named list with `values`, `vectors`, `condition_number`,
+#'   `effective_rank`, and `participation_ratio`.
 #' @export
 so_sym_eig <- function(a) {
   rs_linalg_sym_eig(ensure_real_matrix(a, "a"))
+}
+
+#' Spectral Participation Ratio of a Symmetric Matrix
+#'
+#' Computes the effective number of active positive eigenvalues
+#' `(sum(lambda_i))^2 / sum(lambda_i^2)` over `lambda_i > 0` via
+#' `so-linalg::SymEigSolver::participation_ratio`.
+#'
+#' @param a Symmetric numeric matrix (`n x n`).
+#' @returns Numeric scalar participation ratio (`0` if no positive eigenvalues,
+#'   otherwise in `[1, ncol(a)]`).
+#' @export
+so_sym_eig_participation_ratio <- function(a) {
+  rs_linalg_sym_eig_participation_ratio(ensure_real_matrix(a, "a"))
+}
+
+#' Shrink Off-Diagonal Entries of a Square Matrix Toward Zero
+#'
+#' Multiplies every off-diagonal entry `(i != j)` of a square numeric matrix by
+#' `(1 - shrinkage)` while preserving diagonal entries bit-for-bit via
+#' `so-linalg::shrink_off_diagonal_in_place` (on a fresh copy, never mutating
+#' the caller's matrix in place).
+#'
+#' @param mat Square numeric matrix (`n x n`).
+#' @param shrinkage Numeric scalar shrinkage intensity in `[0, 1]`.
+#' @returns Square numeric matrix (`n x n`) with shrunk off-diagonal entries.
+#' @export
+so_shrink_off_diagonal <- function(mat, shrinkage) {
+  rs_linalg_shrink_off_diagonal(
+    ensure_real_matrix(mat, "mat"),
+    as.double(shrinkage)[1L]
+  )
 }
 
 #' Symmetric PSD Matrix Square Root
@@ -274,12 +306,13 @@ so_gram_xtwx <- function(x, w) {
 
 #' Matrix-Vector Product with a Low-Rank-Plus-Diagonal Operator
 #'
-#' Evaluates `(alpha * t(B) %*% B + diag * I) %*% v` without materializing
-#' `t(B) %*% B` via `so-linalg::LowRankPlusDiag`.
+#' Evaluates `(alpha * t(B) %*% B + diag(d)) %*% v` without materializing
+#' `t(B) %*% B` via `so-linalg::LowRankPlusDiag`. Accepts either a scalar
+#' diagonal value or a coordinate-wise length-`n` diagonal vector.
 #'
 #' @param alpha Numeric scalar multiplier.
 #' @param b Numeric factor matrix (`t x n`).
-#' @param diag Numeric diagonal scalar.
+#' @param diag Numeric scalar diagonal value or length-`n` diagonal vector.
 #' @param v Numeric vector of length `n`.
 #' @returns Numeric result vector of length `n`.
 #' @export
@@ -287,19 +320,20 @@ so_low_rank_plus_diag_matvec <- function(alpha, b, diag, v) {
   rs_linalg_low_rank_plus_diag_matvec(
     as.double(alpha)[1L],
     ensure_real_matrix(b, "b"),
-    as.double(diag)[1L],
+    ensure_real_vec(diag, "diag"),
     ensure_real_vec(v, "v")
   )
 }
 
 #' Quadratic Form with a Low-Rank-Plus-Diagonal Operator
 #'
-#' Evaluates `t(v) %*% (alpha * t(B) %*% B + diag * I) %*% v` without
-#' materializing `t(B) %*% B`.
+#' Evaluates `t(v) %*% (alpha * t(B) %*% B + diag(d)) %*% v` without
+#' materializing `t(B) %*% B`. Accepts either a scalar diagonal value or a
+#' coordinate-wise length-`n` diagonal vector.
 #'
 #' @param alpha Numeric scalar multiplier.
 #' @param b Numeric factor matrix (`t x n`).
-#' @param diag Numeric diagonal scalar.
+#' @param diag Numeric scalar diagonal value or length-`n` diagonal vector.
 #' @param v Numeric vector of length `n`.
 #' @returns Numeric scalar quadratic form value.
 #' @export
@@ -307,7 +341,7 @@ so_low_rank_plus_diag_quad_form <- function(alpha, b, diag, v) {
   rs_linalg_low_rank_plus_diag_quad_form(
     as.double(alpha)[1L],
     ensure_real_matrix(b, "b"),
-    as.double(diag)[1L],
+    ensure_real_vec(diag, "diag"),
     ensure_real_vec(v, "v")
   )
 }

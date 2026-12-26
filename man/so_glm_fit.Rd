@@ -14,7 +14,8 @@ so_glm_fit(
   nb_alpha = 1,
   tweedie_power = 1.5,
   link_power = NULL,
-  scale_method = "auto"
+  scale_method = "auto",
+  small_sample_correction = NULL
 )
 }
 \arguments{
@@ -40,6 +41,10 @@ so_glm_fit(
 
 \item{scale_method}{Dispersion scale method: \code{"auto"} (default), \code{"pearson"},
 \code{"deviance"}, or a fixed numeric string.}
+
+\item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
+correction for HAC/cluster vcov (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and
+\code{TRUE} for \code{"Cluster"}).}
 }
 \value{
 An S3 object of class \code{c("so_glm", "so_fit")}.

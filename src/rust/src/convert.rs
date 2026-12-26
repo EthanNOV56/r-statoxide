@@ -44,15 +44,20 @@ pub(crate) fn parse_hac_kernel(name: &str) -> savvy::Result<HacKernel> {
 
 /// Parse a `vcov` type specification string into [`VcovKind`] with explicit HAC kernel,
 /// small-sample correction, and bootstrap parameters.
+///
+/// When `small_sample_correction` is `None`, HAC estimators default to `false` (asymptotic
+/// Newey-West / Andrews scaling) while clustered estimators default to `true`.
 pub(crate) fn parse_vcov_kind_ext(
     vcov_type: &str,
     hac_kernel: HacKernel,
     lags: Option<usize>,
     n_groups: usize,
-    small_sample_correction: bool,
+    small_sample_correction: Option<bool>,
     n_boot: usize,
     seed: u64,
 ) -> savvy::Result<VcovKind> {
+    let hac_ssc = small_sample_correction.unwrap_or(false);
+    let cluster_ssc = small_sample_correction.unwrap_or(true);
     match vcov_type.to_ascii_lowercase().as_str() {
         "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" => Ok(VcovKind::Homoskedastic),
         "hc0" => Ok(VcovKind::HC0),
@@ -63,18 +68,21 @@ pub(crate) fn parse_vcov_kind_ext(
         "hac" | "nw" | "newey_west" | "newey-west" => Ok(VcovKind::HAC {
             kernel: hac_kernel,
             lags,
+            small_sample_correction: hac_ssc,
         }),
         "hac_parzen" => Ok(VcovKind::HAC {
             kernel: HacKernel::Parzen,
             lags,
+            small_sample_correction: hac_ssc,
         }),
         "hac_qs" => Ok(VcovKind::HAC {
             kernel: HacKernel::QuadraticSpectral,
             lags,
+            small_sample_correction: hac_ssc,
         }),
         "cluster" | "clustered" | "cl" => Ok(VcovKind::Clustered {
             groups: n_groups,
-            small_sample_correction,
+            small_sample_correction: cluster_ssc,
         }),
         "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk" => {
             Ok(VcovKind::DriscollKraay { lags })
@@ -97,7 +105,7 @@ pub(crate) fn parse_vcov_kind(
         HacKernel::Bartlett,
         lags,
         n_groups,
-        true,
+        None,
         500,
         42,
     )

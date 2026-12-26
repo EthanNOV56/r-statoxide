@@ -63,6 +63,8 @@ ensure_smooth_matrix <- function(x, name = "x_smooths") {
 #'   `"DriscollKraay"`.
 #' @param missing Missing-value policy: `"omit"` (default), `"raise"`, or
 #'   `"propagate"`.
+#' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
+#'   correction (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @returns An S3 object of class `c("so_ols", "so_fit")`.
 #' @export
 so_ols <- function(
@@ -71,7 +73,8 @@ so_ols <- function(
   vcov = "OLS",
   cluster = NULL,
   lags = NULL,
-  missing = c("omit", "raise", "propagate")
+  missing = c("omit", "raise", "propagate"),
+  small_sample_correction = NULL
 ) {
   missing <- match.arg(missing)
   f_str <- canonicalize_formula(formula)
@@ -89,7 +92,8 @@ so_ols <- function(
     as.character(vcov)[1L],
     missing,
     as_opt_int(lags, "lags"),
-    cluster
+    cluster,
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
   structure(
     list(
@@ -118,6 +122,8 @@ so_ols <- function(
 #'   `"DriscollKraay"`.
 #' @param col_names Optional character vector of predictor names (defaults to
 #'   `colnames(x)` if present).
+#' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
+#'   correction (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @returns An S3 object of class `c("so_ols", "so_fit")`.
 #' @export
 so_ols_fit <- function(
@@ -126,7 +132,8 @@ so_ols_fit <- function(
   vcov = "OLS",
   cluster = NULL,
   lags = NULL,
-  col_names = NULL
+  col_names = NULL,
+  small_sample_correction = NULL
 ) {
   x_mat <- ensure_real_matrix(x, "x")
   y_vec <- ensure_real_vec(y, "y")
@@ -136,7 +143,8 @@ so_ols_fit <- function(
     as.character(vcov)[1L],
     col_names,
     as_opt_int(lags, "lags"),
-    cluster
+    cluster,
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
   structure(
     list(
@@ -175,6 +183,9 @@ so_ols_fit <- function(
 #'   `link = NULL` (default `NULL`).
 #' @param scale_method Dispersion scale method: `"auto"` (default), `"pearson"`,
 #'   `"deviance"`, or a fixed positive numeric string.
+#' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
+#'   correction for HAC/cluster vcov (`NULL` defaults to `FALSE` for `"HAC"` and
+#'   `TRUE` for `"Cluster"`).
 #' @returns An S3 object of class `c("so_glm", "so_fit")`.
 #' @export
 so_glm <- function(
@@ -187,7 +198,8 @@ so_glm <- function(
   nb_alpha = 1.0,
   tweedie_power = 1.5,
   link_power = NULL,
-  scale_method = "auto"
+  scale_method = "auto",
+  small_sample_correction = NULL
 ) {
   missing <- match.arg(missing)
   fam_spec <- resolve_glm_family_link(family, link)
@@ -203,7 +215,8 @@ so_glm <- function(
     as.double(tweedie_power)[1L],
     as.character(scale_method)[1L],
     fam_spec$link,
-    as_opt_real(link_power, "link_power")
+    as_opt_real(link_power, "link_power"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
   structure(
     list(
@@ -235,6 +248,9 @@ so_glm <- function(
 #' @param link_power Optional numeric exponent for power link (default `NULL`).
 #' @param scale_method Dispersion scale method: `"auto"` (default), `"pearson"`,
 #'   `"deviance"`, or a fixed numeric string.
+#' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
+#'   correction for HAC/cluster vcov (`NULL` defaults to `FALSE` for `"HAC"` and
+#'   `TRUE` for `"Cluster"`).
 #' @returns An S3 object of class `c("so_glm", "so_fit")`.
 #' @export
 so_glm_fit <- function(
@@ -247,7 +263,8 @@ so_glm_fit <- function(
   nb_alpha = 1.0,
   tweedie_power = 1.5,
   link_power = NULL,
-  scale_method = "auto"
+  scale_method = "auto",
+  small_sample_correction = NULL
 ) {
   fam_spec <- resolve_glm_family_link(family, link)
   handle <- GlmHandle$fit_matrix(
@@ -260,7 +277,8 @@ so_glm_fit <- function(
     as.character(scale_method)[1L],
     col_names,
     fam_spec$link,
-    as_opt_real(link_power, "link_power")
+    as_opt_real(link_power, "link_power"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
   structure(
     list(
@@ -391,8 +409,8 @@ so_lasso <- function(
 #' @param lags Optional non-negative integer lag truncation for HAC/Driscoll-Kraay.
 #' @param hac_kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
 #'   `"quadratic_spectral"`.
-#' @param small_sample_correction Logical; apply finite-sample cluster correction?
-#'   Default `TRUE`.
+#' @param small_sample_correction Optional logical finite-sample correction
+#'   (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @param clip_psd Logical; project multi-way cluster vcov to PSD cone? Default `TRUE`.
 #' @param n_boot Positive integer bootstrap replications for `vcov = "Bootstrap"`
 #'   (default `500L`).
@@ -412,7 +430,7 @@ so_wls <- function(
   time_ids = NULL,
   lags = NULL,
   hac_kernel = "bartlett",
-  small_sample_correction = TRUE,
+  small_sample_correction = NULL,
   clip_psd = TRUE,
   n_boot = 500L,
   seed = 42L,
@@ -425,7 +443,6 @@ so_wls <- function(
     ensure_real_vec(weights, "weights"),
     as.character(vcov)[1L],
     as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
     isTRUE(clip_psd),
     as.integer(n_boot)[1L],
     as.integer(seed)[1L],
@@ -434,7 +451,8 @@ so_wls <- function(
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    as_opt_real_matrix(x_new, "x_new")
+    as_opt_real_matrix(x_new, "x_new"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
 }
 
@@ -453,7 +471,8 @@ so_wls <- function(
 #' @param lags Optional non-negative integer lag truncation for HAC/Driscoll-Kraay.
 #' @param hac_kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
 #'   `"quadratic_spectral"`.
-#' @param small_sample_correction Logical; apply finite-sample cluster correction?
+#' @param small_sample_correction Optional logical finite-sample correction
+#'   (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @param clip_psd Logical; project multi-way cluster vcov to PSD cone?
 #' @param n_boot Positive integer bootstrap replications for `vcov = "Bootstrap"`.
 #' @param seed Non-negative integer seed for `vcov = "Bootstrap"`.
@@ -471,7 +490,7 @@ so_gls <- function(
   time_ids = NULL,
   lags = NULL,
   hac_kernel = "bartlett",
-  small_sample_correction = TRUE,
+  small_sample_correction = NULL,
   clip_psd = TRUE,
   n_boot = 500L,
   seed = 42L,
@@ -484,7 +503,6 @@ so_gls <- function(
     ensure_real_matrix(sigma, "sigma"),
     as.character(vcov)[1L],
     as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
     isTRUE(clip_psd),
     as.integer(n_boot)[1L],
     as.integer(seed)[1L],
@@ -493,7 +511,8 @@ so_gls <- function(
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    as_opt_real_matrix(x_new, "x_new")
+    as_opt_real_matrix(x_new, "x_new"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
 }
 
@@ -614,7 +633,8 @@ so_recursive_ls <- function(x, y) {
 #' @param lags Optional non-negative integer lag truncation for HAC/Driscoll-Kraay.
 #' @param hac_kernel HAC kernel: `"bartlett"` (default), `"parzen"`, or
 #'   `"quadratic_spectral"`.
-#' @param small_sample_correction Logical; apply finite-sample cluster correction?
+#' @param small_sample_correction Optional logical finite-sample correction
+#'   (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @param clip_psd Logical; project multi-way cluster covariance onto PSD cone?
 #' @param weights Optional numeric observation weights vector.
 #' @param n_boot Positive integer bootstrap replications for `vcov = "Bootstrap"`.
@@ -629,7 +649,7 @@ so_compute_sandwich_vcov <- function(
   time_ids = NULL,
   lags = NULL,
   hac_kernel = "bartlett",
-  small_sample_correction = TRUE,
+  small_sample_correction = NULL,
   clip_psd = TRUE,
   weights = NULL,
   n_boot = 500L,
@@ -640,14 +660,14 @@ so_compute_sandwich_vcov <- function(
     ensure_real_vec(resid, "resid"),
     as.character(vcov)[1L],
     as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
     isTRUE(clip_psd),
     as.integer(n_boot)[1L],
     as.integer(seed)[1L],
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    as_opt_real_vec(weights, "weights")
+    as_opt_real_vec(weights, "weights"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
 }
 
@@ -668,7 +688,8 @@ so_compute_sandwich_vcov <- function(
 #' @param time_ids Optional time-period vector for `"DriscollKraay"`.
 #' @param lags Optional non-negative integer lag truncation.
 #' @param hac_kernel HAC kernel (`"bartlett"`, `"parzen"`, `"quadratic_spectral"`).
-#' @param small_sample_correction Logical; apply finite-sample cluster correction?
+#' @param small_sample_correction Optional logical finite-sample correction
+#'   (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
 #' @param clip_psd Logical; project multi-way cluster covariance onto PSD cone?
 #' @param weights Optional numeric observation weights vector.
 #' @param n_boot Positive integer bootstrap replications.
@@ -686,7 +707,7 @@ so_compute_sandwich_vcov_from_scores <- function(
   time_ids = NULL,
   lags = NULL,
   hac_kernel = "bartlett",
-  small_sample_correction = TRUE,
+  small_sample_correction = NULL,
   clip_psd = TRUE,
   weights = NULL,
   n_boot = 500L,
@@ -697,7 +718,6 @@ so_compute_sandwich_vcov_from_scores <- function(
     ensure_real_matrix(scores, "scores"),
     as.character(vcov)[1L],
     as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
     isTRUE(clip_psd),
     as.integer(n_boot)[1L],
     as.integer(seed)[1L],
@@ -707,7 +727,8 @@ so_compute_sandwich_vcov_from_scores <- function(
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    as_opt_real_vec(weights, "weights")
+    as_opt_real_vec(weights, "weights"),
+    as_opt_bool(small_sample_correction, "small_sample_correction")
   )
 }
 

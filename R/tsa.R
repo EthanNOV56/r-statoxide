@@ -2169,3 +2169,56 @@ so_model_confidence_set <- function(
   class(res) <- "so_mcs"
   res
 }
+
+#' Combinatorially Symmetric Cross-Validation (CSCV) Overfitting Test via StatOxide
+#'
+#' Quantifies model-selection overfitting across balanced temporal half-splits
+#' of a `T x N` matrix of sequential performance scores (`N >= 2` candidate
+#' models; higher values indicate better performance) via
+#' `so_tsa::cscv_overfitting_test`. Returned winning column indices
+#' (`selected_models`) are 1-based column indices into `scores`.
+#'
+#' @param scores Numeric `T x N` matrix of sequential model performance scores
+#'   (`N >= 2`).
+#' @param n_blocks Even positive integer number of contiguous equal-length
+#'   blocks `S >= 2` dividing `nrow(scores)` (default `16L`).
+#' @param metric Half-sample model scoring functional: `"mean"` (default) or
+#'   `"studentized"` (`mean / sd`).
+#' @param ddof Non-negative integer degrees-of-freedom adjustment used when
+#'   `metric = "studentized"` (default `1L`).
+#' @param max_combinations Optional positive integer cap on evaluated balanced
+#'   splits (`NULL` enumerates all `choose(S, S / 2)` splits).
+#' @param oos_threshold Numeric threshold `tau` for `prob_oos_below_threshold`
+#'   (default `0.0`).
+#' @param seed Non-negative integer deterministic RNG seed used when subsampling
+#'   splits (default `42L`).
+#' @returns An S3 object of class `"so_cscv"` containing `p_overfit`,
+#'   `logit_mean`, `logit_std`, `logit_median`, `logit_q05`, `logit_q25`,
+#'   `logit_q75`, `logit_q95`, `degradation_slope`, `degradation_intercept`,
+#'   `prob_oos_below_threshold`, `logits`, `relative_ranks`,
+#'   `selected_is_scores`, `selected_oos_scores`, `selected_models` (1-based),
+#'   `n_combinations`, `n_blocks`, `block_len`, `n_obs`, `n_models`,
+#'   `subsampled`, and `oos_threshold`.
+#' @export
+so_cscv_overfitting_test <- function(
+  scores,
+  n_blocks = 16L,
+  metric = c("mean", "studentized"),
+  ddof = 1L,
+  max_combinations = NULL,
+  oos_threshold = 0.0,
+  seed = 42L
+) {
+  metric <- match.arg(metric)
+  res <- rs_tsa_cscv_overfitting_test(
+    ensure_real_matrix(scores, "scores"),
+    as.integer(n_blocks)[1L],
+    metric,
+    as.integer(ddof)[1L],
+    as.double(oos_threshold)[1L],
+    as.integer(seed)[1L],
+    as_opt_int(max_combinations, "max_combinations")
+  )
+  class(res) <- "so_cscv"
+  res
+}

@@ -46,6 +46,7 @@ so <- make_locked_env(list(
     erfinv = function(x) rs_special_erfinv(ensure_real_vec(x, "x")),
     ndtr = function(x) rs_special_ndtr(ensure_real_vec(x, "x")),
     ndtri = function(p) rs_special_ndtri(ensure_real_vec(p, "p")),
+    norm_ppf = function(...) so_norm_ppf(...),
     log_ndtr = function(x) rs_special_log_ndtr(ensure_real_vec(x, "x")),
     expit = function(x) rs_special_expit(ensure_real_vec(x, "x")),
     logit = function(p) rs_special_logit(ensure_real_vec(p, "p")),
@@ -210,6 +211,8 @@ so <- make_locked_env(list(
     svd_cond = function(...) so_svd_cond(...),
     svd_rank = function(...) so_svd_rank(...),
     sym_eig = function(...) so_sym_eig(...),
+    sym_eig_participation_ratio = function(...) so_sym_eig_participation_ratio(...),
+    shrink_off_diagonal = function(...) so_shrink_off_diagonal(...),
     sym_eig_sqrt_psd = function(...) so_sym_eig_sqrt_psd(...),
     inv_sqrt_psd = function(...) so_inv_sqrt_psd(...),
     nearest_psd = function(...) so_nearest_psd(...),
@@ -325,7 +328,9 @@ so <- make_locked_env(list(
     elastic_net_path = function(...) so_elastic_net_path(...),
     elastic_net_gram_cd = function(...) so_elastic_net_gram_cd(...),
     elastic_net_gram_path = function(...) so_elastic_net_gram_path(...),
-    nn_gram_ridge_active_set = function(...) so_nn_gram_ridge_active_set(...)
+    nn_gram_ridge_active_set = function(...) so_nn_gram_ridge_active_set(...),
+    solve_woodbury_admm_qp = function(...) so_solve_woodbury_admm_qp(...),
+    solve_log_barrier_qp = function(...) so_solve_log_barrier_qp(...)
   )),
 
   infer = make_locked_env(list(
@@ -925,7 +930,8 @@ so <- make_locked_env(list(
     jackknife_plus_intervals = function(...) so_jackknife_plus_intervals(...),
     adaptive_prediction_sets = function(...) so_adaptive_prediction_sets(...),
     kde1d = function(...) so_kde1d(...),
-    kdend = function(...) so_kdend(...)
+    kdend = function(...) so_kdend(...),
+    r2_oos = function(...) so_r2_oos(...)
   )),
 
   reg = make_locked_env(list(
@@ -935,12 +941,37 @@ so <- make_locked_env(list(
       vcov = "OLS",
       cluster = NULL,
       lags = NULL,
-      missing = c("omit", "raise", "propagate")
+      missing = c("omit", "raise", "propagate"),
+      small_sample_correction = NULL
     ) {
-      so_ols(formula, data, vcov = vcov, cluster = cluster, lags = lags, missing = match.arg(missing))
+      so_ols(
+        formula,
+        data,
+        vcov = vcov,
+        cluster = cluster,
+        lags = lags,
+        missing = match.arg(missing),
+        small_sample_correction = small_sample_correction
+      )
     },
-    ols_fit = function(x, y, vcov = "OLS", cluster = NULL, lags = NULL, col_names = NULL) {
-      so_ols_fit(x, y, vcov = vcov, cluster = cluster, lags = lags, col_names = col_names)
+    ols_fit = function(
+      x,
+      y,
+      vcov = "OLS",
+      cluster = NULL,
+      lags = NULL,
+      col_names = NULL,
+      small_sample_correction = NULL
+    ) {
+      so_ols_fit(
+        x,
+        y,
+        vcov = vcov,
+        cluster = cluster,
+        lags = lags,
+        col_names = col_names,
+        small_sample_correction = small_sample_correction
+      )
     },
     glm = function(
       formula,
@@ -1162,7 +1193,8 @@ so <- make_locked_env(list(
     moving_block_bootstrap = function(...) so_moving_block_bootstrap(...),
     stationary_bootstrap = function(...) so_stationary_bootstrap(...),
     spa_test = function(...) so_spa_test(...),
-    model_confidence_set = function(...) so_model_confidence_set(...)
+    model_confidence_set = function(...) so_model_confidence_set(...),
+    cscv_overfitting_test = function(...) so_cscv_overfitting_test(...)
   )),
 
   learners = make_locked_env(list(

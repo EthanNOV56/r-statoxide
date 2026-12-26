@@ -23,10 +23,19 @@ print.so_fit <- function(x, ...) {
 }
 
 #' @export
-summary.so_fit <- function(object, vcov = NULL, cluster = NULL, lags = NULL, level = 0.95, ...) {
+summary.so_fit <- function(
+  object,
+  vcov = NULL,
+  cluster = NULL,
+  lags = NULL,
+  level = 0.95,
+  small_sample_correction = NULL,
+  ...
+) {
   if (inherits(object, "so_ols")) {
-    ct <- object$.handle$coef_table(level, vcov, as_opt_int(lags, "lags"), cluster)
-    txt <- object$.handle$summary_text(vcov, as_opt_int(lags, "lags"), cluster)
+    ssc <- as_opt_bool(small_sample_correction, "small_sample_correction")
+    ct <- object$.handle$coef_table(level, vcov, as_opt_int(lags, "lags"), cluster, ssc)
+    txt <- object$.handle$summary_text(vcov, as_opt_int(lags, "lags"), cluster, ssc)
     diag <- object$.handle$diagnostics()
     stat_col <- "t value"
     p_col <- "Pr(>|t|)"
@@ -111,9 +120,21 @@ coef.so_fit <- function(object, ...) {
 }
 
 #' @export
-vcov.so_fit <- function(object, type = NULL, cluster = NULL, lags = NULL, ...) {
+vcov.so_fit <- function(
+  object,
+  type = NULL,
+  cluster = NULL,
+  lags = NULL,
+  small_sample_correction = NULL,
+  ...
+) {
   if (inherits(object, "so_ols")) {
-    return(object$.handle$vcov_matrix(type, as_opt_int(lags, "lags"), cluster))
+    return(object$.handle$vcov_matrix(
+      type,
+      as_opt_int(lags, "lags"),
+      cluster,
+      as_opt_bool(small_sample_correction, "small_sample_correction")
+    ))
   }
   if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     return(object$.handle$vcov_matrix())
@@ -129,7 +150,8 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
       level,
       dots$vcov,
       as_opt_int(dots$lags, "lags"),
-      dots$cluster
+      dots$cluster,
+      as_opt_bool(dots$small_sample_correction, "small_sample_correction")
     )
   } else if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     object$.handle$confint(level)

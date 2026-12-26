@@ -16,7 +16,7 @@ use savvy::{
     savvy, ListSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp,
     OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
-use so_core::{MissingPolicy, VcovKind};
+use so_core::{HacKernel, MissingPolicy, VcovKind};
 use so_dist::{ContinuousDist, StudentT};
 use so_formula::{Formula, FormulaEncoding};
 use so_linalg::{col_to_vec, mat_ref_col_major, Mat, MatRef};
@@ -44,7 +44,7 @@ use so_special::norm_isf;
 use crate::convert::{
     conf_int_to_r, conf_ints_to_r_matrix, confint_matrix, hypothesis_test_to_r, level_to_alpha,
     mat_to_r_matrix, named_real_vec, opt_real_vec, opt_string_vec, parse_glm_family,
-    parse_glm_family_ext, parse_hac_kernel, parse_vcov_kind, parse_vcov_kind_ext, resolve_glm_link,
+    parse_glm_family_ext, parse_hac_kernel, parse_vcov_kind_ext, resolve_glm_link,
     rows_to_r_matrix, scalar_bool, so_err, usize_to_i32,
 };
 use crate::na_bridge::{
@@ -220,10 +220,19 @@ fn apply_ols_vcov(
     vcov_type: &str,
     lags: Option<i32>,
     cluster_ways: Option<&[Vec<usize>]>,
+    small_sample_correction: Option<bool>,
 ) -> savvy::Result<LinearFit> {
     let lags_u = opt_nonneg_usize(lags, "lags")?;
     let n_groups = count_first_way_groups(cluster_ways);
-    let kind = parse_vcov_kind(vcov_type, lags_u, n_groups)?;
+    let kind = parse_vcov_kind_ext(
+        vcov_type,
+        HacKernel::Bartlett,
+        lags_u,
+        n_groups,
+        small_sample_correction,
+        500,
+        42,
+    )?;
     let time_ids = cluster_ways
         .and_then(<[Vec<usize>]>::first)
         .map(Vec::as_slice);
@@ -926,6 +935,7 @@ impl OlsHandle {
         missing: &str,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
         let table = extract_r_table(&data, policy)?;
@@ -941,7 +951,14 @@ impl OlsHandle {
         let base_fit = OlsModel::fit(dm.x.as_ref(), &y, Some(&dm.col_names)).map_err(so_err)?;
         let cluster_ways =
             subset_cluster_ways(cluster, Some(&dm.kept_rows), orig_nrows, base_fit.n_obs)?;
-        let fit = apply_ols_vcov(&base_fit, &dm.x, vcov, lags, cluster_ways.as_deref())?;
+        let fit = apply_ols_vcov(
+            &base_fit,
+            &dm.x,
+            vcov,
+            lags,
+            cluster_ways.as_deref(),
+            small_sample_correction,
+        )?;
 
         Ok(Self {
             fit,
@@ -959,6 +976,7 @@ impl OlsHandle {
         col_names: Option<StringSexp>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Self> {
         let x_ref = real_matrix_as_mat_ref(&x, "x")?;
         let y_slice = validate_finite_real_slice("y", y.as_slice())?;
@@ -967,7 +985,14 @@ impl OlsHandle {
         let base_fit = OlsModel::fit(x_ref, y_slice, names.as_deref()).map_err(so_err)?;
         let x_owned = x_ref.to_owned_mat();
         let cluster_ways = subset_cluster_ways(cluster, None, x_ref.nrows(), base_fit.n_obs)?;
-        let fit = apply_ols_vcov(&base_fit, &x_owned, vcov, lags, cluster_ways.as_deref())?;
+        let fit = apply_ols_vcov(
+            &base_fit,
+            &x_owned,
+            vcov,
+            lags,
+            cluster_ways.as_deref(),
+            small_sample_correction,
+        )?;
 
         Ok(Self {
             fit,
@@ -991,6 +1016,7 @@ impl OlsHandle {
         vcov_type: Option<&str>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Sexp> {
         let active = match vcov_type {
             Some(vt) => {
@@ -1000,7 +1026,14 @@ impl OlsHandle {
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(&self.fit, &self.x_design, vt, lags, cluster_ways.as_deref())?
+                apply_ols_vcov(
+                    &self.fit,
+                    &self.x_design,
+                    vt,
+                    lags,
+                    cluster_ways.as_deref(),
+                    small_sample_correction,
+                )?
             }
             None => self.fit.clone(),
         };
@@ -1017,6 +1050,7 @@ impl OlsHandle {
         vcov_type: Option<&str>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Sexp> {
         let alpha = level_to_alpha(level)?;
         let active = match vcov_type {
@@ -1027,7 +1061,14 @@ impl OlsHandle {
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(&self.fit, &self.x_design, vt, lags, cluster_ways.as_deref())?
+                apply_ols_vcov(
+                    &self.fit,
+                    &self.x_design,
+                    vt,
+                    lags,
+                    cluster_ways.as_deref(),
+                    small_sample_correction,
+                )?
             }
             None => self.fit.clone(),
         };
@@ -1093,6 +1134,7 @@ impl OlsHandle {
         vcov_type: Option<&str>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Sexp> {
         let alpha = level_to_alpha(level)?;
         let active = match vcov_type {
@@ -1103,7 +1145,14 @@ impl OlsHandle {
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(&self.fit, &self.x_design, vt, lags, cluster_ways.as_deref())?
+                apply_ols_vcov(
+                    &self.fit,
+                    &self.x_design,
+                    vt,
+                    lags,
+                    cluster_ways.as_deref(),
+                    small_sample_correction,
+                )?
             }
             None => self.fit.clone(),
         };
@@ -1201,6 +1250,7 @@ impl OlsHandle {
         vcov_type: Option<&str>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Sexp> {
         let active = match vcov_type {
             Some(vt) => {
@@ -1210,7 +1260,14 @@ impl OlsHandle {
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(&self.fit, &self.x_design, vt, lags, cluster_ways.as_deref())?
+                apply_ols_vcov(
+                    &self.fit,
+                    &self.x_design,
+                    vt,
+                    lags,
+                    cluster_ways.as_deref(),
+                    small_sample_correction,
+                )?
             }
             None => self.fit.clone(),
         };
@@ -1257,6 +1314,7 @@ impl GlmHandle {
         scale_method: &str,
         link: Option<&str>,
         link_power: Option<f64>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
         let nb_a = validate_scalar_f64(nb_alpha, "nb_alpha")?;
@@ -1267,7 +1325,15 @@ impl GlmHandle {
         if let Some(lk) = resolve_glm_link(link, lp)? {
             cfg = cfg.with_link(lk);
         }
-        let vcov_kind = parse_vcov_kind(vcov, None, 0)?;
+        let vcov_kind = parse_vcov_kind_ext(
+            vcov,
+            HacKernel::Bartlett,
+            None,
+            0,
+            small_sample_correction,
+            500,
+            42,
+        )?;
         cfg = cfg.with_vcov_kind(vcov_kind);
         cfg.scale_method = parse_scale_method(scale_method)?;
 
@@ -1302,6 +1368,7 @@ impl GlmHandle {
         col_names: Option<StringSexp>,
         link: Option<&str>,
         link_power: Option<f64>,
+        small_sample_correction: Option<bool>,
     ) -> savvy::Result<Self> {
         let x_ref = real_matrix_as_mat_ref(&x, "x")?;
         let y_slice = validate_finite_real_slice("y", y.as_slice())?;
@@ -1313,7 +1380,15 @@ impl GlmHandle {
         if let Some(lk) = resolve_glm_link(link, lp)? {
             cfg = cfg.with_link(lk);
         }
-        let vcov_kind = parse_vcov_kind(vcov, None, 0)?;
+        let vcov_kind = parse_vcov_kind_ext(
+            vcov,
+            HacKernel::Bartlett,
+            None,
+            0,
+            small_sample_correction,
+            500,
+            42,
+        )?;
         cfg = cfg.with_vcov_kind(vcov_kind);
         cfg.scale_method = parse_scale_method(scale_method)?;
         let names =
@@ -1743,7 +1818,6 @@ fn rs_reg_fit_wls(
     weights: RealSexp,
     vcov_kind: &str,
     hac_kernel: &str,
-    small_sample_correction: bool,
     clip_psd: bool,
     n_boot: i32,
     seed: i32,
@@ -1753,6 +1827,7 @@ fn rs_reg_fit_wls(
     time_ids: Option<Sexp>,
     hac_lags: Option<i32>,
     x_new: Option<RealSexp>,
+    small_sample_correction: Option<bool>,
 ) -> savvy::Result<Sexp> {
     let x_ref = real_matrix_as_mat_ref(&x, "x")?;
     let y_s = validate_finite_real_slice("y", y.as_slice())?;
@@ -1806,7 +1881,6 @@ fn rs_reg_fit_gls(
     sigma: RealSexp,
     vcov_kind: &str,
     hac_kernel: &str,
-    small_sample_correction: bool,
     clip_psd: bool,
     n_boot: i32,
     seed: i32,
@@ -1816,6 +1890,7 @@ fn rs_reg_fit_gls(
     time_ids: Option<Sexp>,
     hac_lags: Option<i32>,
     x_new: Option<RealSexp>,
+    small_sample_correction: Option<bool>,
 ) -> savvy::Result<Sexp> {
     let x_ref = real_matrix_as_mat_ref(&x, "x")?;
     let y_s = validate_finite_real_slice("y", y.as_slice())?;
@@ -2063,7 +2138,6 @@ fn rs_reg_compute_sandwich_vcov(
     resid: RealSexp,
     vcov_kind: &str,
     hac_kernel: &str,
-    small_sample_correction: bool,
     clip_psd: bool,
     n_boot: i32,
     seed: i32,
@@ -2071,6 +2145,7 @@ fn rs_reg_compute_sandwich_vcov(
     time_ids: Option<Sexp>,
     hac_lags: Option<i32>,
     weights: Option<RealSexp>,
+    small_sample_correction: Option<bool>,
 ) -> savvy::Result<Sexp> {
     let x_ref = real_matrix_as_mat_ref(&x, "x")?;
     let r_s = validate_finite_real_slice("resid", resid.as_slice())?;
@@ -2127,7 +2202,6 @@ fn rs_reg_compute_sandwich_vcov_from_scores(
     scores: RealSexp,
     vcov_kind: &str,
     hac_kernel: &str,
-    small_sample_correction: bool,
     clip_psd: bool,
     n_boot: i32,
     seed: i32,
@@ -2138,6 +2212,7 @@ fn rs_reg_compute_sandwich_vcov_from_scores(
     time_ids: Option<Sexp>,
     hac_lags: Option<i32>,
     weights: Option<RealSexp>,
+    small_sample_correction: Option<bool>,
 ) -> savvy::Result<Sexp> {
     let b_ref = real_matrix_as_mat_ref(&bread, "bread")?;
     let s_ref = real_matrix_as_mat_ref(&scores, "scores")?;
