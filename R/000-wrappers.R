@@ -328,8 +328,18 @@ NULL
 }
 
 
+`rs_formula_parse_multi` <- function(`formula`) {
+  .Call(savvy_rs_formula_parse_multi__impl, `formula`)
+}
+
+
 `rs_formula_poly_basis` <- function(`x`, `degree`, `raw`) {
   .Call(savvy_rs_formula_poly_basis__impl, `x`, `degree`, `raw`)
+}
+
+
+`rs_formula_referenced_vars` <- function(`formula`, `is_multi`) {
+  .Call(savvy_rs_formula_referenced_vars__impl, `formula`, `is_multi`)
 }
 
 
@@ -870,6 +880,16 @@ NULL
 
 `rs_panel_rdd_density_test` <- function(`running_var`, `cutoff`) {
   .Call(savvy_rs_panel_rdd_density_test__impl, `running_var`, `cutoff`)
+}
+
+
+`rs_panel_ritest_feols` <- function(`y`, `x`, `target_col`, `null_value`, `n_reps`, `seed`, `scheme`, `stat_kind`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `store_draws`, `fe_groups` = NULL, `strata` = NULL, `perm_clusters` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .Call(savvy_rs_panel_ritest_feols__impl, `y`, `x`, `target_col`, `null_value`, `n_reps`, `seed`, `scheme`, `stat_kind`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `store_draws`, `fe_groups`, `strata`, `perm_clusters`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`)
+}
+
+
+`rs_panel_ritest_ols` <- function(`y`, `x`, `target_col`, `null_value`, `n_reps`, `seed`, `scheme`, `stat_kind`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `missing`, `store_draws`, `strata` = NULL, `perm_clusters` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .Call(savvy_rs_panel_ritest_ols__impl, `y`, `x`, `target_col`, `null_value`, `n_reps`, `seed`, `scheme`, `stat_kind`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `level`, `missing`, `store_draws`, `strata`, `perm_clusters`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`)
 }
 
 
@@ -4269,6 +4289,302 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
   cat('statoxide::FaHandle\n')
 }
 
+### wrapper functions for FeGlmHandle
+
+`FeGlmHandle_aliased` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_aliased__impl, `self`)
+  }
+}
+
+`FeGlmHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_coef__impl, `self`)
+  }
+}
+
+`FeGlmHandle_coef_table` <- function(self) {
+  function(`level`) {
+    .Call(savvy_FeGlmHandle_coef_table__impl, `self`, `level`)
+  }
+}
+
+`FeGlmHandle_coef_table_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeGlmHandle_coef_table_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeGlmHandle_col_names` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_col_names__impl, `self`)
+  }
+}
+
+`FeGlmHandle_confint` <- function(self) {
+  function(`level`) {
+    .Call(savvy_FeGlmHandle_confint__impl, `self`, `level`)
+  }
+}
+
+`FeGlmHandle_confint_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeGlmHandle_confint_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeGlmHandle_diagnostics` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_diagnostics__impl, `self`)
+  }
+}
+
+`FeGlmHandle_fe_fitted` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_fe_fitted__impl, `self`)
+  }
+}
+
+`FeGlmHandle_fitted` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_fitted__impl, `self`)
+  }
+}
+
+`FeGlmHandle_linear_predictors` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_linear_predictors__impl, `self`)
+  }
+}
+
+`FeGlmHandle_recompute_vcov` <- function(self) {
+  function(`vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeGlmHandle_recompute_vcov__impl, `self`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeGlmHandle_residuals` <- function(self) {
+  function(`rtype`) {
+    .Call(savvy_FeGlmHandle_residuals__impl, `self`, `rtype`)
+  }
+}
+
+`FeGlmHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_summary_text__impl, `self`)
+  }
+}
+
+`FeGlmHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_FeGlmHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`FeGlmHandle_wald_test` <- function(self) {
+  function(`r_mat`, `q_vec`) {
+    .Call(savvy_FeGlmHandle_wald_test__impl, `self`, `r_mat`, `q_vec`)
+  }
+}
+
+`.savvy_wrap_FeGlmHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`aliased` <- `FeGlmHandle_aliased`(ptr)
+  e$`coef` <- `FeGlmHandle_coef`(ptr)
+  e$`coef_table` <- `FeGlmHandle_coef_table`(ptr)
+  e$`coef_table_with_vcov` <- `FeGlmHandle_coef_table_with_vcov`(ptr)
+  e$`col_names` <- `FeGlmHandle_col_names`(ptr)
+  e$`confint` <- `FeGlmHandle_confint`(ptr)
+  e$`confint_with_vcov` <- `FeGlmHandle_confint_with_vcov`(ptr)
+  e$`diagnostics` <- `FeGlmHandle_diagnostics`(ptr)
+  e$`fe_fitted` <- `FeGlmHandle_fe_fitted`(ptr)
+  e$`fitted` <- `FeGlmHandle_fitted`(ptr)
+  e$`linear_predictors` <- `FeGlmHandle_linear_predictors`(ptr)
+  e$`recompute_vcov` <- `FeGlmHandle_recompute_vcov`(ptr)
+  e$`residuals` <- `FeGlmHandle_residuals`(ptr)
+  e$`summary_text` <- `FeGlmHandle_summary_text`(ptr)
+  e$`vcov_matrix` <- `FeGlmHandle_vcov_matrix`(ptr)
+  e$`wald_test` <- `FeGlmHandle_wald_test`(ptr)
+
+  class(e) <- c("statoxide::FeGlmHandle", "FeGlmHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`FeGlmHandle` <- new.env(parent = emptyenv())
+
+### associated functions for FeGlmHandle
+
+`FeGlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `link` = NULL, `link_power` = NULL, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeGlmHandle(.Call(savvy_FeGlmHandle_fit_formula__impl, `formula`, `data`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `link`, `link_power`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FeGlmHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `link` = NULL, `link_power` = NULL, `offset` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeGlmHandle(.Call(savvy_FeGlmHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `link`, `link_power`, `offset`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FeGlmHandle`$`fit_poisson_formula` <- function(`formula`, `data`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeGlmHandle(.Call(savvy_FeGlmHandle_fit_poisson_formula__impl, `formula`, `data`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FeGlmHandle`$`fit_poisson_matrix` <- function(`y`, `x`, `fe_groups`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeGlmHandle(.Call(savvy_FeGlmHandle_fit_poisson_matrix__impl, `y`, `x`, `fe_groups`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+
+class(`FeGlmHandle`) <- c("statoxide::FeGlmHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::FeGlmHandle__bundle` <- function(x, ...) {
+  cat('statoxide::FeGlmHandle\n')
+}
+
+### wrapper functions for FeNegBinHandle
+
+`FeNegBinHandle_aliased` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_aliased__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_coef__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_coef_table` <- function(self) {
+  function(`level`) {
+    .Call(savvy_FeNegBinHandle_coef_table__impl, `self`, `level`)
+  }
+}
+
+`FeNegBinHandle_coef_table_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeNegBinHandle_coef_table_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeNegBinHandle_col_names` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_col_names__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_confint` <- function(self) {
+  function(`level`) {
+    .Call(savvy_FeNegBinHandle_confint__impl, `self`, `level`)
+  }
+}
+
+`FeNegBinHandle_confint_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeNegBinHandle_confint_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeNegBinHandle_diagnostics` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_diagnostics__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_fe_fitted` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_fe_fitted__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_fitted` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_fitted__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_linear_predictors` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_linear_predictors__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_recompute_vcov` <- function(self) {
+  function(`vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeNegBinHandle_recompute_vcov__impl, `self`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
+`FeNegBinHandle_residuals` <- function(self) {
+  function(`rtype`) {
+    .Call(savvy_FeNegBinHandle_residuals__impl, `self`, `rtype`)
+  }
+}
+
+`FeNegBinHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_summary_text__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_FeNegBinHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`FeNegBinHandle_wald_test` <- function(self) {
+  function(`r_mat`, `q_vec`) {
+    .Call(savvy_FeNegBinHandle_wald_test__impl, `self`, `r_mat`, `q_vec`)
+  }
+}
+
+`.savvy_wrap_FeNegBinHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`aliased` <- `FeNegBinHandle_aliased`(ptr)
+  e$`coef` <- `FeNegBinHandle_coef`(ptr)
+  e$`coef_table` <- `FeNegBinHandle_coef_table`(ptr)
+  e$`coef_table_with_vcov` <- `FeNegBinHandle_coef_table_with_vcov`(ptr)
+  e$`col_names` <- `FeNegBinHandle_col_names`(ptr)
+  e$`confint` <- `FeNegBinHandle_confint`(ptr)
+  e$`confint_with_vcov` <- `FeNegBinHandle_confint_with_vcov`(ptr)
+  e$`diagnostics` <- `FeNegBinHandle_diagnostics`(ptr)
+  e$`fe_fitted` <- `FeNegBinHandle_fe_fitted`(ptr)
+  e$`fitted` <- `FeNegBinHandle_fitted`(ptr)
+  e$`linear_predictors` <- `FeNegBinHandle_linear_predictors`(ptr)
+  e$`recompute_vcov` <- `FeNegBinHandle_recompute_vcov`(ptr)
+  e$`residuals` <- `FeNegBinHandle_residuals`(ptr)
+  e$`summary_text` <- `FeNegBinHandle_summary_text`(ptr)
+  e$`vcov_matrix` <- `FeNegBinHandle_vcov_matrix`(ptr)
+  e$`wald_test` <- `FeNegBinHandle_wald_test`(ptr)
+
+  class(e) <- c("statoxide::FeNegBinHandle", "FeNegBinHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`FeNegBinHandle` <- new.env(parent = emptyenv())
+
+### associated functions for FeNegBinHandle
+
+`FeNegBinHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeNegBinHandle(.Call(savvy_FeNegBinHandle_fit_formula__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FeNegBinHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeNegBinHandle(.Call(savvy_FeNegBinHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `offset`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+
+class(`FeNegBinHandle`) <- c("statoxide::FeNegBinHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::FeNegBinHandle__bundle` <- function(x, ...) {
+  cat('statoxide::FeNegBinHandle\n')
+}
+
 ### wrapper functions for FeolsHandle
 
 `FeolsHandle_coef` <- function(self) {
@@ -4283,6 +4599,12 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
   }
 }
 
+`FeolsHandle_coef_table_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeolsHandle_coef_table_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
 `FeolsHandle_col_names` <- function(self) {
   function() {
     .Call(savvy_FeolsHandle_col_names__impl, `self`)
@@ -4292,6 +4614,12 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
 `FeolsHandle_confint` <- function(self) {
   function(`level`) {
     .Call(savvy_FeolsHandle_confint__impl, `self`, `level`)
+  }
+}
+
+`FeolsHandle_confint_with_vcov` <- function(self) {
+  function(`level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeolsHandle_confint_with_vcov__impl, `self`, `level`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
   }
 }
 
@@ -4330,8 +4658,10 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
   e$.ptr <- ptr
   e$`coef` <- `FeolsHandle_coef`(ptr)
   e$`coef_table` <- `FeolsHandle_coef_table`(ptr)
+  e$`coef_table_with_vcov` <- `FeolsHandle_coef_table_with_vcov`(ptr)
   e$`col_names` <- `FeolsHandle_col_names`(ptr)
   e$`confint` <- `FeolsHandle_confint`(ptr)
+  e$`confint_with_vcov` <- `FeolsHandle_confint_with_vcov`(ptr)
   e$`diagnostics` <- `FeolsHandle_diagnostics`(ptr)
   e$`recompute_vcov` <- `FeolsHandle_recompute_vcov`(ptr)
   e$`residuals` <- `FeolsHandle_residuals`(ptr)
@@ -4439,6 +4769,95 @@ class(`FineGrayHandle`) <- c("statoxide::FineGrayHandle__bundle", "savvy_statoxi
 #' @export
 `print.statoxide::FineGrayHandle__bundle` <- function(x, ...) {
   cat('statoxide::FineGrayHandle\n')
+}
+
+### wrapper functions for FixestMultiHandle
+
+`FixestMultiHandle_etable` <- function(self) {
+  function(`fmt`) {
+    .Call(savvy_FixestMultiHandle_etable__impl, `self`, `fmt`)
+  }
+}
+
+`FixestMultiHandle_get_feglm` <- function(self) {
+  function(`idx`) {
+    .savvy_wrap_FeGlmHandle(.Call(savvy_FixestMultiHandle_get_feglm__impl, `self`, `idx`))
+  }
+}
+
+`FixestMultiHandle_get_fenegbin` <- function(self) {
+  function(`idx`) {
+    .savvy_wrap_FeNegBinHandle(.Call(savvy_FixestMultiHandle_get_fenegbin__impl, `self`, `idx`))
+  }
+}
+
+`FixestMultiHandle_get_feols` <- function(self) {
+  function(`idx`) {
+    .savvy_wrap_FeolsHandle(.Call(savvy_FixestMultiHandle_get_feols__impl, `self`, `idx`))
+  }
+}
+
+`FixestMultiHandle_kind` <- function(self) {
+  function() {
+    .Call(savvy_FixestMultiHandle_kind__impl, `self`)
+  }
+}
+
+`FixestMultiHandle_len` <- function(self) {
+  function() {
+    .Call(savvy_FixestMultiHandle_len__impl, `self`)
+  }
+}
+
+`FixestMultiHandle_metadata` <- function(self) {
+  function() {
+    .Call(savvy_FixestMultiHandle_metadata__impl, `self`)
+  }
+}
+
+`.savvy_wrap_FixestMultiHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`etable` <- `FixestMultiHandle_etable`(ptr)
+  e$`get_feglm` <- `FixestMultiHandle_get_feglm`(ptr)
+  e$`get_fenegbin` <- `FixestMultiHandle_get_fenegbin`(ptr)
+  e$`get_feols` <- `FixestMultiHandle_get_feols`(ptr)
+  e$`kind` <- `FixestMultiHandle_kind`(ptr)
+  e$`len` <- `FixestMultiHandle_len`(ptr)
+  e$`metadata` <- `FixestMultiHandle_metadata`(ptr)
+
+  class(e) <- c("statoxide::FixestMultiHandle", "FixestMultiHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`FixestMultiHandle` <- new.env(parent = emptyenv())
+
+### associated functions for FixestMultiHandle
+
+`FixestMultiHandle`$`fit_feglm` <- function(`formula`, `data`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split` = NULL, `fsplit` = NULL, `link` = NULL, `link_power` = NULL, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FixestMultiHandle(.Call(savvy_FixestMultiHandle_fit_feglm__impl, `formula`, `data`, `family`, `nb_alpha`, `tweedie_power`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split`, `fsplit`, `link`, `link_power`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FixestMultiHandle`$`fit_fenegbin` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split` = NULL, `fsplit` = NULL, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FixestMultiHandle(.Call(savvy_FixestMultiHandle_fit_fenegbin__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split`, `fsplit`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FixestMultiHandle`$`fit_feols` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split` = NULL, `fsplit` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FixestMultiHandle(.Call(savvy_FixestMultiHandle_fit_feols__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split`, `fsplit`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`FixestMultiHandle`$`fit_fepois` <- function(`formula`, `data`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split` = NULL, `fsplit` = NULL, `offset` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FixestMultiHandle(.Call(savvy_FixestMultiHandle_fit_fepois__impl, `formula`, `data`, `scale_method`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `separation_check`, `nested_fe_dof_adjust`, `tol`, `max_iter`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `split`, `fsplit`, `offset`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+
+class(`FixestMultiHandle`) <- c("statoxide::FixestMultiHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::FixestMultiHandle__bundle` <- function(x, ...) {
+  cat('statoxide::FixestMultiHandle\n')
 }
 
 ### wrapper functions for FlemingHarringtonHandle
@@ -7271,6 +7690,20 @@ class(`LinearDmlHandle`) <- c("statoxide::LinearDmlHandle__bundle", "savvy_stato
   }
 }
 
+`ModelTableHandle_push_feglm` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeGlmHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_feglm__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_fenegbin` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeNegBinHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_fenegbin__impl, `self`, `handle`))
+  }
+}
+
 `ModelTableHandle_push_feols` <- function(self) {
   function(`handle`) {
     `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeolsHandle")
@@ -7310,6 +7743,8 @@ class(`LinearDmlHandle`) <- c("statoxide::LinearDmlHandle__bundle", "savvy_stato
   e$.ptr <- ptr
   e$`push_aft` <- `ModelTableHandle_push_aft`(ptr)
   e$`push_cox` <- `ModelTableHandle_push_cox`(ptr)
+  e$`push_feglm` <- `ModelTableHandle_push_feglm`(ptr)
+  e$`push_fenegbin` <- `ModelTableHandle_push_fenegbin`(ptr)
   e$`push_feols` <- `ModelTableHandle_push_feols`(ptr)
   e$`push_glm` <- `ModelTableHandle_push_glm`(ptr)
   e$`push_iv` <- `ModelTableHandle_push_iv`(ptr)
@@ -8179,6 +8614,16 @@ class(`PostResultHandle`) <- c("statoxide::PostResultHandle__bundle", "savvy_sta
 `PostTargetHandle`$`from_cox` <- function(`handle`) {
   `handle` <- .savvy_extract_ptr(`handle`, "statoxide::CoxPhHandle")
   .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_cox__impl, `handle`))
+}
+
+`PostTargetHandle`$`from_feglm` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeGlmHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_feglm__impl, `handle`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`))
+}
+
+`PostTargetHandle`$`from_fenegbin` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeNegBinHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_fenegbin__impl, `handle`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`))
 }
 
 `PostTargetHandle`$`from_feols` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {

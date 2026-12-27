@@ -296,3 +296,117 @@ fn rs_formula_contrast_matrix(
     out.set_name_and_value(1, "names", OwnedStringSexp::try_from_slice(&col_names)?)?;
     Ok(out.into())
 }
+
+#[savvy]
+fn rs_formula_parse_multi(formula: &str) -> savvy::Result<Sexp> {
+    let multi = Formula::parse_multi(formula).map_err(so_err)?;
+    let formulas: Vec<String> = multi.specs.iter().map(|s| s.formula.raw.clone()).collect();
+
+    let mut specs_list = OwnedListSexp::new(multi.specs.len(), false)?;
+    for (idx, spec) in multi.specs.iter().enumerate() {
+        let mut item = OwnedListSexp::new(7, true)?;
+        item.set_name_and_value(
+            0,
+            "formula",
+            OwnedStringSexp::try_from_scalar(&spec.formula.raw)?,
+        )?;
+        item.set_name_and_value(
+            1,
+            "lhs_label",
+            OwnedStringSexp::try_from_scalar(&spec.lhs_label)?,
+        )?;
+        item.set_name_and_value(
+            2,
+            "rhs_step_label",
+            OwnedStringSexp::try_from_scalar(&spec.rhs_step_label)?,
+        )?;
+        item.set_name_and_value(
+            3,
+            "fe_step_label",
+            OwnedStringSexp::try_from_scalar(&spec.fe_step_label)?,
+        )?;
+        item.set_name_and_value(
+            4,
+            "lhs_idx",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(spec.lhs_idx + 1))?,
+        )?;
+        item.set_name_and_value(
+            5,
+            "rhs_branch_idx",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(spec.rhs_branch_idx + 1))?,
+        )?;
+        item.set_name_and_value(
+            6,
+            "fe_branch_idx",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(spec.fe_branch_idx + 1))?,
+        )?;
+        specs_list.set_value(idx, item)?;
+    }
+
+    let mut out = OwnedListSexp::new(6, true)?;
+    out.set_name_and_value(0, "raw", OwnedStringSexp::try_from_scalar(&multi.raw)?)?;
+    out.set_name_and_value(
+        1,
+        "lhs_labels",
+        OwnedStringSexp::try_from_slice(&multi.lhs_labels)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "rhs_step_labels",
+        OwnedStringSexp::try_from_slice(&multi.rhs_step_labels)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "fe_step_labels",
+        OwnedStringSexp::try_from_slice(&multi.fe_step_labels)?,
+    )?;
+    out.set_name_and_value(4, "formulas", OwnedStringSexp::try_from_slice(&formulas)?)?;
+    out.set_name_and_value(5, "specs", specs_list)?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_formula_referenced_vars(formula: &str, is_multi: bool) -> savvy::Result<Sexp> {
+    let mut iset = indexmap::IndexSet::new();
+    let collect_one = |parsed: &Formula, out: &mut indexmap::IndexSet<String>| {
+        if let Some(ref lhs) = parsed.lhs {
+            lhs.referenced_vars(out);
+        }
+        for term in &parsed.terms {
+            term.referenced_vars(out);
+        }
+        for fe in &parsed.fe_terms {
+            fe.referenced_vars(out);
+        }
+        for off in &parsed.offsets {
+            off.referenced_vars(out);
+        }
+        if let Some(ref iv) = parsed.iv {
+            for t in &iv.endog {
+                t.referenced_vars(out);
+            }
+            for t in &iv.instruments {
+                t.referenced_vars(out);
+            }
+        }
+        for re in &parsed.random_effects {
+            for t in &re.terms {
+                t.referenced_vars(out);
+            }
+            for g in &re.group_vars {
+                out.insert(g.clone());
+            }
+        }
+    };
+    if is_multi {
+        let multi = Formula::parse_multi(formula).map_err(so_err)?;
+        for spec in &multi.specs {
+            collect_one(&spec.formula, &mut iset);
+        }
+    } else {
+        let parsed = Formula::parse(formula).map_err(so_err)?;
+        collect_one(&parsed, &mut iset);
+    }
+    let vars: Vec<String> = iset.into_iter().collect();
+    Ok(OwnedStringSexp::try_from_slice(&vars)?.into())
+}

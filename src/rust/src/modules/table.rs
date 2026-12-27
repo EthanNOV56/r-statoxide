@@ -16,12 +16,12 @@ use so_core::{CoefficientRow, VcovKind};
 use so_survival::{AftFamily, AftFit, CoxPhFit};
 
 use crate::convert::so_err;
-use crate::modules::panel::{FeolsHandle, IvHandle};
+use crate::modules::panel::{FeGlmHandle, FeNegBinHandle, FeolsHandle, IvHandle};
 use crate::modules::reg::{GlmHandle, OlsHandle};
 use crate::modules::survival::{AftHandle, CoxPhHandle};
 use crate::na_bridge::validate_nonneg_usize;
 
-fn parse_table_format(name: &str) -> savvy::Result<TableFormat> {
+pub(crate) fn parse_table_format(name: &str) -> savvy::Result<TableFormat> {
     match name.to_ascii_lowercase().as_str() {
         "console" | "text" | "plain" => Ok(TableFormat::Console),
         "markdown" | "md" | "gfm" => Ok(TableFormat::Markdown),
@@ -199,6 +199,16 @@ impl ModelTableHandle {
     }
 
     fn push_feols(&mut self, handle: &FeolsHandle) -> savvy::Result<()> {
+        self.columns.push(ModelColumn::from_fit(handle.fit_ref()));
+        Ok(())
+    }
+
+    fn push_feglm(&mut self, handle: &FeGlmHandle) -> savvy::Result<()> {
+        self.columns.push(ModelColumn::from_fit(handle.fit_ref()));
+        Ok(())
+    }
+
+    fn push_fenegbin(&mut self, handle: &FeNegBinHandle) -> savvy::Result<()> {
         self.columns.push(ModelColumn::from_fit(handle.fit_ref()));
         Ok(())
     }

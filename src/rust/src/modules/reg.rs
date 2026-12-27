@@ -35,18 +35,18 @@ use so_reg::{
     PenalizedLogitConfig, PenalizedLogitModel, ProbitModel, QuantRegConfig, QuantRegFit,
     QuantRegModel, QuantRegSeMethod, RecursiveLs, RestrictedLsModel, RidgeCvCriterion, RidgeModel,
     RlmConfig, RlmCovType, RlmFit, RlmModel, RobustNorm, RollingOls, RollingOlsConfig,
-    ScaleEstimator, ScaleMethod, SmoothKernel, SmoothingSpline, TobitModel, VcovRequest,
-    WildBootstrapConfig, WildBootstrapWeight, WlsModel, WorkingCorrelation, ZeroInflatedFit,
-    ZeroInflatedKind, ZeroInflatedModel,
+    ScaleEstimator, SmoothKernel, SmoothingSpline, TobitModel, VcovRequest, WildBootstrapConfig,
+    WildBootstrapWeight, WlsModel, WorkingCorrelation, ZeroInflatedFit, ZeroInflatedKind,
+    ZeroInflatedModel,
 };
 use so_special::norm_isf;
 
 use crate::convert::{
     conf_int_to_r, conf_ints_to_r_matrix, confint_matrix, extract_opt_weights,
     hypothesis_test_to_r, level_to_alpha, mat_to_r_matrix, named_real_vec, opt_real_vec,
-    opt_string_vec, parse_glm_family, parse_glm_family_ext, parse_hac_kernel, parse_vcov_kind_ext,
-    parse_weights, resolve_glm_link, rows_to_r_matrix, scalar_bool, so_err, usize_to_i32,
-    weight_kind_label,
+    opt_string_vec, parse_glm_family, parse_glm_family_ext, parse_hac_kernel, parse_scale_method,
+    parse_vcov_kind_ext, parse_weights, resolve_glm_link, rows_to_r_matrix, scalar_bool, so_err,
+    usize_to_i32, weight_kind_label,
 };
 use crate::na_bridge::{
     extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, extract_r_table,
@@ -340,23 +340,6 @@ fn apply_ols_vcov(
         small_sample_correction,
         true,
     )
-}
-
-fn parse_scale_method(name: &str) -> savvy::Result<ScaleMethod> {
-    match name.to_ascii_lowercase().as_str() {
-        "auto" => Ok(ScaleMethod::Auto),
-        "pearson" | "x2" => Ok(ScaleMethod::Pearson),
-        "deviance" | "dev" => Ok(ScaleMethod::Deviance),
-        other => {
-            if let Ok(val) = other.parse::<f64>() {
-                let v = validate_scalar_f64(val, "scale_method")?;
-                return Ok(ScaleMethod::Fixed(v));
-            }
-            Err(savvy::Error::new(format!(
-                "invalid scale_method `{other}` (expected 'auto', 'pearson', 'deviance', or numeric string)"
-            )))
-        }
-    }
 }
 
 fn parse_working_corr(name: &str) -> savvy::Result<WorkingCorrelation> {

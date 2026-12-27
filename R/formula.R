@@ -219,3 +219,22 @@ so_contrast_matrix <- function(
     lvls
   )
 }
+
+#' Parse and Expand a `fixest`-Style Multi-Estimation Formula
+#'
+#' Expands multi-outcome LHS (`y1 + y2`, `c(y1, y2)`, `sw(y1, y2)`) and stepwise
+#' RHS / fixed-effects macros (`sw(...)`, `sw0(...)`, `csw(...)`, `csw0(...)`)
+#' directly in Rust via `so-formula::Formula::parse_multi` in canonical
+#' `(fe_branch) x (lhs) x (rhs_branch)` Cartesian order.
+#'
+#' @param formula An R `formula` or character string containing a multi-estimation
+#'   formula (e.g., `"y1 + y2 ~ x1 + sw0(x2, x3) | csw0(f1, f2)"`).
+#' @returns A named list with `raw`, `lhs_labels`, `rhs_step_labels`,
+#'   `fe_step_labels`, `formulas`, and `specs` (each element containing
+#'   `formula`, `lhs_label`, `rhs_step_label`, `fe_step_label`, and 1-based
+#'   indices `lhs_idx`, `rhs_branch_idx`, `fe_branch_idx`).
+#' @export
+so_parse_multi <- function(formula) {
+  f_str <- canonicalize_formula(formula)
+  rs_formula_parse_multi(f_str)
+}

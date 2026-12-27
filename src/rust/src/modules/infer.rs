@@ -1194,6 +1194,15 @@ fn collect_factor_var_names(
         | Factor::Poly { expr: e, .. }
         | Factor::BSpline { expr: e, .. }
         | Factor::NaturalSpline { expr: e, .. } => collect_arith_var_names(e, seen, ordered),
+        Factor::Indicator(_) | Factor::SunAb(_) => {
+            let mut iset = indexmap::IndexSet::new();
+            factor.referenced_vars(&mut iset);
+            for v in iset {
+                if seen.insert(v.clone()) {
+                    ordered.push(v);
+                }
+            }
+        }
     }
 }
 
@@ -1212,9 +1221,11 @@ fn collect_formula_var_names_ext(parsed: &Formula) -> (Vec<String>, bool) {
         }
     }
     for fe in &parsed.fe_terms {
-        for var in &fe.vars {
+        let mut iset = indexmap::IndexSet::new();
+        fe.referenced_vars(&mut iset);
+        for var in iset {
             if seen.insert(var.clone()) {
-                ordered.push(var.clone());
+                ordered.push(var);
             }
         }
     }

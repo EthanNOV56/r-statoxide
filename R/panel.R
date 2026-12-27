@@ -5,10 +5,192 @@ panel_as_opt_double <- function(x, name) {
   if (is.null(x)) {
     return(NULL)
   }
-  if (!is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+  if (is.logical(x) || !is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
     stop(sprintf("`%s` must be a single finite numeric value or NULL.", name), call. = FALSE)
   }
   as.double(x)[1L]
+}
+
+panel_ensure_scalar_real <- function(x, name) {
+  if (is.logical(x) || !is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+    stop(sprintf("`%s` must be a single finite numeric value.", name), call. = FALSE)
+  }
+  as.double(x)[1L]
+}
+
+panel_ensure_scalar_chr <- function(x, name) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be a single non-missing character string.", name), call. = FALSE)
+  }
+  x
+}
+
+panel_as_opt_chr <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  panel_ensure_scalar_chr(x, name)
+}
+
+panel_as_opt_chr_vec <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.character(x) || anyNA(x)) {
+    stop(sprintf("`%s` must be a character vector without NA or NULL.", name), call. = FALSE)
+  }
+  x
+}
+
+panel_validate_table <- function(data, name = "data") {
+  tbl <- as_so_table(data)
+  if (!is.list(tbl) || length(tbl) == 0L) {
+    stop(sprintf("`%s` must be a non-empty data.frame or named list of columns.", name), call. = FALSE)
+  }
+  lens <- lengths(tbl)
+  if (length(unique(lens)) != 1L) {
+    stop(
+      sprintf("`%s` has mismatched column lengths (%s).", name, paste(lens, collapse = ", ")),
+      call. = FALSE
+    )
+  }
+  tbl
+}
+
+panel_resolve_aux_cols <- function(
+  tbl,
+  cluster,
+  time_ids,
+  weights,
+  offset = NULL,
+  formula_str = NULL,
+  is_multi = FALSE,
+  split_col = NULL
+) {
+  n_rows <- if (length(tbl) > 0L) length(tbl[[1L]]) else 0L
+  tbl_names <- names(tbl)
+  aux_col_names <- character(0L)
+
+  if (is.character(cluster)) {
+    if (length(cluster) == 0L || anyNA(cluster) || any(!nzchar(cluster))) {
+      stop("`cluster` must not be empty or contain NA_character_.", call. = FALSE)
+    }
+    all_in <- all(cluster %in% tbl_names)
+    any_in <- any(cluster %in% tbl_names)
+    if (all_in && (length(cluster) == 1L || length(cluster) != n_rows)) {
+      aux_col_names <- c(aux_col_names, cluster)
+      cluster <- if (length(cluster) == 1L) {
+        tbl[[cluster]]
+      } else {
+        lapply(cluster, function(nm) tbl[[nm]])
+      }
+    } else if (length(cluster) != n_rows || (any_in && !all_in)) {
+      missing_cols <- setdiff(cluster, tbl_names)
+      stop(
+        sprintf(
+          "`cluster` column(s) not found in `data`: %s.",
+          paste(missing_cols, collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+  }
+  if (is.character(time_ids)) {
+    if (length(time_ids) != 1L || is.na(time_ids) || !nzchar(time_ids)) {
+      stop("`time_ids` column name must be a single non-missing character string.", call. = FALSE)
+    }
+    if (!(time_ids %in% tbl_names)) {
+      stop(sprintf("`time_ids` column `%s` not found in `data`.", time_ids), call. = FALSE)
+    }
+    aux_col_names <- c(aux_col_names, time_ids)
+    time_ids <- tbl[[time_ids]]
+  }
+  if (is.character(weights)) {
+    if (length(weights) != 1L || is.na(weights) || !nzchar(weights)) {
+      stop("`weights` column name must be a single non-missing character string.", call. = FALSE)
+    }
+    if (!(weights %in% tbl_names)) {
+      stop(sprintf("`weights` column `%s` not found in `data`.", weights), call. = FALSE)
+    }
+    aux_col_names <- c(aux_col_names, weights)
+    weights <- tbl[[weights]]
+  }
+  if (is.character(offset)) {
+    if (length(offset) != 1L || is.na(offset) || !nzchar(offset)) {
+      stop("`offset` column name must be a single non-missing character string.", call. = FALSE)
+    }
+    if (!(offset %in% tbl_names)) {
+      stop(sprintf("`offset` column `%s` not found in `data`.", offset), call. = FALSE)
+    }
+    aux_col_names <- c(aux_col_names, offset)
+    offset <- tbl[[offset]]
+  }
+
+  if (length(aux_col_names) > 0L && !is.null(formula_str)) {
+    ref_vars <- rs_formula_referenced_vars(formula_str, ensure_scalar_bool(is_multi, "is_multi"))
+    keep_vars <- unique(c(ref_vars, split_col))
+    to_drop <- setdiff(unique(aux_col_names), keep_vars)
+    if (length(to_drop) > 0L) {
+      keep_cols <- setdiff(tbl_names, to_drop)
+      tbl <- as.list(tbl)[keep_cols]
+    }
+  }
+
+  list(tbl = tbl, cluster = cluster, time_ids = time_ids, weights = weights, offset = offset)
+}
+
+panel_resolve_glm_family_link <- function(family, link) {
+  if (!is.null(link)) {
+    link <- panel_ensure_scalar_chr(link, "link")
+  }
+  spec <- resolve_glm_family_link(family, link)
+  spec$family <- panel_ensure_scalar_chr(spec$family, "family")
+  if (!is.null(spec$link)) {
+    spec$link <- panel_ensure_scalar_chr(spec$link, "link")
+  }
+  spec
+}
+
+panel_validate_missing_arg <- function(missing, choices = c("omit", "raise", "propagate")) {
+  if (!is.character(missing) || length(missing) == 0L || anyNA(missing)) {
+    stop("`missing` must be one of 'omit', 'raise', or 'propagate'.", call. = FALSE)
+  }
+  if (length(missing) > 1L) {
+    if (identical(missing, choices)) {
+      return(choices[1L])
+    }
+    stop(
+      "`missing` must be a single character string ('omit', 'raise', or 'propagate').",
+      call. = FALSE
+    )
+  }
+  match.arg(missing, choices)
+}
+
+panel_validate_sep_arg <- function(separation_check) {
+  choices <- c("fe_and_relu", "fe_only", "none")
+  if (!is.character(separation_check) || length(separation_check) == 0L || anyNA(separation_check)) {
+    stop("`separation_check` must be one of 'fe_and_relu', 'fe_only', or 'none'.", call. = FALSE)
+  }
+  if (length(separation_check) > 1L) {
+    if (identical(separation_check, choices)) {
+      return(choices[1L])
+    }
+    stop(
+      "`separation_check` must be a single character string ('fe_and_relu', 'fe_only', or 'none').",
+      call. = FALSE
+    )
+  }
+  match.arg(separation_check, choices)
+}
+
+panel_validate_weight_type <- function(weights, weight_type, wt_missing) {
+  if (!wt_missing && !is.null(weight_type)) {
+    if (!is.character(weight_type) || length(weight_type) != 1L || is.na(weight_type)) {
+      stop("`weight_type` must be a single non-missing character string.", call. = FALSE)
+    }
+  }
+  resolve_weight_type(weights, weight_type, wt_missing)
 }
 
 panel_ensure_design_matrix <- function(x, name = "x", default_prefix = "x") {
@@ -97,6 +279,72 @@ panel_wrap_feols <- function(handle, call, formula = NULL) {
     ),
     class = c("so_feols", "so_fit")
   )
+}
+
+panel_wrap_feglm <- function(handle, call, formula = NULL, is_poisson = FALSE) {
+  cls <- if (is_poisson) {
+    c("so_fepois", "so_feglm", "so_fit")
+  } else {
+    c("so_feglm", "so_fit")
+  }
+  structure(
+    list(
+      .handle = handle,
+      call = call,
+      formula = formula
+    ),
+    class = cls
+  )
+}
+
+panel_wrap_fenegbin <- function(handle, call, formula = NULL) {
+  structure(
+    list(
+      .handle = handle,
+      call = call,
+      formula = formula
+    ),
+    class = c("so_fenegbin", "so_fit")
+  )
+}
+
+panel_wrap_fixest_multi <- function(handle, kind, call, is_poisson = FALSE) {
+  meta <- handle$metadata()
+  k <- handle$len()
+  models <- vector("list", k)
+  for (i in seq_len(k)) {
+    f_i <- meta$formulas[[i]]
+    models[[i]] <- if (identical(kind, "feols")) {
+      panel_wrap_feols(handle$get_feols(as.integer(i)), call, f_i)
+    } else if (identical(kind, "feglm")) {
+      panel_wrap_feglm(handle$get_feglm(as.integer(i)), call, f_i, is_poisson = is_poisson)
+    } else {
+      panel_wrap_fenegbin(handle$get_fenegbin(as.integer(i)), call, f_i)
+    }
+  }
+  names(models) <- meta$model_names
+  structure(
+    list(
+      .handle = handle,
+      kind = kind,
+      call = call,
+      raw_formula = meta$raw_formula,
+      model_names = meta$model_names,
+      formulas = meta$formulas,
+      lhs_labels = meta$lhs_labels,
+      rhs_step_labels = meta$rhs_step_labels,
+      fe_step_labels = meta$fe_step_labels,
+      split_labels = meta$split_labels,
+      models = models
+    ),
+    class = "so_fixest_multi"
+  )
+}
+
+panel_wrap_ritest <- function(raw, call) {
+  raw$call <- call
+  class(raw) <- "so_ritest"
+  raw
 }
 
 panel_wrap_iv <- function(handle, call, formula = NULL) {
@@ -191,46 +439,28 @@ so_feols <- function(
   level = 0.95,
   weight_type = c("analytic", "frequency", "sampling")
 ) {
-  missing <- match.arg(missing)
-  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
+  miss_str <- panel_validate_missing_arg(missing, c("omit", "raise", "propagate"))
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
   f_str <- canonicalize_formula(formula)
-  tbl <- as_so_table(data)
-  n_rows <- if (length(tbl) > 0L) length(tbl[[1L]]) else 0L
-  if (
-    is.character(cluster) &&
-      length(cluster) >= 1L &&
-      (length(cluster) == 1L || length(cluster) != n_rows) &&
-      all(cluster %in% names(tbl))
-  ) {
-    cluster <- if (length(cluster) == 1L) {
-      tbl[[cluster]]
-    } else {
-      lapply(cluster, function(nm) tbl[[nm]])
-    }
-  }
-  if (is.character(time_ids) && length(time_ids) == 1L && time_ids %in% names(tbl)) {
-    time_ids <- tbl[[time_ids]]
-  }
-  if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
-    weights <- tbl[[weights]]
-  }
+  tbl <- panel_validate_table(data, "data")
+  aux <- panel_resolve_aux_cols(tbl, cluster, time_ids, weights, formula_str = f_str)
   handle <- FeolsHandle$fit_formula(
     f_str,
-    tbl,
-    as.character(vcov)[1L],
-    as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
-    isTRUE(clip_psd),
-    isTRUE(drop_singletons),
-    isTRUE(nested_fe_dof_adjust),
-    as.double(hdfe_tol)[1L],
-    as.integer(hdfe_max_iter)[1L],
-    as.double(level)[1L],
-    missing,
-    cluster,
-    time_ids,
+    aux$tbl,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    aux$cluster,
+    aux$time_ids,
     as_opt_int(lags, "lags"),
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
     wt
   )
   panel_wrap_feols(handle, match.call(), f_str)
@@ -292,24 +522,24 @@ so_feols_fit <- function(
   weight_type = c("analytic", "frequency", "sampling"),
   missing = c("raise", "omit", "propagate")
 ) {
-  missing <- match.arg(missing)
-  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
   fe_list <- if (is.null(fe_groups)) list() else panel_normalize_fe_groups(fe_groups)
   handle <- FeolsHandle$fit_matrix(
     ensure_real_vec(y, "y"),
     panel_ensure_design_matrix(x, "x"),
     fe_list,
-    as.character(vcov)[1L],
-    as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
-    isTRUE(clip_psd),
-    isTRUE(drop_singletons),
-    isTRUE(nested_fe_dof_adjust),
-    as.double(hdfe_tol)[1L],
-    as.integer(hdfe_max_iter)[1L],
-    as.double(level)[1L],
-    missing,
-    if (is.null(col_names)) NULL else as.character(col_names),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    panel_as_opt_chr_vec(col_names, "col_names"),
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
@@ -319,41 +549,65 @@ so_feols_fit <- function(
   panel_wrap_feols(handle, match.call(), NULL)
 }
 
-#' Multi-Outcome High-Dimensional Fixed Effects Panel OLS
+#' Multi-Estimation High-Dimensional Fixed Effects Panel OLS (`fixest`-Style & Multi-Outcome Matrix)
 #'
-#' Fits multiple outcomes `ys` against a shared regressor matrix `x` and fixed
-#' effects `fe_groups`, reusing regressor demeaning and rank-revealing QR
-#' factorization across all outcomes (`so-panel::FeOlsModel::fit_multi`).
+#' Supports two modes:
+#' 1. **Formula mode (`so-panel::feols_multi`):** Expands `fixest`-style
+#'    multi-estimation formulas (e.g., `"y1 + y2 ~ x1 + sw0(x2, x3) | csw0(f1, f2)"`)
+#'    with optional sample splitting (`split` / `fsplit`), returning an S3
+#'    `"so_fixest_multi"` collection supporting `length()`, `[[` indexing,
+#'    `names()`, `print()`, and `so_etable()`.
+#' 2. **Matrix multi-outcome mode (`so-panel::FeOlsModel::fit_multi`):** Fits
+#'    multiple outcomes `ys` against a shared regressor matrix `x` and fixed
+#'    effects `fe_groups`, returning a list of `c("so_feols", "so_fit")` fits.
 #'
-#' @param ys Numeric outcome matrix (`n x k`) or list of numeric outcome
-#'   vectors each of length `n`.
-#' @param x Numeric predictor matrix (`n x p`).
-#' @param fe_groups Optional vector or list of fixed-effect grouping vectors.
+#' @param formula In formula mode, an R `formula` or character string (e.g.,
+#'   `"y1 + y2 ~ x1 + sw0(x2) | csw0(f1, f2)"`). In positional matrix mode,
+#'   the outcome matrix or list of outcome vectors `ys`.
+#' @param data In formula mode, a `data.frame`, `tibble`, `data.table`, named
+#'   `list`, or `{nanoarrow}` array/stream. In positional matrix mode, the
+#'   predictor matrix `x`.
+#' @param fe_groups Optional vector or list of fixed-effect grouping vectors
+#'   (matrix mode only).
+#' @param split Optional scalar column name in `data` for sample splitting
+#'   (formula mode only; mutually exclusive with `fsplit`).
+#' @param fsplit Optional scalar column name in `data` for full-sample plus
+#'   per-level sample splitting (formula mode only; mutually exclusive with
+#'   `split`).
 #' @param vcov Covariance estimator (default `"OLS"`).
-#' @param cluster Optional cluster grouping vector or list of vectors.
-#' @param time_ids Optional time-period vector for `vcov = "DriscollKraay"`.
+#' @param cluster Optional cluster grouping vector, list of vectors, or column
+#'   name(s) in `data` (formula mode).
+#' @param time_ids Optional time-period vector (or column name in `data`) for
+#'   `vcov = "DriscollKraay"`.
 #' @param lags Optional integer lag truncation for `"HAC"` or `"DriscollKraay"`.
 #' @param hac_kernel Lag kernel for `"HAC"` (default `"bartlett"`).
 #' @param small_sample_correction Logical; apply cluster SSC? Default `TRUE`.
 #' @param clip_psd Logical; project multi-way cluster vcov to PSD? Default `TRUE`.
-#' @param weights Optional non-negative observation weights.
+#' @param weights Optional non-negative observation weights (or column name in
+#'   `data` in formula mode).
 #' @param drop_singletons Logical; prune singleton FEs? Default `TRUE`.
 #' @param nested_fe_dof_adjust Logical; adjust nested FE DOF? Default `TRUE`.
 #' @param hdfe_tol HDFE CG convergence tolerance (default `1e-10`).
 #' @param hdfe_max_iter Maximum HDFE CG iterations (default `10000L`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
-#' @param col_names Optional character vector of predictor names.
-#' @param missing Missing-value policy: `"raise"` (default), `"omit"` (joint
-#'   common-sample complete-case mask across `x`, `weights`, and all columns of
-#'   `ys`), or `"propagate"`.
+#' @param col_names Optional character vector of predictor names (matrix mode).
+#' @param missing Missing-value policy: defaults to `"omit"` in formula mode
+#'   and `"raise"` in matrix mode (`"omit"`, `"raise"`, or `"propagate"`).
 #' @param weight_type Observation weight semantics when `weights` is provided:
 #'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
-#' @returns A list of `c("so_feols", "so_fit")` objects, one per outcome.
+#' @param ys Optional named numeric outcome matrix (`n x k`) or list of numeric
+#'   outcome vectors (explicit matrix mode).
+#' @param x Optional named numeric predictor matrix (`n x p`, explicit matrix
+#'   mode).
+#' @returns An `"so_fixest_multi"` collection in formula mode, or a list of
+#'   `c("so_feols", "so_fit")` objects in matrix mode.
 #' @export
 so_feols_multi <- function(
-  ys,
-  x,
+  formula = NULL,
+  data = NULL,
   fe_groups = NULL,
+  split = NULL,
+  fsplit = NULL,
   vcov = "OLS",
   cluster = NULL,
   time_ids = NULL,
@@ -368,30 +622,105 @@ so_feols_multi <- function(
   hdfe_max_iter = 10000L,
   level = 0.95,
   col_names = NULL,
-  missing = c("raise", "omit", "propagate"),
-  weight_type = c("analytic", "frequency", "sampling")
+  missing = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  ys = NULL,
+  x = NULL
 ) {
-  missing <- match.arg(missing)
-  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
-  ys_norm <- panel_normalize_ys(ys)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  vcov_chr <- panel_ensure_scalar_chr(vcov, "vcov")
+  hac_chr <- panel_ensure_scalar_chr(hac_kernel, "hac_kernel")
+  ssc_flag <- ensure_scalar_bool(small_sample_correction, "small_sample_correction")
+  clip_flag <- ensure_scalar_bool(clip_psd, "clip_psd")
+  drop_flag <- ensure_scalar_bool(drop_singletons, "drop_singletons")
+  nested_flag <- ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust")
+  htol_val <- panel_ensure_scalar_real(hdfe_tol, "hdfe_tol")
+  hmax_val <- ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter")
+  lvl_val <- panel_ensure_scalar_real(level, "level")
+  lags_int <- as_opt_int(lags, "lags")
+
+  is_formula_mode <- !is.null(formula) &&
+    (inherits(formula, "formula") || (is.character(formula) && length(formula) == 1L))
+
+  if (is_formula_mode) {
+    if (!is.null(ys) || !is.null(x)) {
+      stop("Do not supply `ys` or `x` when calling `so_feols_multi()` in formula mode.", call. = FALSE)
+    }
+    if (!is.null(fe_groups)) {
+      stop(
+        "`fe_groups` is only for matrix mode; specify fixed effects after `|` in `formula`.",
+        call. = FALSE
+      )
+    }
+    if (is.null(data)) {
+      stop("`data` is required when calling `so_feols_multi()` in formula mode.", call. = FALSE)
+    }
+    miss_str <- if (is.null(missing)) "omit" else panel_validate_missing_arg(missing)
+    f_str <- canonicalize_formula(formula)
+    split_chr <- panel_as_opt_chr(split, "split")
+    fsplit_chr <- panel_as_opt_chr(fsplit, "fsplit")
+    tbl <- panel_validate_table(data, "data")
+    split_col_active <- if (!is.null(split_chr)) split_chr else fsplit_chr
+    aux <- panel_resolve_aux_cols(
+      tbl, cluster, time_ids, weights,
+      formula_str = f_str, is_multi = TRUE, split_col = split_col_active
+    )
+    handle <- FixestMultiHandle$fit_feols(
+      f_str,
+      aux$tbl,
+      vcov_chr,
+      hac_chr,
+      ssc_flag,
+      clip_flag,
+      drop_flag,
+      nested_flag,
+      htol_val,
+      hmax_val,
+      lvl_val,
+      miss_str,
+      split_chr,
+      fsplit_chr,
+      aux$cluster,
+      aux$time_ids,
+      lags_int,
+      if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+      wt
+    )
+    return(panel_wrap_fixest_multi(handle, "feols", match.call()))
+  }
+
+  # Matrix multi-outcome mode (`FeOlsModel::fit_multi`)
+  if (!is.null(split) || !is.null(fsplit)) {
+    stop("`split` and `fsplit` are only supported in formula mode of `so_feols_multi()`.", call. = FALSE)
+  }
+  ys_arg <- if (!is.null(ys)) ys else formula
+  x_arg <- if (!is.null(x)) x else data
+  if (is.null(ys_arg) || is.null(x_arg)) {
+    stop(
+      "`so_feols_multi()` requires either (`formula`, `data`) or matrix arguments (`ys`, `x`).",
+      call. = FALSE
+    )
+  }
+  miss_str <- if (is.null(missing)) "raise" else panel_validate_missing_arg(missing)
+  ys_norm <- panel_normalize_ys(ys_arg)
   batch <- PanelFeolsMultiHandle$fit_multi(
     ys_norm,
-    panel_ensure_design_matrix(x, "x"),
-    as.character(vcov)[1L],
-    as.character(hac_kernel)[1L],
-    isTRUE(small_sample_correction),
-    isTRUE(clip_psd),
-    isTRUE(drop_singletons),
-    isTRUE(nested_fe_dof_adjust),
-    as.double(hdfe_tol)[1L],
-    as.integer(hdfe_max_iter)[1L],
-    as.double(level)[1L],
-    missing,
+    panel_ensure_design_matrix(x_arg, "x"),
+    vcov_chr,
+    hac_chr,
+    ssc_flag,
+    clip_flag,
+    drop_flag,
+    nested_flag,
+    htol_val,
+    hmax_val,
+    lvl_val,
+    miss_str,
     panel_normalize_fe_groups(fe_groups),
-    if (is.null(col_names)) NULL else as.character(col_names),
+    panel_as_opt_chr_vec(col_names, "col_names"),
     cluster,
     time_ids,
-    as_opt_int(lags, "lags"),
+    lags_int,
     if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
     wt
   )
@@ -1783,5 +2112,1028 @@ print.so_honest_did <- function(x, ...) {
   if (!is.null(x$breakdown_m)) {
     cat(sprintf("  Breakdown M*   : %.6f\n", x$breakdown_m))
   }
+  invisible(x)
+}
+
+# ============================================================================
+# Wave A3: HDFE GLM / PPML / NegBin, FixestMulti & Randomization Inference
+# ============================================================================
+
+#' High-Dimensional Fixed Effects Generalized Linear Model (`fixest::feglm`)
+#'
+#' Estimates multi-way absorbed fixed-effects Generalized Linear Models with
+#' two-stage Correia-Guimaraes-Zylkin (2020) separation detection and exact
+#' Expected Fisher Information (EIM) sandwich covariance via `so-panel::FeGlmModel`.
+#'
+#' @param formula An R `formula` or character string (supporting `| fe1 + fe2`,
+#'   varying slopes `fe[z]` / `fe[[z]]`, interacted FEs `fe1^fe2`, `i(...)`,
+#'   `sunab(...)`, and `offset(...)`).
+#' @param data A `data.frame`, `tibble`, `data.table`, named `list`, or
+#'   `{nanoarrow}` array/stream.
+#' @param family GLM family name or base R `family` object (default `"poisson"`).
+#' @param link Optional link function override (defaults to canonical link).
+#' @param link_power Optional finite power exponent when `link = "power"`.
+#' @param nb_alpha Overdispersion parameter `alpha > 0` for `family = "negbin"`
+#'   (default `1.0`).
+#' @param tweedie_power Variance power for `family = "tweedie"` (default `1.5`).
+#' @param offset Optional numeric offset vector (or column name in `data`).
+#' @param scale_method Dispersion scale rule: `"auto"` (default), `"pearson"`,
+#'   `"deviance"`, or positive numeric string.
+#' @param vcov Covariance estimator: `"OLS"` (default), `"HC0"`, `"HC1"`,
+#'   `"HC2"`-`"HC4"` (unabsorbed only), `"HAC"`, `"Cluster"`,
+#'   `"MultiWayCluster"`, or `"DriscollKraay"`.
+#' @param cluster Optional cluster grouping vector, list of vectors, or column
+#'   name(s) in `data`.
+#' @param time_ids Optional time-period vector (or column name in `data`) for
+#'   `vcov = "DriscollKraay"`.
+#' @param lags Optional non-negative integer lag truncation for `"HAC"` or
+#'   `"DriscollKraay"`.
+#' @param hac_kernel Lag kernel for `"HAC"` (default `"bartlett"`).
+#' @param small_sample_correction Logical; apply finite-sample cluster SSC?
+#'   Default `TRUE`.
+#' @param clip_psd Logical; project multi-way cluster vcov onto PSD cone?
+#'   Default `TRUE`.
+#' @param weights Optional non-negative observation weights (or column name in
+#'   `data`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"omit"` (default), `"raise"`, or
+#'   `"propagate"`.
+#' @param drop_singletons Logical; iteratively prune 2-core singleton FEs?
+#'   Default `TRUE`.
+#' @param separation_check Separation detection mode: `"fe_and_relu"` (default),
+#'   `"fe_only"`, or `"none"`.
+#' @param nested_fe_dof_adjust Logical; adjust nested FE DoF in cluster SSC?
+#'   Default `TRUE`.
+#' @param tol IRLS convergence tolerance (default `1e-9`).
+#' @param max_iter Maximum IRLS iterations (default `50L`).
+#' @param hdfe_tol Inner HDFE CG tolerance upper bound (default `1e-11`).
+#' @param hdfe_max_iter Maximum inner HDFE CG iterations (default `10000L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `c("so_feglm", "so_fit")`.
+#' @export
+so_feglm <- function(
+  formula,
+  data,
+  family = "poisson",
+  link = NULL,
+  link_power = NULL,
+  nb_alpha = 1.0,
+  tweedie_power = 1.5,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  fam_spec <- panel_resolve_glm_family_link(family, link)
+  f_str <- canonicalize_formula(formula)
+  tbl <- panel_validate_table(data, "data")
+  aux <- panel_resolve_aux_cols(tbl, cluster, time_ids, weights, offset, formula_str = f_str)
+  handle <- FeGlmHandle$fit_formula(
+    f_str,
+    aux$tbl,
+    fam_spec$family,
+    panel_ensure_scalar_real(nb_alpha, "nb_alpha"),
+    panel_ensure_scalar_real(tweedie_power, "tweedie_power"),
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    fam_spec$link,
+    panel_as_opt_double(link_power, "link_power"),
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_feglm(handle, match.call(), f_str, is_poisson = FALSE)
+}
+
+#' Matrix-Interface High-Dimensional Fixed Effects GLM (`so-panel::FeGlmModel`)
+#'
+#' Direct matrix escape hatch for [so_feglm()] accepting response `y`, predictor
+#' matrix `x`, and fixed-effect grouping vectors `fe_groups`.
+#'
+#' @param y Numeric response vector of length `n`.
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param fe_groups A vector, list of grouping vectors (each of length `n`), or
+#'   `NULL` for unabsorbed GLM.
+#' @param family GLM family name or base R `family` object (default `"poisson"`).
+#' @param link Optional link function override.
+#' @param link_power Optional power link exponent.
+#' @param nb_alpha Overdispersion parameter for `family = "negbin"` (default `1.0`).
+#' @param tweedie_power Variance power for `family = "tweedie"` (default `1.5`).
+#' @param offset Optional numeric offset vector of length `n`.
+#' @param scale_method Dispersion scale method (default `"auto"`).
+#' @param vcov Covariance estimator (default `"OLS"`).
+#' @param cluster Optional cluster grouping vector or list of vectors.
+#' @param time_ids Optional time-period vector for `"DriscollKraay"`.
+#' @param lags Optional lag truncation for `"HAC"` or `"DriscollKraay"`.
+#' @param hac_kernel Lag kernel for `"HAC"` (default `"bartlett"`).
+#' @param small_sample_correction Logical; apply cluster SSC? Default `TRUE`.
+#' @param clip_psd Logical; project multi-way cluster vcov onto PSD cone? Default `TRUE`.
+#' @param weights Optional non-negative observation weights.
+#' @param weight_type Observation weight semantics (default `"analytic"`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or `"propagate"`.
+#' @param drop_singletons Logical; prune singleton FEs? Default `TRUE`.
+#' @param separation_check Separation check mode: `"fe_and_relu"` (default),
+#'   `"fe_only"`, or `"none"`.
+#' @param nested_fe_dof_adjust Logical; adjust nested FE DoF in cluster SSC? Default `TRUE`.
+#' @param tol IRLS tolerance (default `1e-9`).
+#' @param max_iter Maximum IRLS iterations (default `50L`).
+#' @param hdfe_tol Inner HDFE CG tolerance (default `1e-11`).
+#' @param hdfe_max_iter Maximum inner HDFE CG iterations (default `10000L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param col_names Optional character vector of predictor names.
+#' @returns An S3 object of class `c("so_feglm", "so_fit")`.
+#' @export
+so_feglm_fit <- function(
+  y,
+  x,
+  fe_groups = NULL,
+  family = "poisson",
+  link = NULL,
+  link_power = NULL,
+  nb_alpha = 1.0,
+  tweedie_power = 1.5,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95,
+  col_names = NULL
+) {
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  fam_spec <- panel_resolve_glm_family_link(family, link)
+  fe_list <- if (is.null(fe_groups)) list() else panel_normalize_fe_groups(fe_groups)
+  handle <- FeGlmHandle$fit_matrix(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x, "x"),
+    fe_list,
+    fam_spec$family,
+    panel_ensure_scalar_real(nb_alpha, "nb_alpha"),
+    panel_ensure_scalar_real(tweedie_power, "tweedie_power"),
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    fam_spec$link,
+    panel_as_opt_double(link_power, "link_power"),
+    if (is.null(offset)) NULL else ensure_real_vec(offset, "offset"),
+    panel_as_opt_chr_vec(col_names, "col_names"),
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_feglm(handle, match.call(), NULL, is_poisson = FALSE)
+}
+
+#' High-Dimensional Fixed Effects Poisson / PPML (`fixest::fepois`)
+#'
+#' Estimates multi-way absorbed fixed-effects Poisson Pseudo-Maximum Likelihood
+#' (Silva & Tenreyro 2006) with CGZ (2020) separation detection via
+#' `so-panel::FePoissonModel`.
+#'
+#' @inheritParams so_feglm
+#' @returns An S3 object of class `c("so_fepois", "so_feglm", "so_fit")`.
+#' @export
+so_fepois <- function(
+  formula,
+  data,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  f_str <- canonicalize_formula(formula)
+  tbl <- panel_validate_table(data, "data")
+  aux <- panel_resolve_aux_cols(tbl, cluster, time_ids, weights, offset, formula_str = f_str)
+  handle <- FeGlmHandle$fit_poisson_formula(
+    f_str,
+    aux$tbl,
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_feglm(handle, match.call(), f_str, is_poisson = TRUE)
+}
+
+#' Matrix-Interface High-Dimensional Fixed Effects Poisson / PPML
+#'
+#' Direct matrix escape hatch for [so_fepois()] via `so-panel::FePoissonModel`.
+#'
+#' @inheritParams so_feglm_fit
+#' @returns An S3 object of class `c("so_fepois", "so_feglm", "so_fit")`.
+#' @export
+so_fepois_fit <- function(
+  y,
+  x,
+  fe_groups = NULL,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95,
+  col_names = NULL
+) {
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  fe_list <- if (is.null(fe_groups)) list() else panel_normalize_fe_groups(fe_groups)
+  handle <- FeGlmHandle$fit_poisson_matrix(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x, "x"),
+    fe_list,
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    if (is.null(offset)) NULL else ensure_real_vec(offset, "offset"),
+    panel_as_opt_chr_vec(col_names, "col_names"),
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_feglm(handle, match.call(), NULL, is_poisson = TRUE)
+}
+
+#' High-Dimensional Fixed Effects Negative Binomial NB2 (`fixest::fenegbin`)
+#'
+#' Estimates multi-way absorbed fixed-effects Negative Binomial (NB2) models
+#' via alternating profile MLE with Step-0 overdispersion boundary score test
+#' and Lawless (1987) Fisher-orthogonal covariance (`so-panel::FeNegBinModel`).
+#'
+#' @inheritParams so_feglm
+#' @returns An S3 object of class `c("so_fenegbin", "so_fit")`.
+#' @export
+so_fenegbin <- function(
+  formula,
+  data,
+  offset = NULL,
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  f_str <- canonicalize_formula(formula)
+  tbl <- panel_validate_table(data, "data")
+  aux <- panel_resolve_aux_cols(tbl, cluster, time_ids, weights, offset, formula_str = f_str)
+  handle <- FeNegBinHandle$fit_formula(
+    f_str,
+    aux$tbl,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_fenegbin(handle, match.call(), f_str)
+}
+
+#' Matrix-Interface High-Dimensional Fixed Effects Negative Binomial (NB2)
+#'
+#' Direct matrix escape hatch for [so_fenegbin()] via `so-panel::FeNegBinModel`.
+#'
+#' @inheritParams so_feglm_fit
+#' @returns An S3 object of class `c("so_fenegbin", "so_fit")`.
+#' @export
+so_fenegbin_fit <- function(
+  y,
+  x,
+  fe_groups = NULL,
+  offset = NULL,
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95,
+  col_names = NULL
+) {
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  fe_list <- if (is.null(fe_groups)) list() else panel_normalize_fe_groups(fe_groups)
+  handle <- FeNegBinHandle$fit_matrix(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x, "x"),
+    fe_list,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    if (is.null(offset)) NULL else ensure_real_vec(offset, "offset"),
+    panel_as_opt_chr_vec(col_names, "col_names"),
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_fenegbin(handle, match.call(), NULL)
+}
+
+#' Multi-Estimation HDFE GLM (`so-panel::feglm_multi`)
+#'
+#' Expands a `fixest`-style multi-estimation formula (with optional `split` or
+#' `fsplit`) and fits every specification with [so_feglm()] in deterministic
+#' `(split) x (fe_branch) x (lhs) x (rhs_branch)` Cartesian order.
+#'
+#' @inheritParams so_feglm
+#' @param split Optional scalar column name in `data` for per-level sample
+#'   splitting (mutually exclusive with `fsplit`).
+#' @param fsplit Optional scalar column name in `data` for full-sample plus
+#'   per-level sample splitting (mutually exclusive with `split`).
+#' @returns An S3 `"so_fixest_multi"` collection supporting `length()`, `[[`,
+#'   `names()`, `print()`, and `so_etable()`.
+#' @export
+so_feglm_multi <- function(
+  formula,
+  data,
+  family = "poisson",
+  link = NULL,
+  link_power = NULL,
+  nb_alpha = 1.0,
+  tweedie_power = 1.5,
+  split = NULL,
+  fsplit = NULL,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  fam_spec <- panel_resolve_glm_family_link(family, link)
+  f_str <- canonicalize_formula(formula)
+  split_chr <- panel_as_opt_chr(split, "split")
+  fsplit_chr <- panel_as_opt_chr(fsplit, "fsplit")
+  tbl <- panel_validate_table(data, "data")
+  split_col_active <- if (!is.null(split_chr)) split_chr else fsplit_chr
+  aux <- panel_resolve_aux_cols(
+    tbl, cluster, time_ids, weights, offset,
+    formula_str = f_str, is_multi = TRUE, split_col = split_col_active
+  )
+  handle <- FixestMultiHandle$fit_feglm(
+    f_str,
+    aux$tbl,
+    fam_spec$family,
+    panel_ensure_scalar_real(nb_alpha, "nb_alpha"),
+    panel_ensure_scalar_real(tweedie_power, "tweedie_power"),
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    split_chr,
+    fsplit_chr,
+    fam_spec$link,
+    panel_as_opt_double(link_power, "link_power"),
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_fixest_multi(handle, "feglm", match.call(), is_poisson = FALSE)
+}
+
+#' Multi-Estimation HDFE Poisson / PPML (`so-panel::fepois_multi`)
+#'
+#' Expands a `fixest`-style multi-estimation formula (with optional `split` or
+#' `fsplit`) and fits every specification with [so_fepois()].
+#'
+#' @inheritParams so_feglm_multi
+#' @returns An S3 `"so_fixest_multi"` collection supporting `length()`, `[[`,
+#'   `names()`, `print()`, and `so_etable()`.
+#' @export
+so_fepois_multi <- function(
+  formula,
+  data,
+  split = NULL,
+  fsplit = NULL,
+  offset = NULL,
+  scale_method = "auto",
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  f_str <- canonicalize_formula(formula)
+  split_chr <- panel_as_opt_chr(split, "split")
+  fsplit_chr <- panel_as_opt_chr(fsplit, "fsplit")
+  tbl <- panel_validate_table(data, "data")
+  split_col_active <- if (!is.null(split_chr)) split_chr else fsplit_chr
+  aux <- panel_resolve_aux_cols(
+    tbl, cluster, time_ids, weights, offset,
+    formula_str = f_str, is_multi = TRUE, split_col = split_col_active
+  )
+  handle <- FixestMultiHandle$fit_fepois(
+    f_str,
+    aux$tbl,
+    panel_ensure_scalar_chr(scale_method, "scale_method"),
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    split_chr,
+    fsplit_chr,
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_fixest_multi(handle, "feglm", match.call(), is_poisson = TRUE)
+}
+
+#' Multi-Estimation HDFE Negative Binomial NB2 (`so-panel::fenegbin_multi`)
+#'
+#' Expands a `fixest`-style multi-estimation formula (with optional `split` or
+#' `fsplit`) and fits every specification with [so_fenegbin()].
+#'
+#' @inheritParams so_feglm_multi
+#' @returns An S3 `"so_fixest_multi"` collection supporting `length()`, `[[`,
+#'   `names()`, `print()`, and `so_etable()`.
+#' @export
+so_fenegbin_multi <- function(
+  formula,
+  data,
+  split = NULL,
+  fsplit = NULL,
+  offset = NULL,
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  separation_check = c("fe_and_relu", "fe_only", "none"),
+  nested_fe_dof_adjust = TRUE,
+  tol = 1e-9,
+  max_iter = 50L,
+  hdfe_tol = 1e-11,
+  hdfe_max_iter = 10000L,
+  level = 0.95
+) {
+  miss_str <- panel_validate_missing_arg(missing)
+  sep_str <- panel_validate_sep_arg(separation_check)
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  f_str <- canonicalize_formula(formula)
+  split_chr <- panel_as_opt_chr(split, "split")
+  fsplit_chr <- panel_as_opt_chr(fsplit, "fsplit")
+  tbl <- panel_validate_table(data, "data")
+  split_col_active <- if (!is.null(split_chr)) split_chr else fsplit_chr
+  aux <- panel_resolve_aux_cols(
+    tbl, cluster, time_ids, weights, offset,
+    formula_str = f_str, is_multi = TRUE, split_col = split_col_active
+  )
+  handle <- FixestMultiHandle$fit_fenegbin(
+    f_str,
+    aux$tbl,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    sep_str,
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    split_chr,
+    fsplit_chr,
+    if (is.null(aux$offset)) NULL else ensure_real_vec(aux$offset, "offset"),
+    aux$cluster,
+    aux$time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(aux$weights)) NULL else ensure_real_vec(aux$weights, "weights"),
+    wt
+  )
+  panel_wrap_fixest_multi(handle, "fenegbin", match.call())
+}
+
+#' @export
+length.so_fixest_multi <- function(x) {
+  length(x$models)
+}
+
+#' @export
+names.so_fixest_multi <- function(x) {
+  x$model_names
+}
+
+#' @export
+`[[.so_fixest_multi` <- function(x, i, ...) {
+  if (length(list(...)) > 0L) {
+    stop("`[[` on `so_fixest_multi` does not accept extra arguments.", call. = FALSE)
+  }
+  if (is.logical(i)) {
+    stop("`so_fixest_multi` index must be a positive integer or model name, not logical.", call. = FALSE)
+  }
+  if (is.character(i)) {
+    if (length(i) != 1L || is.na(i)) {
+      stop("`so_fixest_multi` character index must be a single non-NA model name.", call. = FALSE)
+    }
+    pos <- match(i, x$model_names)
+    if (is.na(pos)) {
+      stop(sprintf("Model name `%s` not found in `so_fixest_multi`.", i), call. = FALSE)
+    }
+    return(x$models[[pos]])
+  }
+  idx <- ensure_scalar_int(i, "i")
+  if (idx < 1L || idx > length(x$models)) {
+    stop(
+      sprintf("`so_fixest_multi` index %d out of range 1..%d.", idx, length(x$models)),
+      call. = FALSE
+    )
+  }
+  x$models[[idx]]
+}
+
+#' @export
+`[.so_fixest_multi` <- function(x, i, ...) {
+  if (length(list(...)) > 0L) {
+    stop("`[` on `so_fixest_multi` does not accept extra arguments.", call. = FALSE)
+  }
+  if (missing(i)) {
+    return(x$models)
+  }
+  if (is.logical(i) && anyNA(i)) {
+    stop("`so_fixest_multi` logical index must not contain NA.", call. = FALSE)
+  }
+  if (is.character(i) && anyNA(i)) {
+    stop("`so_fixest_multi` character index must not contain NA.", call. = FALSE)
+  }
+  if (is.numeric(i) && (anyNA(i) || any(!is.finite(i)) || any(i != trunc(i)))) {
+    stop("`so_fixest_multi` numeric indices must be finite integers without NA.", call. = FALSE)
+  }
+  x$models[i]
+}
+
+#' @export
+print.so_fixest_multi <- function(x, ...) {
+  cat(x$.handle$etable("console"), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_fixest_multi <- function(object, ...) {
+  if (length(list(...)) > 0L) {
+    stop("`summary()` on `so_fixest_multi` does not accept extra arguments.", call. = FALSE)
+  }
+  out <- list(
+    raw_formula = object$raw_formula,
+    model_names = object$model_names,
+    formulas = object$formulas,
+    n_models = length(object$models),
+    text = object$.handle$etable("console")
+  )
+  class(out) <- "so_summary"
+  out
+}
+
+#' Fast FWL Randomization Inference for HDFE Panel OLS (`so-panel::ritest_feols`)
+#'
+#' Runs Young (2019) randomization-$c$ (`stat_kind = "coef"`) or studentized
+#' randomization-$t$ (`stat_kind = "t_stat"`) permutation inference for the
+#' sharp hypothesis \eqn{H_0: \beta_d = \beta_{d,0}} in multi-way HDFE linear
+#' models using single-factorization FWL projection (`so-panel::ritest_feols`).
+#'
+#' @param y Numeric response vector of length `n`.
+#' @param x Numeric design matrix (`n x p`).
+#' @param fe_groups Optional vector or list of fixed-effect grouping vectors.
+#' @param target_col 1-based column index of the permuted treatment regressor in
+#'   `x` (default `1L`).
+#' @param null_value Sharp null value \eqn{\beta_{d,0}} (default `0.0`).
+#' @param n_reps Number of Monte Carlo permutations `B >= 19` (default `999L`).
+#' @param seed Non-negative integer RNG seed (default `0L`).
+#' @param scheme Permutation assignment design: `"unrestricted"` (default),
+#'   `"within_strata"`, `"cluster"`, or `"within_strata_and_cluster"`.
+#' @param strata Optional stratum vector required when `scheme` is
+#'   `"within_strata"` or `"within_strata_and_cluster"`.
+#' @param perm_clusters Optional cluster vector required when `scheme` is
+#'   `"cluster"` or `"within_strata_and_cluster"`.
+#' @param stat_kind Test statistic family: `"t_stat"` (default) or `"coef"`.
+#' @param vcov Covariance estimator used when `stat_kind = "t_stat"` (default
+#'   `"OLS"`).
+#' @param cluster Optional SE cluster grouping vector or list of vectors.
+#' @param time_ids Optional time-period vector for `"DriscollKraay"`.
+#' @param lags Optional lag truncation for `"HAC"` or `"DriscollKraay"`.
+#' @param hac_kernel Lag kernel for `"HAC"` (default `"bartlett"`).
+#' @param small_sample_correction Logical; apply cluster SSC? Default `TRUE`.
+#' @param clip_psd Logical; project multi-way cluster vcov onto PSD cone? Default `TRUE`.
+#' @param weights Optional non-negative observation weights (`Uniform`,
+#'   `Analytic`, or `Sampling`; `Frequency` is refused).
+#' @param weight_type Observation weight semantics (default `"analytic"`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or `"propagate"`.
+#' @param drop_singletons Logical; prune singleton FEs? Default `TRUE`.
+#' @param nested_fe_dof_adjust Logical; adjust nested FE DoF in cluster SSC? Default `TRUE`.
+#' @param hdfe_tol HDFE CG convergence tolerance (default `1e-10`).
+#' @param hdfe_max_iter Maximum HDFE CG iterations (default `10000L`).
+#' @param level Confidence level in `(0, 1)` for Clopper-Pearson MC p-value CI
+#'   (default `0.95`).
+#' @param store_draws Logical; retain permutation test-statistic draws? Default `FALSE`.
+#' @returns An S3 object of class `"so_ritest"`.
+#' @export
+so_ritest_feols <- function(
+  y,
+  x,
+  fe_groups = NULL,
+  target_col = 1L,
+  null_value = 0.0,
+  n_reps = 999L,
+  seed = 0L,
+  scheme = c("unrestricted", "within_strata", "cluster", "within_strata_and_cluster"),
+  strata = NULL,
+  perm_clusters = NULL,
+  stat_kind = c("t_stat", "coef"),
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  drop_singletons = TRUE,
+  nested_fe_dof_adjust = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L,
+  level = 0.95,
+  store_draws = FALSE
+) {
+  if (!is.character(scheme) || length(scheme) == 0L || anyNA(scheme)) {
+    stop("`scheme` must be a non-missing character string.", call. = FALSE)
+  }
+  scheme <- match.arg(scheme)
+  if (!is.character(stat_kind) || length(stat_kind) == 0L || anyNA(stat_kind)) {
+    stop("`stat_kind` must be 't_stat' or 'coef'.", call. = FALSE)
+  }
+  stat_kind <- match.arg(stat_kind)
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  raw <- rs_panel_ritest_feols(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x, "x"),
+    ensure_scalar_int(target_col, "target_col"),
+    panel_ensure_scalar_real(null_value, "null_value"),
+    ensure_scalar_int(n_reps, "n_reps"),
+    ensure_scalar_int(seed, "seed"),
+    scheme,
+    stat_kind,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    ensure_scalar_bool(drop_singletons, "drop_singletons"),
+    ensure_scalar_bool(nested_fe_dof_adjust, "nested_fe_dof_adjust"),
+    panel_ensure_scalar_real(hdfe_tol, "hdfe_tol"),
+    ensure_scalar_int(hdfe_max_iter, "hdfe_max_iter"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    ensure_scalar_bool(store_draws, "store_draws"),
+    panel_normalize_fe_groups(fe_groups),
+    strata,
+    perm_clusters,
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_ritest(raw, match.call())
+}
+
+#' Fast FWL Randomization Inference for Linear OLS / WLS (`so-panel::ritest_ols`)
+#'
+#' Runs Young (2019) randomization-$c$ or studentized randomization-$t$
+#' permutation inference for linear OLS / WLS models (`so-panel::ritest_ols`).
+#'
+#' @inheritParams so_ritest_feols
+#' @returns An S3 object of class `"so_ritest"`.
+#' @export
+so_ritest_ols <- function(
+  y,
+  x,
+  target_col = 1L,
+  null_value = 0.0,
+  n_reps = 999L,
+  seed = 0L,
+  scheme = c("unrestricted", "within_strata", "cluster", "within_strata_and_cluster"),
+  strata = NULL,
+  perm_clusters = NULL,
+  stat_kind = c("t_stat", "coef"),
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  level = 0.95,
+  store_draws = FALSE
+) {
+  if (!is.character(scheme) || length(scheme) == 0L || anyNA(scheme)) {
+    stop("`scheme` must be a non-missing character string.", call. = FALSE)
+  }
+  scheme <- match.arg(scheme)
+  if (!is.character(stat_kind) || length(stat_kind) == 0L || anyNA(stat_kind)) {
+    stop("`stat_kind` must be 't_stat' or 'coef'.", call. = FALSE)
+  }
+  stat_kind <- match.arg(stat_kind)
+  miss_str <- panel_validate_missing_arg(missing, c("raise", "omit", "propagate"))
+  wt <- panel_validate_weight_type(weights, weight_type, missing(weight_type))
+  raw <- rs_panel_ritest_ols(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x, "x"),
+    ensure_scalar_int(target_col, "target_col"),
+    panel_ensure_scalar_real(null_value, "null_value"),
+    ensure_scalar_int(n_reps, "n_reps"),
+    ensure_scalar_int(seed, "seed"),
+    scheme,
+    stat_kind,
+    panel_ensure_scalar_chr(vcov, "vcov"),
+    panel_ensure_scalar_chr(hac_kernel, "hac_kernel"),
+    ensure_scalar_bool(small_sample_correction, "small_sample_correction"),
+    ensure_scalar_bool(clip_psd, "clip_psd"),
+    panel_ensure_scalar_real(level, "level"),
+    miss_str,
+    ensure_scalar_bool(store_draws, "store_draws"),
+    strata,
+    perm_clusters,
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_ritest(raw, match.call())
+}
+
+#' @export
+print.so_ritest <- function(x, ...) {
+  cat(sprintf("StatOxide Randomization Inference (%s)\n", x$stat_kind))
+  cat(sprintf(
+    "  Observed coef : %.6f (null = %.6f)\n",
+    x$observed_coef,
+    x$null_value
+  ))
+  cat(sprintf(
+    "  Observed stat : %.6f\n  RI p-value    : %.6g (MC SE = %.6g, CI = [%.6g, %.6g])\n",
+    x$observed_stat,
+    x$p_value,
+    x$mc_se,
+    x$p_value_ci[1L],
+    x$p_value_ci[2L]
+  ))
+  cat(sprintf(
+    "  Replications  : %d valid / %d requested (%d degenerate skipped)\n",
+    x$n_reps_valid,
+    x$n_reps_requested,
+    x$n_degenerate_skipped
+  ))
   invisible(x)
 }

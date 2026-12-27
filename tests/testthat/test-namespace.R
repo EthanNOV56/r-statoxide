@@ -47,7 +47,8 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_identical(length(ls(so$special, all.names = TRUE)), 86L)
   expect_identical(length(ls(so$dist, all.names = TRUE)), 21L)
   expect_identical(length(ls(so$linalg, all.names = TRUE)), 43L)
-  expect_identical(length(ls(so$formula, all.names = TRUE)), 12L)
+  expect_identical(length(ls(so$formula, all.names = TRUE)), 13L)
+  expect_true(exists("parse_multi", envir = so$formula, inherits = FALSE))
   expect_identical(length(ls(so$optim, all.names = TRUE)), 26L)
   expect_identical(length(ls(so$infer, all.names = TRUE)), 63L)
   expect_true(exists("weighted_mean_estimate", envir = so$infer, inherits = FALSE))
@@ -57,8 +58,13 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_true(exists("etable", envir = so, inherits = FALSE))
   expect_true(bindingIsLocked("etable", so))
   expect_identical(length(ls(so$reg, all.names = TRUE)), 56L)
-  expect_identical(length(ls(so$panel, all.names = TRUE)), 29L)
+  expect_identical(length(ls(so$panel, all.names = TRUE)), 40L)
   expect_true(exists("iv", envir = so$panel, inherits = FALSE))
+  expect_true(all(c(
+    "feglm", "feglm_fit", "fepois", "fepois_fit", "fenegbin", "fenegbin_fit",
+    "feols_multi", "feglm_multi", "fepois_multi", "fenegbin_multi",
+    "ritest_feols", "ritest_ols"
+  ) %in% ls(so$panel, all.names = TRUE)))
   expect_identical(length(ls(so$tsa, all.names = TRUE)), 61L)
   expect_identical(length(ls(so$learners, all.names = TRUE)), 15L)
   expect_identical(length(ls(so$causal, all.names = TRUE)), 45L)

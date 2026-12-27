@@ -51,6 +51,12 @@ summary.so_fit <- function(
     diag <- object$.handle$diagnostics()
     stat_col <- "t value"
     p_col <- "Pr(>|t|)"
+  } else if (inherits(object, c("so_feglm", "so_fenegbin"))) {
+    ct <- object$.handle$coef_table(level)
+    txt <- object$.handle$summary_text()
+    diag <- object$.handle$diagnostics()
+    stat_col <- if (isTRUE(diag$is_fixed_dispersion)) "z value" else "t value"
+    p_col <- if (isTRUE(diag$is_fixed_dispersion)) "Pr(>|z|)" else "Pr(>|t|)"
   } else if (inherits(object, "so_iv")) {
     ct <- object$.handle$coef_table(level)
     txt <- object$.handle$summary_text()
@@ -125,6 +131,94 @@ coef.so_fit <- function(object, ...) {
   object$.handle$coef()
 }
 
+parse_post_fit_panel_vcov_args <- function(
+  object,
+  vcov_type,
+  cluster,
+  lags,
+  small_sample_correction,
+  dots,
+  caller,
+  type_arg_name = "vcov"
+) {
+  if (length(dots) > 0L) {
+    dnames <- names(dots)
+    if (is.null(dnames) || any(!nzchar(dnames)) || anyNA(dnames)) {
+      stop(sprintf("All extra `...` arguments to `%s` must be named.", caller), call. = FALSE)
+    }
+    bad <- setdiff(dnames, c("hac_kernel", "clip_psd", "time_ids"))
+    if (length(bad) > 0L) {
+      stop(
+        sprintf(
+          "Unsupported argument(s) in `%s`: %s.",
+          caller,
+          paste(bad, collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+  }
+  if (is.null(vcov_type)) {
+    if (
+      !is.null(cluster) ||
+        !is.null(lags) ||
+        !is.null(small_sample_correction) ||
+        length(dots) > 0L
+    ) {
+      stop(
+        sprintf(
+          "Auxiliary VCOV arguments (`cluster`, `lags`, `small_sample_correction`, `hac_kernel`, `clip_psd`, `time_ids`) in `%s` require specifying `%s = ...`.",
+          caller,
+          type_arg_name
+        ),
+        call. = FALSE
+      )
+    }
+    return(NULL)
+  }
+  if (!is.character(vcov_type) || length(vcov_type) != 1L || is.na(vcov_type)) {
+    stop(
+      sprintf("`%s` must be a single non-missing character string or NULL.", type_arg_name),
+      call. = FALSE
+    )
+  }
+  hac_kernel <- if (is.null(dots$hac_kernel)) {
+    "bartlett"
+  } else if (is.character(dots$hac_kernel) && length(dots$hac_kernel) == 1L && !is.na(dots$hac_kernel)) {
+    dots$hac_kernel
+  } else {
+    stop("`hac_kernel` must be a single non-missing character string.", call. = FALSE)
+  }
+  ssc_opt <- as_opt_bool(small_sample_correction, "small_sample_correction")
+  ssc <- if (is.null(ssc_opt)) TRUE else ssc_opt
+  clip_opt <- as_opt_bool(dots$clip_psd, "clip_psd")
+  clip_psd <- if (is.null(clip_opt)) TRUE else clip_opt
+  if (
+    !is.null(cluster) &&
+      is.character(cluster) &&
+      length(cluster) >= 1L &&
+      length(cluster) < nobs(object)
+  ) {
+    stop(
+      sprintf(
+        "Post-fit `%s` with `cluster = ...` requires the cluster grouping vector (or list of vectors) directly (e.g., `cluster = data$%s`), not column-name string(s).",
+        caller,
+        cluster[1L]
+      ),
+      call. = FALSE
+    )
+  }
+  list(
+    vcov = vcov_type,
+    hac_kernel = hac_kernel,
+    ssc = ssc,
+    clip_psd = clip_psd,
+    cluster = cluster,
+    time_ids = dots$time_ids,
+    lags = as_opt_int(lags, "lags")
+  )
+}
+
 #' @export
 vcov.so_fit <- function(
   object,
@@ -142,41 +236,46 @@ vcov.so_fit <- function(
       as_opt_bool(small_sample_correction, "small_sample_correction")
     ))
   }
-  if (inherits(object, "so_feols")) {
-    if (is.null(type)) {
+  if (inherits(object, c("so_feols", "so_feglm", "so_fenegbin"))) {
+    spec <- parse_post_fit_panel_vcov_args(
+      object,
+      vcov_type = type,
+      cluster = cluster,
+      lags = lags,
+      small_sample_correction = small_sample_correction,
+      dots = list(...),
+      caller = "vcov()",
+      type_arg_name = "type"
+    )
+    if (is.null(spec)) {
       return(object$.handle$vcov_matrix())
     }
-    dots <- list(...)
-    hac_kernel <- if (is.null(dots$hac_kernel)) "bartlett" else as.character(dots$hac_kernel)[1L]
-    ssc_opt <- as_opt_bool(small_sample_correction, "small_sample_correction")
-    ssc <- if (is.null(ssc_opt)) TRUE else ssc_opt
-    clip_opt <- as_opt_bool(dots$clip_psd, "clip_psd")
-    clip_psd <- if (is.null(clip_opt)) TRUE else clip_opt
+    return(object$.handle$recompute_vcov(
+      spec$vcov,
+      spec$hac_kernel,
+      spec$ssc,
+      spec$clip_psd,
+      spec$cluster,
+      spec$time_ids,
+      spec$lags
+    ))
+  }
+  if (inherits(object, c("so_glm", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     if (
-      !is.null(cluster) &&
-        is.character(cluster) &&
-        length(cluster) >= 1L &&
-        length(cluster) < nobs(object)
+      !is.null(type) ||
+        !is.null(cluster) ||
+        !is.null(lags) ||
+        !is.null(small_sample_correction) ||
+        length(list(...)) > 0L
     ) {
       stop(
         sprintf(
-          "Post-fit `vcov(fit, cluster = ...)` requires the cluster grouping vector (or list of vectors) directly (e.g., `cluster = data$%s`), not column-name string(s).",
-          cluster[1L]
+          "Post-fit `vcov()` overrides are not supported for objects of class `%s`; specify `vcov` when fitting the model.",
+          class(object)[1L]
         ),
         call. = FALSE
       )
     }
-    return(object$.handle$recompute_vcov(
-      as.character(type)[1L],
-      hac_kernel,
-      ssc,
-      clip_psd,
-      cluster,
-      dots$time_ids,
-      as_opt_int(lags, "lags")
-    ))
-  }
-  if (inherits(object, c("so_glm", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     return(object$.handle$vcov_matrix())
   }
   stop("`vcov()` is not defined for penalized regression models.", call. = FALSE)
@@ -193,7 +292,50 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
       dots$cluster,
       as_opt_bool(dots$small_sample_correction, "small_sample_correction")
     )
-  } else if (inherits(object, c("so_glm", "so_feols", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+  } else if (inherits(object, c("so_feols", "so_feglm", "so_fenegbin"))) {
+    dots <- list(...)
+    vcov_arg <- dots$vcov
+    cluster_arg <- dots$cluster
+    lags_arg <- dots$lags
+    ssc_arg <- dots$small_sample_correction
+    dots$vcov <- NULL
+    dots$cluster <- NULL
+    dots$lags <- NULL
+    dots$small_sample_correction <- NULL
+    spec <- parse_post_fit_panel_vcov_args(
+      object,
+      vcov_type = vcov_arg,
+      cluster = cluster_arg,
+      lags = lags_arg,
+      small_sample_correction = ssc_arg,
+      dots = dots,
+      caller = "confint()",
+      type_arg_name = "vcov"
+    )
+    if (is.null(spec)) {
+      object$.handle$confint(level)
+    } else {
+      object$.handle$confint_with_vcov(
+        level,
+        spec$vcov,
+        spec$hac_kernel,
+        spec$ssc,
+        spec$clip_psd,
+        spec$cluster,
+        spec$time_ids,
+        spec$lags
+      )
+    }
+  } else if (inherits(object, c("so_glm", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+    if (length(list(...)) > 0L) {
+      stop(
+        sprintf(
+          "Post-fit `confint()` overrides are not supported for objects of class `%s`; specify `vcov` when fitting the model.",
+          class(object)[1L]
+        ),
+        call. = FALSE
+      )
+    }
     object$.handle$confint(level)
   } else {
     stop("`confint()` is not defined for penalized regression models.", call. = FALSE)
@@ -207,7 +349,7 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
 
 #' @export
 fitted.so_fit <- function(object, ...) {
-  if (inherits(object, c("so_ols", "so_glm", "so_iv", "so_penalized"))) {
+  if (inherits(object, c("so_ols", "so_glm", "so_feglm", "so_fenegbin", "so_iv", "so_penalized"))) {
     return(object$.handle$fitted())
   }
   stop(
@@ -220,6 +362,13 @@ fitted.so_fit <- function(object, ...) {
 residuals.so_fit <- function(object, type = "response", ...) {
   if (inherits(object, "so_glm")) {
     type <- match.arg(type, c("response", "deviance", "pearson", "working"))
+    return(object$.handle$residuals(type))
+  }
+  if (inherits(object, c("so_feglm", "so_fenegbin"))) {
+    if (missing(type)) {
+      type <- "deviance"
+    }
+    type <- match.arg(type, c("deviance", "pearson", "working"))
     return(object$.handle$residuals(type))
   }
   if (inherits(object, "so_cox")) {
@@ -254,6 +403,10 @@ logLik.so_fit <- function(object, ...) {
     as.numeric(diag$rank) + 1
   } else if (inherits(object, "so_glm")) {
     as.numeric(diag$rank) + if (diag$family %in% c("Gaussian", "Gamma", "InverseGaussian")) 1 else 0
+  } else if (inherits(object, "so_feglm")) {
+    as.numeric(diag$rank) + as.numeric(diag$absorbed_dof) + if (!isTRUE(diag$is_fixed_dispersion)) 1 else 0
+  } else if (inherits(object, "so_fenegbin")) {
+    as.numeric(diag$rank) + as.numeric(diag$absorbed_dof) + 1
   } else if (inherits(object, "so_arima")) {
     as.numeric(diag$n_params)
   } else {

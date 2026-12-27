@@ -2,12 +2,14 @@
 % Please edit documentation in R/panel.R
 \name{so_feols_multi}
 \alias{so_feols_multi}
-\title{Multi-Outcome High-Dimensional Fixed Effects Panel OLS}
+\title{Multi-Estimation High-Dimensional Fixed Effects Panel OLS (\code{fixest}-Style & Multi-Outcome Matrix)}
 \usage{
 so_feols_multi(
-  ys,
-  x,
+  formula = NULL,
+  data = NULL,
   fe_groups = NULL,
+  split = NULL,
+  fsplit = NULL,
   vcov = "OLS",
   cluster = NULL,
   time_ids = NULL,
@@ -22,23 +24,38 @@ so_feols_multi(
   hdfe_max_iter = 10000L,
   level = 0.95,
   col_names = NULL,
-  missing = c("raise", "omit", "propagate"),
-  weight_type = c("analytic", "frequency", "sampling")
+  missing = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  ys = NULL,
+  x = NULL
 )
 }
 \arguments{
-\item{ys}{Numeric outcome matrix (\verb{n x k}) or list of numeric outcome
-vectors each of length \code{n}.}
+\item{formula}{In formula mode, an R \code{formula} or character string (e.g.,
+\code{"y1 + y2 ~ x1 + sw0(x2) | csw0(f1, f2)"}). In positional matrix mode,
+the outcome matrix or list of outcome vectors \code{ys}.}
 
-\item{x}{Numeric predictor matrix (\verb{n x p}).}
+\item{data}{In formula mode, a \code{data.frame}, \code{tibble}, \code{data.table}, named
+\code{list}, or \code{{nanoarrow}} array/stream. In positional matrix mode, the
+predictor matrix \code{x}.}
 
-\item{fe_groups}{Optional vector or list of fixed-effect grouping vectors.}
+\item{fe_groups}{Optional vector or list of fixed-effect grouping vectors
+(matrix mode only).}
+
+\item{split}{Optional scalar column name in \code{data} for sample splitting
+(formula mode only; mutually exclusive with \code{fsplit}).}
+
+\item{fsplit}{Optional scalar column name in \code{data} for full-sample plus
+per-level sample splitting (formula mode only; mutually exclusive with
+\code{split}).}
 
 \item{vcov}{Covariance estimator (default \code{"OLS"}).}
 
-\item{cluster}{Optional cluster grouping vector or list of vectors.}
+\item{cluster}{Optional cluster grouping vector, list of vectors, or column
+name(s) in \code{data} (formula mode).}
 
-\item{time_ids}{Optional time-period vector for \code{vcov = "DriscollKraay"}.}
+\item{time_ids}{Optional time-period vector (or column name in \code{data}) for
+\code{vcov = "DriscollKraay"}.}
 
 \item{lags}{Optional integer lag truncation for \code{"HAC"} or \code{"DriscollKraay"}.}
 
@@ -48,7 +65,8 @@ vectors each of length \code{n}.}
 
 \item{clip_psd}{Logical; project multi-way cluster vcov to PSD? Default \code{TRUE}.}
 
-\item{weights}{Optional non-negative observation weights.}
+\item{weights}{Optional non-negative observation weights (or column name in
+\code{data} in formula mode).}
 
 \item{drop_singletons}{Logical; prune singleton FEs? Default \code{TRUE}.}
 
@@ -60,20 +78,34 @@ vectors each of length \code{n}.}
 
 \item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
 
-\item{col_names}{Optional character vector of predictor names.}
+\item{col_names}{Optional character vector of predictor names (matrix mode).}
 
-\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"} (joint
-common-sample complete-case mask across \code{x}, \code{weights}, and all columns of
-\code{ys}), or \code{"propagate"}.}
+\item{missing}{Missing-value policy: defaults to \code{"omit"} in formula mode
+and \code{"raise"} in matrix mode (\code{"omit"}, \code{"raise"}, or \code{"propagate"}).}
 
 \item{weight_type}{Observation weight semantics when \code{weights} is provided:
 \code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
+
+\item{ys}{Optional named numeric outcome matrix (\verb{n x k}) or list of numeric
+outcome vectors (explicit matrix mode).}
+
+\item{x}{Optional named numeric predictor matrix (\verb{n x p}, explicit matrix
+mode).}
 }
 \value{
-A list of \code{c("so_feols", "so_fit")} objects, one per outcome.
+An \code{"so_fixest_multi"} collection in formula mode, or a list of
+\code{c("so_feols", "so_fit")} objects in matrix mode.
 }
 \description{
-Fits multiple outcomes \code{ys} against a shared regressor matrix \code{x} and fixed
-effects \code{fe_groups}, reusing regressor demeaning and rank-revealing QR
-factorization across all outcomes (\verb{so-panel::FeOlsModel::fit_multi}).
+Supports two modes:
+\enumerate{
+\item \strong{Formula mode (\code{so-panel::feols_multi}):} Expands \code{fixest}-style
+multi-estimation formulas (e.g., \code{"y1 + y2 ~ x1 + sw0(x2, x3) | csw0(f1, f2)"})
+with optional sample splitting (\code{split} / \code{fsplit}), returning an S3
+\code{"so_fixest_multi"} collection supporting \code{length()}, \code{[[} indexing,
+\code{names()}, \code{print()}, and \code{so_etable()}.
+\item \strong{Matrix multi-outcome mode (\verb{so-panel::FeOlsModel::fit_multi}):} Fits
+multiple outcomes \code{ys} against a shared regressor matrix \code{x} and fixed
+effects \code{fe_groups}, returning a list of \code{c("so_feols", "so_fit")} fits.
+}
 }

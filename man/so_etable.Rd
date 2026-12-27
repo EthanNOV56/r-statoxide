@@ -21,10 +21,12 @@ so_etable(
 )
 }
 \arguments{
-\item{models}{A fitted StatOxide model (\code{so_fit}) or a list of fitted
-StatOxide models (\code{so_ols}, \code{so_glm}, \code{so_feols}, \code{so_iv}, \code{so_cox},
-\code{so_aft}). When \code{models} is a named list and \code{names} is \code{NULL}, list names
-are used as column headers.}
+\item{models}{A fitted StatOxide model (\code{so_fit}), a \code{so_fixest_multi}
+collection, or a list of fitted StatOxide models (\code{so_ols}, \code{so_glm},
+\code{so_feols}, \code{so_feglm}, \code{so_fepois}, \code{so_fenegbin}, \code{so_fixest_multi},
+\code{so_iv}, \code{so_cox}, \code{so_aft}). When \code{models} is a named list (or a
+\code{so_fixest_multi} collection) and \code{names} is \code{NULL}, those names are used
+as column headers.}
 
 \item{names}{Optional character vector of custom column header labels
 matching \code{length(models)}.}
@@ -69,7 +71,8 @@ table.
 \description{
 Aligns parameter estimates, significance stars, uncertainty sub-rows,
 absorbed fixed-effects rows, and model-fit diagnostics across one or more
-fitted StatOxide models (\code{so_ols}, \code{so_glm}, \code{so_feols}, \code{so_iv}, \code{so_cox},
-\code{so_aft}), delegating directly to \verb{so_core::table::etable} with zero
-duplicated formatting logic.
+fitted StatOxide models (\code{so_ols}, \code{so_glm}, \code{so_feols}, \code{so_feglm},
+\code{so_fepois}, \code{so_fenegbin}, \code{so_fixest_multi}, \code{so_iv}, \code{so_cox}, \code{so_aft}),
+delegating directly to \verb{so_core::table::etable} with zero duplicated
+formatting logic.
 }

@@ -6,40 +6,47 @@
     reason = "savvy proc-macro expands flat C-ABI FFI shims with full panel configuration options"
 )]
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use indexmap::IndexSet;
 use savvy::{
     savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
     OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
-use so_core::{ConfInt, MissingPolicy, Weights};
+use so_core::{ConfInt, MissingPolicy, OwnedColumn, Table, WeightKind, Weights};
 use so_dist::{ContinuousDist, StudentT};
-use so_formula::{Formula, FormulaEncoding};
+use so_formula::{Factor, Formula, FormulaEncoding};
 use so_linalg::{HdfeSpec, Mat, MatRef};
 use so_panel::{
-    c_statistic, endogeneity_c_statistic, hausman_test, pesaran_cd_test, rdd_density_test,
-    AugSynthConfig, AugSynthFit, AugmentedSynth, BetweenModel, BorusyakConfig, BorusyakFit,
-    BorusyakImputation, DynamicPanelConfig, DynamicPanelGmm, DynamicPanelGmmFit,
-    DynamicPanelMethod, EquationFit, EventStudy, EventStudyConfig, EventStudyFit,
-    EventTimeEstimate, FamaMacBeth, FamaMacBethConfig, FamaMacBethFit, FamaMacBethSeMethod,
-    FeOlsConfig, FeOlsFit, FeOlsModel, FirstDifferenceModel, HonestDidMethod, HonestDidResult,
-    HonestDidSensitivity, IvConfig, IvEstimator, IvFit, IvModel, PanelLinearConfig, PanelLinearFit,
-    PanelVcovSpec, PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit,
-    RandomEffectsModel, ReVarianceMethod, SdidConfig, SdidFit, SdidSeMethod, SunAbraham,
-    SunAbrahamConfig, SunAbrahamFit, SurConfig, SurFit, SurModel, SyntheticDid, SystemEquation,
-    ThreeSlsFit, ThreeSlsModel,
+    c_statistic, endogeneity_c_statistic, feglm_multi, fenegbin_multi, feols_multi, fepois_multi,
+    hausman_test, pesaran_cd_test, rdd_density_test, ritest_feols, ritest_ols, AugSynthConfig,
+    AugSynthFit, AugmentedSynth, BetweenModel, BorusyakConfig, BorusyakFit, BorusyakImputation,
+    DynamicPanelConfig, DynamicPanelGmm, DynamicPanelGmmFit, DynamicPanelMethod, EquationFit,
+    EventStudy, EventStudyConfig, EventStudyFit, EventTimeEstimate, FamaMacBeth, FamaMacBethConfig,
+    FamaMacBethFit, FamaMacBethSeMethod, FeGlmConfig, FeGlmFit, FeGlmModel, FeNegBinFit,
+    FeNegBinModel, FeOlsConfig, FeOlsFit, FeOlsModel, FePoissonModel, FirstDifferenceModel,
+    FixestMulti, HonestDidMethod, HonestDidResult, HonestDidSensitivity, IvConfig, IvEstimator,
+    IvFit, IvModel, MultiSplitMode, PanelLinearConfig, PanelLinearFit, PanelVcovSpec,
+    PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit, RandomEffectsModel,
+    ReVarianceMethod, RiPermutationScheme, RiStatKind, RiTestConfig, RiTestResult, SdidConfig,
+    SdidFit, SdidSeMethod, SeparationCheck, SunAbraham, SunAbrahamConfig, SunAbrahamFit, SurConfig,
+    SurFit, SurModel, SyntheticDid, SystemEquation, ThreeSlsFit, ThreeSlsModel,
 };
 use so_special::norm_isf;
 
 use crate::convert::{
     conf_int_to_r, confint_matrix, extract_opt_weights, hypothesis_test_to_r, level_to_alpha,
-    mat_to_r_matrix, named_real_vec, opt_real_vec, opt_string_vec, parse_hac_kernel, parse_weights,
+    mat_to_r_matrix, named_bool_vec, named_real_vec, opt_real_vec, opt_string_vec,
+    parse_glm_family_ext, parse_hac_kernel, parse_scale_method, parse_weights, resolve_glm_link,
     scalar_bool, so_err, usize_to_i32, weight_kind_label,
 };
+use crate::modules::table::parse_table_format;
 use crate::na_bridge::{
     classify_real, extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy,
-    extract_r_table, extract_real_vec_for_policy, is_r_na_int, parse_missing_policy,
-    real_matrix_as_mat_ref, validate_finite_real_slice, validate_nonneg_usize,
-    validate_nonneg_usize_sexp, validate_opt_first_treat_sexp, validate_positive_usize,
-    validate_scalar_f64, validate_seed, RealSentinel,
+    extract_r_table, extract_real_vec_for_policy, is_r_na_int, is_r_na_logical,
+    parse_missing_policy, real_matrix_as_mat_ref, validate_finite_real_slice,
+    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_opt_first_treat_sexp,
+    validate_positive_usize, validate_scalar_f64, validate_seed, RealSentinel,
 };
 
 // ============================================================================
@@ -91,7 +98,10 @@ fn opt_sexp_to_time_ids(time_ids: Option<Sexp>) -> savvy::Result<Option<Vec<usiz
     match time_ids {
         None => Ok(None),
         Some(sexp) if sexp.is_null() => Ok(None),
-        Some(sexp) => Ok(Some(validate_nonneg_usize_sexp(sexp, "time_ids")?)),
+        Some(sexp) => {
+            let raw = extract_time_ids_with_na(sexp, "time_ids")?;
+            Ok(Some(unwrap_non_na_ids(&raw, None, "time_ids")?))
+        }
     }
 }
 
@@ -1879,18 +1889,18 @@ impl FeolsHandle {
         time_ids: Option<Sexp>,
         lags: Option<i32>,
     ) -> savvy::Result<FeOlsFit> {
-        let tids = match time_ids {
-            Some(s) => Some(extract_group_ids(s, "time_ids")?),
-            None => None,
-        };
-        let spec = build_panel_vcov(
+        let spec = build_panel_vcov_for_active_fit(
             vcov,
             cluster,
-            tids,
+            time_ids,
             lags,
             hac_kernel,
             small_sample_correction,
             clip_psd,
+            &self.fit.active_mask,
+            self.fit.n_obs,
+            self.fit.n_obs_input,
+            self.fit.has_interior_omission,
         )?;
         self.fit.with_vcov(&spec).map_err(so_err)
     }
@@ -1919,31 +1929,49 @@ impl FeolsHandle {
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
         policy.validate_for_estimation("so_feols").map_err(so_err)?;
-        let table = extract_r_table(&data, policy)?;
-        let view = table.as_view()?;
-        let t_ids = opt_sexp_to_time_ids(time_ids)?;
-        let vcov_spec = build_panel_vcov(
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let h_tol = validate_scalar_f64(hdfe_tol, "hdfe_tol")?;
+        let h_max = validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?;
+        let alpha = level_to_alpha(level)?;
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            false,
+            &MultiSplitMode::None,
+            policy,
             vcov,
             cluster,
-            t_ids,
+            time_ids,
             lags,
             hac_kernel,
             small_sample_correction,
             clip_psd,
+            typed_weights,
+            None,
         )?;
-        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
-            vcov: vcov_spec,
-            weights: typed_weights,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
             missing: policy,
             drop_singletons,
             nested_fe_dof_adjust,
-            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
-            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
-            alpha: level_to_alpha(level)?,
+            hdfe_tol: h_tol,
+            hdfe_max_iter: h_max,
+            alpha,
             col_names: None,
         };
-        let fit = FeOlsModel::fit_formula(formula, &view, &cfg).map_err(so_err)?;
+        let mut fit = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                FeOlsModel::fit_formula(formula, &view, &cfg).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                FeOlsModel::fit_formula(formula, &t.as_view(), &cfg).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            remap_feols_fit_rows(&mut fit, kept, prep.orig_nrows, prep.has_interior);
+        }
         Ok(Self { fit })
     }
 
@@ -1972,23 +2000,39 @@ impl FeolsHandle {
         policy
             .validate_for_estimation("so_feols_fit")
             .map_err(so_err)?;
-        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
         let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
         let x_ref = x_mat.as_mat_ref();
-        let fe_vecs = extract_fe_list(Some(fe_groups))?;
+        let n_rows = x_ref.nrows();
+        if y_vec.len() != n_rows {
+            return Err(savvy::Error::new(format!(
+                "`y` length ({}) does not match row count of `x` ({n_rows})",
+                y_vec.len()
+            )));
+        }
+        let mut missing_rows = vec![false; n_rows];
+        let fe_vecs =
+            extract_fe_list_for_policy(Some(fe_groups), n_rows, policy, &mut missing_rows)?;
         let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
-        let t_ids = opt_sexp_to_time_ids(time_ids)?;
-        let vcov_spec = build_panel_vcov(
+        let vcov_spec = build_panel_vcov_for_policy(
             vcov,
             cluster,
-            t_ids,
+            time_ids,
             lags,
             hac_kernel,
             small_sample_correction,
             clip_psd,
+            n_rows,
+            policy,
+            &mut missing_rows,
         )?;
+        for (i, &is_missing) in missing_rows.iter().enumerate() {
+            if is_missing {
+                y_vec[i] = f64::NAN;
+            }
+        }
         let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
@@ -2031,18 +2075,18 @@ impl FeolsHandle {
         time_ids: Option<Sexp>,
         lags: Option<i32>,
     ) -> savvy::Result<Sexp> {
-        let tids = match time_ids {
-            Some(s) => Some(extract_group_ids(s, "time_ids")?),
-            None => None,
-        };
-        let spec = build_panel_vcov(
+        let spec = build_panel_vcov_for_active_fit(
             vcov,
             cluster,
-            tids,
+            time_ids,
             lags,
             hac_kernel,
             small_sample_correction,
             clip_psd,
+            &self.fit.active_mask,
+            self.fit.n_obs,
+            self.fit.n_obs_input,
+            self.fit.has_interior_omission,
         )?;
         let (mat, _) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
         mat_to_r_matrix(
@@ -2053,89 +2097,57 @@ impl FeolsHandle {
     }
 
     fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
-        let alpha = level_to_alpha(level)?;
-        let crit = if self.fit.df_t.is_finite() && self.fit.df_t > 0.0 {
-            StudentT::new(self.fit.df_t)
-                .map_err(so_err)?
-                .isf(0.5 * alpha)
-        } else {
-            norm_isf(0.5 * alpha)
-        };
-        let lower: Vec<f64> = self
-            .fit
-            .coefficients
-            .iter()
-            .zip(self.fit.std_errors.iter())
-            .map(|(&b, &se)| b - crit * se)
-            .collect();
-        let upper: Vec<f64> = self
-            .fit
-            .coefficients
-            .iter()
-            .zip(self.fit.std_errors.iter())
-            .map(|(&b, &se)| b + crit * se)
-            .collect();
+        feols_coef_table_r(&self.fit, level)
+    }
 
-        let mut out = OwnedListSexp::new(8, true)?;
-        out.set_name_and_value(
-            0,
-            "term",
-            OwnedStringSexp::try_from_slice(&self.fit.col_names)?,
+    fn coef_table_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let updated = self.fit_with_vcov(
+            vcov,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            cluster,
+            time_ids,
+            lags,
         )?;
-        out.set_name_and_value(
-            1,
-            "estimate",
-            OwnedRealSexp::try_from_slice(&self.fit.coefficients)?,
-        )?;
-        out.set_name_and_value(
-            2,
-            "std_error",
-            OwnedRealSexp::try_from_slice(&self.fit.std_errors)?,
-        )?;
-        out.set_name_and_value(
-            3,
-            "statistic",
-            OwnedRealSexp::try_from_slice(&self.fit.t_values)?,
-        )?;
-        out.set_name_and_value(
-            4,
-            "p_value",
-            OwnedRealSexp::try_from_slice(&self.fit.p_values)?,
-        )?;
-        out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
-        out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
-        out.set_name_and_value(
-            7,
-            "vcov_kind",
-            OwnedStringSexp::try_from_scalar(self.fit.vcov_kind.to_string())?,
-        )?;
-        Ok(out.into())
+        feols_coef_table_r(&updated, level)
     }
 
     fn confint(&self, level: f64) -> savvy::Result<Sexp> {
-        let alpha = level_to_alpha(level)?;
-        let crit = if self.fit.df_t.is_finite() && self.fit.df_t > 0.0 {
-            StudentT::new(self.fit.df_t)
-                .map_err(so_err)?
-                .isf(0.5 * alpha)
-        } else {
-            norm_isf(0.5 * alpha)
-        };
-        let lower: Vec<f64> = self
-            .fit
-            .coefficients
-            .iter()
-            .zip(self.fit.std_errors.iter())
-            .map(|(&b, &se)| b - crit * se)
-            .collect();
-        let upper: Vec<f64> = self
-            .fit
-            .coefficients
-            .iter()
-            .zip(self.fit.std_errors.iter())
-            .map(|(&b, &se)| b + crit * se)
-            .collect();
-        confint_matrix(&self.fit.col_names, &lower, &upper, level)
+        feols_confint_r(&self.fit, level)
+    }
+
+    fn confint_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let updated = self.fit_with_vcov(
+            vcov,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            cluster,
+            time_ids,
+            lags,
+        )?;
+        feols_confint_r(&updated, level)
     }
 
     fn residuals(&self) -> savvy::Result<Sexp> {
@@ -2260,22 +2272,33 @@ impl PanelFeolsMultiHandle {
         let allow_missing = policy == MissingPolicy::Omit;
         let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
         let x_ref = x_mat.as_mat_ref();
-        let ys_owned = extract_multi_outcomes_sexp(ys, x_ref.nrows(), allow_missing)?;
-        let y_refs: Vec<&[f64]> = ys_owned.iter().map(Vec::as_slice).collect();
-        let fe_vecs = extract_fe_list(fe_groups)?;
+        let n_rows = x_ref.nrows();
+        let mut ys_owned = extract_multi_outcomes_sexp(ys, n_rows, allow_missing)?;
+        let mut missing_rows = vec![false; n_rows];
+        let fe_vecs = extract_fe_list_for_policy(fe_groups, n_rows, policy, &mut missing_rows)?;
         let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
-        let t_ids = opt_sexp_to_time_ids(time_ids)?;
-        let vcov_spec = build_panel_vcov(
+        let vcov_spec = build_panel_vcov_for_policy(
             vcov,
             cluster,
-            t_ids,
+            time_ids,
             lags,
             hac_kernel,
             small_sample_correction,
             clip_psd,
+            n_rows,
+            policy,
+            &mut missing_rows,
         )?;
+        for (i, &is_missing) in missing_rows.iter().enumerate() {
+            if is_missing {
+                for y_col in &mut ys_owned {
+                    y_col[i] = f64::NAN;
+                }
+            }
+        }
+        let y_refs: Vec<&[f64]> = ys_owned.iter().map(Vec::as_slice).collect();
         let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
@@ -3797,4 +3820,3477 @@ fn rs_panel_iv_endogeneity_c_statistic(
     let ht = endogeneity_c_statistic(y_s, x_ex_ref, x_en_ref, z_ref, tested_0.as_deref(), &cfg)
         .map_err(so_err)?;
     hypothesis_test_to_r(ht)
+}
+
+// ============================================================================
+// Wave A3: HDFE GLM / PPML / NegBin, FixestMulti & Randomization Inference
+// ============================================================================
+
+fn parse_separation_check(name: &str) -> savvy::Result<SeparationCheck> {
+    match name.to_ascii_lowercase().as_str() {
+        "none" | "off" => Ok(SeparationCheck::None),
+        "fe_only" | "fe-only" | "fe" => Ok(SeparationCheck::FeOnly),
+        "fe_and_relu" | "fe-and-relu" | "cgz" | "relu" | "default" => {
+            Ok(SeparationCheck::FeAndReLu)
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid separation_check `{other}` (expected 'none', 'fe_only', or 'fe_and_relu')"
+        ))),
+    }
+}
+
+fn parse_multi_split_mode(
+    split: Option<&str>,
+    fsplit: Option<&str>,
+) -> savvy::Result<MultiSplitMode> {
+    match (split, fsplit) {
+        (Some(_), Some(_)) => Err(savvy::Error::new(
+            "cannot specify both `split` and `fsplit`; provide at most one",
+        )),
+        (Some(col), None) => {
+            if col.is_empty() {
+                return Err(savvy::Error::new("`split` column name must be non-empty"));
+            }
+            Ok(MultiSplitMode::Split(col.to_owned()))
+        }
+        (None, Some(col)) => {
+            if col.is_empty() {
+                return Err(savvy::Error::new("`fsplit` column name must be non-empty"));
+            }
+            Ok(MultiSplitMode::FSplit(col.to_owned()))
+        }
+        (None, None) => Ok(MultiSplitMode::None),
+    }
+}
+
+fn parse_ri_stat_kind(name: &str) -> savvy::Result<RiStatKind> {
+    match name.to_ascii_lowercase().as_str() {
+        "coef" | "c" | "randomization_c" | "randomization-c" => Ok(RiStatKind::Coef),
+        "t_stat" | "t-stat" | "tstat" | "t" | "randomization_t" | "randomization-t" => {
+            Ok(RiStatKind::TStat)
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid stat_kind `{other}` (expected 'coef' or 't_stat')"
+        ))),
+    }
+}
+
+fn parse_ri_scheme_for_policy(
+    scheme: &str,
+    strata: Option<Sexp>,
+    perm_clusters: Option<Sexp>,
+    n_rows: usize,
+    policy: MissingPolicy,
+    missing_rows: &mut [bool],
+) -> savvy::Result<RiPermutationScheme> {
+    let strata_opt = strata.filter(|s| !s.is_null());
+    let perm_cl_opt = perm_clusters.filter(|s| !s.is_null());
+    match scheme.to_ascii_lowercase().as_str() {
+        "unrestricted" | "free" => {
+            if strata_opt.is_some() || perm_cl_opt.is_some() {
+                return Err(savvy::Error::new(
+                    "scheme = 'unrestricted' does not accept `strata` or `perm_clusters`",
+                ));
+            }
+            Ok(RiPermutationScheme::Unrestricted)
+        }
+        "within_strata" | "within-strata" | "strata" => {
+            if perm_cl_opt.is_some() {
+                return Err(savvy::Error::new(
+                    "scheme = 'within_strata' does not accept `perm_clusters`; use 'within_strata_and_cluster'",
+                ));
+            }
+            let st_sexp = strata_opt.ok_or_else(|| {
+                savvy::Error::new("scheme = 'within_strata' requires non-NULL `strata`")
+            })?;
+            let raw = extract_group_ids_with_na(st_sexp, "strata")?;
+            Ok(RiPermutationScheme::WithinStrata {
+                strata: resolve_ids_for_policy(raw, n_rows, "strata", policy, missing_rows)?,
+            })
+        }
+        "cluster" | "clustered" => {
+            if strata_opt.is_some() {
+                return Err(savvy::Error::new(
+                    "scheme = 'cluster' does not accept `strata`; use 'within_strata_and_cluster'",
+                ));
+            }
+            let cl_sexp = perm_cl_opt.ok_or_else(|| {
+                savvy::Error::new("scheme = 'cluster' requires non-NULL `perm_clusters`")
+            })?;
+            let raw = extract_group_ids_with_na(cl_sexp, "perm_clusters")?;
+            Ok(RiPermutationScheme::Cluster {
+                clusters: resolve_ids_for_policy(
+                    raw,
+                    n_rows,
+                    "perm_clusters",
+                    policy,
+                    missing_rows,
+                )?,
+            })
+        }
+        "within_strata_and_cluster" | "within-strata-and-cluster" | "strata_cluster" => {
+            let st_sexp = strata_opt.ok_or_else(|| {
+                savvy::Error::new(
+                    "scheme = 'within_strata_and_cluster' requires non-NULL `strata`",
+                )
+            })?;
+            let cl_sexp = perm_cl_opt.ok_or_else(|| {
+                savvy::Error::new(
+                    "scheme = 'within_strata_and_cluster' requires non-NULL `perm_clusters`",
+                )
+            })?;
+            let raw_st = extract_group_ids_with_na(st_sexp, "strata")?;
+            let raw_cl = extract_group_ids_with_na(cl_sexp, "perm_clusters")?;
+            Ok(RiPermutationScheme::WithinStrataAndCluster {
+                strata: resolve_ids_for_policy(raw_st, n_rows, "strata", policy, missing_rows)?,
+                clusters: resolve_ids_for_policy(
+                    raw_cl,
+                    n_rows,
+                    "perm_clusters",
+                    policy,
+                    missing_rows,
+                )?,
+            })
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid scheme `{other}` (expected 'unrestricted', 'within_strata', 'cluster', or 'within_strata_and_cluster')"
+        ))),
+    }
+}
+
+fn extract_opt_offset(
+    offset: Option<RealSexp>,
+    policy: MissingPolicy,
+) -> savvy::Result<Option<Vec<f64>>> {
+    match offset {
+        None => Ok(None),
+        Some(r) => Ok(Some(extract_real_vec_for_policy(&r, "offset", policy)?)),
+    }
+}
+
+fn collect_formula_referenced_vars(parsed: &Formula) -> IndexSet<String> {
+    let mut iset = IndexSet::new();
+    if let Some(ref lhs) = parsed.lhs {
+        lhs.referenced_vars(&mut iset);
+    }
+    for term in &parsed.terms {
+        term.referenced_vars(&mut iset);
+    }
+    for fe in &parsed.fe_terms {
+        fe.referenced_vars(&mut iset);
+    }
+    for off in &parsed.offsets {
+        off.referenced_vars(&mut iset);
+    }
+    if let Some(ref iv) = parsed.iv {
+        for t in &iv.endog {
+            t.referenced_vars(&mut iset);
+        }
+        for t in &iv.instruments {
+            t.referenced_vars(&mut iset);
+        }
+    }
+    for re in &parsed.random_effects {
+        for t in &re.terms {
+            t.referenced_vars(&mut iset);
+        }
+        for g in &re.group_vars {
+            iset.insert(g.clone());
+        }
+    }
+    iset
+}
+
+fn feols_coef_table_r(fit: &FeOlsFit, level: f64) -> savvy::Result<Sexp> {
+    let alpha = level_to_alpha(level)?;
+    let crit = if fit.df_t.is_finite() && fit.df_t > 0.0 {
+        StudentT::new(fit.df_t).map_err(so_err)?.isf(0.5 * alpha)
+    } else {
+        norm_isf(0.5 * alpha)
+    };
+    let lower: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b - crit * se)
+        .collect();
+    let upper: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b + crit * se)
+        .collect();
+
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(0, "term", OwnedStringSexp::try_from_slice(&fit.col_names)?)?;
+    out.set_name_and_value(
+        1,
+        "estimate",
+        OwnedRealSexp::try_from_slice(&fit.coefficients)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "std_error",
+        OwnedRealSexp::try_from_slice(&fit.std_errors)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "statistic",
+        OwnedRealSexp::try_from_slice(&fit.t_values)?,
+    )?;
+    out.set_name_and_value(4, "p_value", OwnedRealSexp::try_from_slice(&fit.p_values)?)?;
+    out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
+    out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
+    out.set_name_and_value(
+        7,
+        "vcov_kind",
+        OwnedStringSexp::try_from_scalar(fit.vcov_kind.to_string())?,
+    )?;
+    Ok(out.into())
+}
+
+fn feols_confint_r(fit: &FeOlsFit, level: f64) -> savvy::Result<Sexp> {
+    let alpha = level_to_alpha(level)?;
+    let crit = if fit.df_t.is_finite() && fit.df_t > 0.0 {
+        StudentT::new(fit.df_t).map_err(so_err)?.isf(0.5 * alpha)
+    } else {
+        norm_isf(0.5 * alpha)
+    };
+    let lower: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b - crit * se)
+        .collect();
+    let upper: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b + crit * se)
+        .collect();
+    confint_matrix(&fit.col_names, &lower, &upper, level)
+}
+
+fn formula_has_dot(parsed: &Formula) -> bool {
+    parsed
+        .terms
+        .iter()
+        .any(|t| t.factors.iter().any(|f| matches!(f, Factor::Dot)))
+}
+
+/// Extract chronological non-negative integer `time_ids` preserving true numeric period values,
+/// mapping `NA_integer_` / `NA_real_` / `NaN` to `None` while unconditionally rejecting `±Inf`,
+/// negative values, fractional floats, factors, strings, and logicals.
+fn extract_time_ids_with_na(sexp: Sexp, name: &str) -> savvy::Result<Vec<Option<usize>>> {
+    const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 2^53
+
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            if int_s.get_attrib("levels")?.is_some() {
+                return Err(savvy::Error::new(format!(
+                    "`{name}` must be a non-negative integer period vector, not a factor"
+                )));
+            }
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    out.push(None);
+                } else if v < 0 {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must contain non-negative integers, got {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                } else {
+                    out.push(Some(v as usize));
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(r) => {
+            let slice = r.as_slice();
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                match classify_real(v) {
+                    RealSentinel::Infinite => {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite input in `{name}` at 1-based index {}: found Inf/-Inf",
+                            idx + 1
+                        )));
+                    }
+                    RealSentinel::NaReal | RealSentinel::Nan => out.push(None),
+                    RealSentinel::Finite => {
+                        if v < 0.0 || v.fract() != 0.0 || v > MAX_EXACT_F64_INT {
+                            return Err(savvy::Error::new(format!(
+                                "`{name}` must contain non-negative integer periods, got {v} at 1-based index {}",
+                                idx + 1
+                            )));
+                        }
+                        out.push(Some(v as usize));
+                    }
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be a non-negative integer or integer-valued numeric vector, got `{ty}`"
+            )))
+        }
+    }
+}
+
+/// Extract deterministic 0-based group IDs mapping R missing sentinels (`NA_integer_`,
+/// `NA_character_`, `NA_real_`/`NaN`, `NA_logical_`) to `None` while unconditionally rejecting `±Inf`.
+fn extract_group_ids_with_na(sexp: Sexp, name: &str) -> savvy::Result<Vec<Option<usize>>> {
+    match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut map: BTreeMap<i32, usize> = BTreeMap::new();
+            let mut out = Vec::with_capacity(raw.len());
+            for &v in raw {
+                if is_r_na_int(v) {
+                    out.push(None);
+                } else {
+                    let next_id = map.len();
+                    let id = *map.entry(v).or_insert(next_id);
+                    out.push(Some(id));
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::String(str_s) => {
+            let mut map: BTreeMap<&str, usize> = BTreeMap::new();
+            let mut out = Vec::with_capacity(str_s.len());
+            for s in str_s.iter() {
+                if s.is_na() {
+                    out.push(None);
+                } else {
+                    let next_id = map.len();
+                    let id = *map.entry(s).or_insert(next_id);
+                    out.push(Some(id));
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(r) => {
+            let slice = r.as_slice();
+            let mut map: BTreeMap<u64, usize> = BTreeMap::new();
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                match classify_real(v) {
+                    RealSentinel::Infinite => {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite input in grouping vector `{name}` at 1-based index {}: found Inf/-Inf",
+                            idx + 1
+                        )));
+                    }
+                    RealSentinel::NaReal | RealSentinel::Nan => out.push(None),
+                    RealSentinel::Finite => {
+                        let norm = if v == 0.0 { 0.0_f64 } else { v };
+                        let bits = norm.to_bits();
+                        let next_id = map.len();
+                        let id = *map.entry(bits).or_insert(next_id);
+                        out.push(Some(id));
+                    }
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Logical(lgl_s) => {
+            let raw = lgl_s.as_slice_raw();
+            let mut out = Vec::with_capacity(raw.len());
+            for &v in raw {
+                if is_r_na_logical(v) {
+                    out.push(None);
+                } else {
+                    out.push(Some(usize::from(v != 0)));
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "unsupported grouping vector type `{ty}` for `{name}`"
+            )))
+        }
+    }
+}
+
+fn extract_cluster_ways_with_na(sexp: Sexp, name: &str) -> savvy::Result<Vec<Vec<Option<usize>>>> {
+    if sexp.is_null() {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must not be NULL when clustering is requested"
+        )));
+    }
+    match sexp.into_typed() {
+        TypedSexp::List(list) => {
+            if list.is_empty() {
+                return Err(savvy::Error::new(format!(
+                    "`{name}` list must contain at least one cluster grouping vector"
+                )));
+            }
+            let mut ways = Vec::with_capacity(list.len());
+            for (idx, (_, elem)) in list.iter().enumerate() {
+                ways.push(extract_group_ids_with_na(
+                    elem,
+                    &format!("{name}[[{}]]", idx + 1),
+                )?);
+            }
+            Ok(ways)
+        }
+        other => Ok(vec![extract_group_ids_with_na(Sexp(other.into()), name)?]),
+    }
+}
+
+fn unwrap_non_na_ids(
+    ids: &[Option<usize>],
+    orig_indices: Option<&[usize]>,
+    name: &str,
+) -> savvy::Result<Vec<usize>> {
+    let mut out = Vec::with_capacity(ids.len());
+    for (pos, &opt) in ids.iter().enumerate() {
+        match opt {
+            Some(v) => out.push(v),
+            None => {
+                let row_1based = orig_indices.map_or(pos + 1, |idx| idx[pos] + 1);
+                return Err(savvy::Error::new(format!(
+                    "missing NA value in `{name}` at active 1-based row {row_1based}"
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn resolve_ids_for_policy(
+    ids_opt: Vec<Option<usize>>,
+    n_rows: usize,
+    name: &str,
+    policy: MissingPolicy,
+    missing_rows: &mut [bool],
+) -> savvy::Result<Vec<usize>> {
+    if ids_opt.len() != n_rows {
+        return Err(savvy::Error::new(format!(
+            "`{name}` length ({}) does not match row count ({n_rows})",
+            ids_opt.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(n_rows);
+    for (i, opt) in ids_opt.into_iter().enumerate() {
+        match opt {
+            Some(v) => out.push(v),
+            None if policy == MissingPolicy::Omit => {
+                missing_rows[i] = true;
+                out.push(0);
+            }
+            None => {
+                return Err(savvy::Error::new(format!(
+                    "missing NA value in `{name}` at 1-based index {}",
+                    i + 1
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn extract_fe_list_for_policy(
+    fe_groups: Option<ListSexp>,
+    n_rows: usize,
+    policy: MissingPolicy,
+    missing_rows: &mut [bool],
+) -> savvy::Result<Vec<Vec<usize>>> {
+    match fe_groups {
+        None => Ok(Vec::new()),
+        Some(lst) => {
+            let mut fe_vecs = Vec::with_capacity(lst.len());
+            for (idx, (_, sexp)) in lst.iter().enumerate() {
+                let name = format!("fe_groups[[{}]]", idx + 1);
+                let raw = extract_group_ids_with_na(sexp, &name)?;
+                fe_vecs.push(resolve_ids_for_policy(
+                    raw,
+                    n_rows,
+                    &name,
+                    policy,
+                    missing_rows,
+                )?);
+            }
+            Ok(fe_vecs)
+        }
+    }
+}
+
+fn build_panel_vcov_for_policy(
+    vcov_type: &str,
+    cluster: Option<Sexp>,
+    time_ids: Option<Sexp>,
+    lags: Option<i32>,
+    hac_kernel: &str,
+    small_sample_correction: bool,
+    clip_psd: bool,
+    n_rows: usize,
+    policy: MissingPolicy,
+    missing_rows: &mut [bool],
+) -> savvy::Result<PanelVcovSpec> {
+    let lags_u = parse_opt_nonneg_usize(lags, "lags")?;
+    match vcov_type.to_ascii_lowercase().as_str() {
+        "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" | "unadjusted" => {
+            Ok(PanelVcovSpec::Homoskedastic)
+        }
+        "hc0" => Ok(PanelVcovSpec::HC0),
+        "hc1" | "robust" | "heteroskedastic" => Ok(PanelVcovSpec::HC1),
+        "hc2" => Ok(PanelVcovSpec::HC2),
+        "hc3" => Ok(PanelVcovSpec::HC3),
+        "hc4" => Ok(PanelVcovSpec::HC4),
+        "hac" | "nw" | "newey_west" | "newey-west" => Ok(PanelVcovSpec::Hac {
+            kernel: parse_hac_kernel(hac_kernel)?,
+            lags: lags_u,
+        }),
+        "cluster" | "clustered" | "cl" | "one_way_cluster" | "one-way-cluster"
+        | "onewaycluster" | "multi_way_cluster" | "multi-way-cluster" | "multiway_cluster"
+        | "multiwaycluster" | "multiway" | "twoway_cluster" | "two_way_cluster"
+        | "two-way-cluster" => {
+            let force_multi = matches!(
+                vcov_type.to_ascii_lowercase().as_str(),
+                "multi_way_cluster"
+                    | "multi-way-cluster"
+                    | "multiway_cluster"
+                    | "multiwaycluster"
+                    | "multiway"
+                    | "twoway_cluster"
+                    | "two_way_cluster"
+                    | "two-way-cluster"
+            );
+            let sexp = cluster.ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'Cluster' requires a non-NULL `cluster` vector or list of vectors",
+                )
+            })?;
+            let raw_ways = extract_cluster_ways_with_na(sexp, "cluster")?;
+            let n_ways = raw_ways.len();
+            let mut ways = Vec::with_capacity(n_ways);
+            for (idx, w) in raw_ways.into_iter().enumerate() {
+                let w_name = if n_ways == 1 {
+                    "cluster".to_owned()
+                } else {
+                    format!("cluster[[{}]]", idx + 1)
+                };
+                ways.push(resolve_ids_for_policy(
+                    w,
+                    n_rows,
+                    &w_name,
+                    policy,
+                    missing_rows,
+                )?);
+            }
+            if !force_multi && ways.len() == 1 {
+                Ok(PanelVcovSpec::OneWayCluster {
+                    clusters: ways.swap_remove(0),
+                    small_sample_correction,
+                })
+            } else {
+                Ok(PanelVcovSpec::MultiWayCluster {
+                    clusters: ways,
+                    small_sample_correction,
+                    clip_psd,
+                })
+            }
+        }
+        "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk" => {
+            let sexp = time_ids.filter(|s| !s.is_null()).ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'DriscollKraay' requires a non-NULL `time_ids` period vector",
+                )
+            })?;
+            let raw_tids = extract_time_ids_with_na(sexp, "time_ids")?;
+            let tids =
+                resolve_ids_for_policy(raw_tids, n_rows, "time_ids", policy, missing_rows)?;
+            Ok(PanelVcovSpec::DriscollKraay {
+                time_ids: tids,
+                lags: lags_u,
+            })
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid panel vcov `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', 'Cluster', 'MultiWayCluster', or 'DriscollKraay')"
+        ))),
+    }
+}
+
+fn collect_factor_cat_and_numeric_vars(
+    factor: &Factor,
+    cat_vars: &mut IndexSet<String>,
+    numeric_vars: &mut IndexSet<String>,
+) {
+    match factor {
+        Factor::Categorical { var, .. } => {
+            cat_vars.insert(var.clone());
+        }
+        Factor::Indicator(spec) => {
+            cat_vars.insert(spec.factor_var.clone());
+            if let Some(v) = &spec.interact_var {
+                numeric_vars.insert(v.clone());
+            }
+        }
+        Factor::Dot => {}
+        other => {
+            other.referenced_vars(numeric_vars);
+        }
+    }
+}
+
+fn collect_formula_cat_and_numeric_vars(
+    parsed: &Formula,
+    cat_vars: &mut IndexSet<String>,
+    numeric_vars: &mut IndexSet<String>,
+) {
+    if let Some(lhs) = &parsed.lhs {
+        lhs.referenced_vars(numeric_vars);
+    }
+    for term in &parsed.terms {
+        for f in &term.factors {
+            collect_factor_cat_and_numeric_vars(f, cat_vars, numeric_vars);
+        }
+    }
+    for fe in &parsed.fe_terms {
+        for v in &fe.vars {
+            cat_vars.insert(v.clone());
+        }
+        for s in &fe.slope_vars {
+            numeric_vars.insert(s.clone());
+        }
+    }
+    if let Some(iv) = &parsed.iv {
+        for term in iv.endog.iter().chain(iv.instruments.iter()) {
+            for f in &term.factors {
+                collect_factor_cat_and_numeric_vars(f, cat_vars, numeric_vars);
+            }
+        }
+    }
+    for re in &parsed.random_effects {
+        for v in &re.group_vars {
+            cat_vars.insert(v.clone());
+        }
+        for term in &re.terms {
+            for f in &term.factors {
+                collect_factor_cat_and_numeric_vars(f, cat_vars, numeric_vars);
+            }
+        }
+    }
+    for off in &parsed.offsets {
+        off.referenced_vars(numeric_vars);
+    }
+}
+
+/// Build a post-fit [`PanelVcovSpec`] with chronological `time_ids`, active-row `NA` masking
+/// when full `n_obs_input`-length vectors are supplied, and strict interior-omission `HAC` refusal.
+fn build_panel_vcov_for_active_fit(
+    vcov_type: &str,
+    cluster: Option<Sexp>,
+    time_ids: Option<Sexp>,
+    lags: Option<i32>,
+    hac_kernel: &str,
+    small_sample_correction: bool,
+    clip_psd: bool,
+    active_mask: &[bool],
+    n_obs: usize,
+    n_obs_input: usize,
+    has_interior_omission: bool,
+) -> savvy::Result<PanelVcovSpec> {
+    let lags_u = parse_opt_nonneg_usize(lags, "lags")?;
+    let active_indices: Vec<usize> = active_mask
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &k)| k.then_some(i))
+        .collect();
+    match vcov_type.to_ascii_lowercase().as_str() {
+        "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" | "unadjusted" => {
+            Ok(PanelVcovSpec::Homoskedastic)
+        }
+        "hc0" => Ok(PanelVcovSpec::HC0),
+        "hc1" | "robust" | "heteroskedastic" => Ok(PanelVcovSpec::HC1),
+        "hc2" => Ok(PanelVcovSpec::HC2),
+        "hc3" => Ok(PanelVcovSpec::HC3),
+        "hc4" => Ok(PanelVcovSpec::HC4),
+        "hac" | "nw" | "newey_west" | "newey-west" => {
+            if has_interior_omission {
+                return Err(savvy::Error::new(
+                    "VcovKind::HAC is undefined when interior observations were omitted by MissingPolicy::Omit",
+                ));
+            }
+            Ok(PanelVcovSpec::Hac {
+                kernel: parse_hac_kernel(hac_kernel)?,
+                lags: lags_u,
+            })
+        }
+        "cluster" | "clustered" | "cl" | "one_way_cluster" | "one-way-cluster"
+        | "onewaycluster" | "multi_way_cluster" | "multi-way-cluster" | "multiway_cluster"
+        | "multiwaycluster" | "multiway" | "twoway_cluster" | "two_way_cluster"
+        | "two-way-cluster" => {
+            let force_multi = matches!(
+                vcov_type.to_ascii_lowercase().as_str(),
+                "multi_way_cluster"
+                    | "multi-way-cluster"
+                    | "multiway_cluster"
+                    | "multiwaycluster"
+                    | "multiway"
+                    | "twoway_cluster"
+                    | "two_way_cluster"
+                    | "two-way-cluster"
+            );
+            let sexp = cluster.ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'Cluster' requires a non-NULL `cluster` vector or list of vectors",
+                )
+            })?;
+            let raw_ways = extract_cluster_ways_with_na(sexp, "cluster")?;
+            let slice_to_active = n_obs != n_obs_input
+                && active_indices.len() == n_obs
+                && raw_ways.iter().all(|w| w.len() == n_obs_input);
+            let mut ways = Vec::with_capacity(raw_ways.len());
+            for (idx, w) in raw_ways.iter().enumerate() {
+                let w_name = if raw_ways.len() == 1 {
+                    "cluster".to_owned()
+                } else {
+                    format!("cluster[[{}]]", idx + 1)
+                };
+                if slice_to_active {
+                    let sub: Vec<Option<usize>> = active_indices.iter().map(|&i| w[i]).collect();
+                    ways.push(unwrap_non_na_ids(&sub, Some(&active_indices), &w_name)?);
+                } else {
+                    ways.push(unwrap_non_na_ids(w, None, &w_name)?);
+                }
+            }
+            if !force_multi && ways.len() == 1 {
+                Ok(PanelVcovSpec::OneWayCluster {
+                    clusters: ways.swap_remove(0),
+                    small_sample_correction,
+                })
+            } else {
+                Ok(PanelVcovSpec::MultiWayCluster {
+                    clusters: ways,
+                    small_sample_correction,
+                    clip_psd,
+                })
+            }
+        }
+        "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk" => {
+            let sexp = time_ids.filter(|s| !s.is_null()).ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'DriscollKraay' requires a non-NULL `time_ids` period vector",
+                )
+            })?;
+            let raw_tids = extract_time_ids_with_na(sexp, "time_ids")?;
+            let tids = if n_obs != n_obs_input
+                && active_indices.len() == n_obs
+                && raw_tids.len() == n_obs_input
+            {
+                let sub: Vec<Option<usize>> =
+                    active_indices.iter().map(|&i| raw_tids[i]).collect();
+                unwrap_non_na_ids(&sub, Some(&active_indices), "time_ids")?
+            } else {
+                unwrap_non_na_ids(&raw_tids, None, "time_ids")?
+            };
+            Ok(PanelVcovSpec::DriscollKraay {
+                time_ids: tids,
+                lags: lags_u,
+            })
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid panel vcov `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', 'Cluster', 'MultiWayCluster', or 'DriscollKraay')"
+        ))),
+    }
+}
+
+enum PanelFormulaTable {
+    Borrowed(crate::na_bridge::BorrowedRTable),
+    Owned(Table),
+}
+
+struct PreparedFormulaPanel {
+    table: PanelFormulaTable,
+    vcov_spec: PanelVcovSpec,
+    weights: Weights,
+    offset: Option<Vec<f64>>,
+    kept_rows: Option<Vec<usize>>,
+    orig_nrows: usize,
+    has_interior: bool,
+}
+
+fn validate_weights_full_vector(weights: &Weights, orig_nrows: usize) -> savvy::Result<()> {
+    let Some(w) = weights.as_slice() else {
+        return Ok(());
+    };
+    if w.len() != orig_nrows {
+        return Err(savvy::Error::new(format!(
+            "`weights` length ({}) does not match row count ({orig_nrows})",
+            w.len()
+        )));
+    }
+    let is_freq = weights.kind() == WeightKind::Frequency;
+    for (idx, &v) in w.iter().enumerate() {
+        if v.is_infinite() {
+            return Err(savvy::Error::new(format!(
+                "non-finite input in `weights` at 1-based index {}: found Inf/-Inf",
+                idx + 1
+            )));
+        }
+        if v.is_nan() {
+            continue;
+        }
+        if v < 0.0 {
+            return Err(savvy::Error::new(format!(
+                "`weights` must be non-negative, got {v} at 1-based index {}",
+                idx + 1
+            )));
+        }
+        if is_freq && (v.fract() != 0.0 || v > 9_007_199_254_740_992.0) {
+            return Err(savvy::Error::new(format!(
+                "frequency `weights` must be non-negative integers, got {v} at 1-based index {}",
+                idx + 1
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Unified formula-table + auxiliary-vector (`weights`, `offset`, `cluster`, `time_ids`)
+/// validator and pre-slicer for all formula panel estimators (`so_feols`, `so_feglm`,
+/// `so_fepois`, `so_fenegbin`, and `so_*_multi`).
+fn prepare_formula_panel(
+    df: &ListSexp,
+    formula: &str,
+    is_multi: bool,
+    split_mode: &MultiSplitMode,
+    policy: MissingPolicy,
+    vcov_type: &str,
+    cluster: Option<Sexp>,
+    time_ids: Option<Sexp>,
+    lags: Option<i32>,
+    hac_kernel: &str,
+    small_sample_correction: bool,
+    clip_psd: bool,
+    typed_weights: Weights,
+    offset_vec: Option<Vec<f64>>,
+) -> savvy::Result<PreparedFormulaPanel> {
+    if df.is_empty() {
+        return Err(savvy::Error::new(
+            "data table must have at least one column",
+        ));
+    }
+
+    // 1. Determine which columns are referenced in ALL specs (safe to pre-slice for Bool/I64
+    //    without altering per-branch I4 sample masks) and which logical columns are used in
+    //    `split`/`fsplit` or partial categorical/FE/RE branches (encoded as Categorical).
+    let mut all_spec_ref: IndexSet<String> = IndexSet::new();
+    let mut all_specs_have_dot = false;
+    let mut cat_only_bool_cols: IndexSet<String> = IndexSet::new();
+
+    if is_multi {
+        let multi = Formula::parse_multi(formula).map_err(so_err)?;
+        let mut any_spec_has_dot = false;
+        let mut cat_vars: IndexSet<String> = IndexSet::new();
+        let mut numeric_vars: IndexSet<String> = IndexSet::new();
+        let mut iter = multi.specs.iter();
+        if let Some(first) = iter.next() {
+            let mut common_dot = formula_has_dot(&first.formula);
+            any_spec_has_dot |= common_dot;
+            collect_formula_cat_and_numeric_vars(&first.formula, &mut cat_vars, &mut numeric_vars);
+            let mut common_vars = collect_formula_referenced_vars(&first.formula);
+            for spec in iter {
+                let spec_dot = formula_has_dot(&spec.formula);
+                any_spec_has_dot |= spec_dot;
+                if !spec_dot {
+                    common_dot = false;
+                }
+                collect_formula_cat_and_numeric_vars(
+                    &spec.formula,
+                    &mut cat_vars,
+                    &mut numeric_vars,
+                );
+                let sv = collect_formula_referenced_vars(&spec.formula);
+                common_vars.retain(|v| sv.contains(v));
+            }
+            all_specs_have_dot = common_dot;
+            all_spec_ref = common_vars;
+        }
+        match split_mode {
+            MultiSplitMode::Split(c) | MultiSplitMode::FSplit(c) => {
+                cat_vars.insert(c.clone());
+            }
+            MultiSplitMode::None => {}
+        }
+        if policy == MissingPolicy::Omit {
+            if !any_spec_has_dot {
+                for v in cat_vars {
+                    if !numeric_vars.contains(&v) {
+                        cat_only_bool_cols.insert(v);
+                    }
+                }
+            } else if let MultiSplitMode::Split(c) | MultiSplitMode::FSplit(c) = split_mode {
+                if !numeric_vars.contains(c) {
+                    cat_only_bool_cols.insert(c.clone());
+                }
+            }
+        }
+    } else {
+        let parsed = Formula::parse(formula).map_err(so_err)?;
+        all_specs_have_dot = formula_has_dot(&parsed);
+        all_spec_ref = collect_formula_referenced_vars(&parsed);
+    }
+
+    // 2. Scan df structure & detect ±Inf / duplicate names / mismatched lengths / Bool&I64 NAs.
+    let mut expected_rows: Option<usize> = None;
+    let mut seen_names: BTreeSet<&str> = BTreeSet::new();
+    let mut need_owned_table = false;
+    let mut need_row_preslice = false;
+
+    for (col_idx, (raw_name, col_sexp)) in df.iter().enumerate() {
+        if raw_name.is_empty() {
+            return Err(savvy::Error::new(format!(
+                "column {} in data table is unnamed",
+                col_idx + 1
+            )));
+        }
+        if !seen_names.insert(raw_name) {
+            return Err(savvy::Error::new(format!(
+                "duplicate column name `{raw_name}` in data table"
+            )));
+        }
+        let is_all_ref = all_specs_have_dot || all_spec_ref.contains(raw_name);
+        let col_len = match col_sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                let s = r.as_slice();
+                for (row_idx, &v) in s.iter().enumerate() {
+                    if matches!(classify_real(v), RealSentinel::Infinite) {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite input in column `{raw_name}` at 1-based row {}: found Inf/-Inf",
+                            row_idx + 1
+                        )));
+                    }
+                }
+                s.len()
+            }
+            TypedSexp::Integer(int_s) => {
+                let raw = int_s.as_slice();
+                let is_factor = int_s
+                    .get_attrib("levels")?
+                    .and_then(|lv| StringSexp::try_from(lv).ok())
+                    .is_some();
+                if policy == MissingPolicy::Omit
+                    && is_all_ref
+                    && !is_factor
+                    && raw.iter().any(|&v| is_r_na_int(v))
+                {
+                    need_row_preslice = true;
+                    need_owned_table = true;
+                }
+                raw.len()
+            }
+            TypedSexp::Logical(lgl_s) => {
+                let raw = lgl_s.as_slice_raw();
+                if policy == MissingPolicy::Omit && raw.iter().any(|&v| is_r_na_logical(v)) {
+                    if is_all_ref {
+                        need_row_preslice = true;
+                        need_owned_table = true;
+                    } else if cat_only_bool_cols.contains(raw_name) {
+                        need_owned_table = true;
+                    }
+                }
+                raw.len()
+            }
+            TypedSexp::String(str_s) => str_s.len(),
+            other => {
+                let ty = Sexp(other.into()).get_human_readable_type_name();
+                return Err(savvy::Error::new(format!(
+                    "unsupported column type `{ty}` in column `{raw_name}` (expected numeric, integer, logical, factor, or character)"
+                )));
+            }
+        };
+        if let Some(exp) = expected_rows {
+            if col_len != exp {
+                return Err(savvy::Error::new(format!(
+                    "column `{raw_name}` has length {col_len}, expected {exp}"
+                )));
+            }
+        } else {
+            expected_rows = Some(col_len);
+        }
+    }
+
+    let orig_nrows = expected_rows.unwrap_or(0);
+
+    // 3. Validate weights, offset, cluster, and time_ids up front against `orig_nrows`.
+    validate_weights_full_vector(&typed_weights, orig_nrows)?;
+    if let Some(ref o) = offset_vec {
+        if o.len() != orig_nrows {
+            return Err(savvy::Error::new(format!(
+                "`offset` length ({}) does not match row count ({orig_nrows})",
+                o.len()
+            )));
+        }
+    }
+
+    let vcov_lower = vcov_type.to_ascii_lowercase();
+    let lags_u = parse_opt_nonneg_usize(lags, "lags")?;
+    let is_cluster_vcov = matches!(
+        vcov_lower.as_str(),
+        "cluster"
+            | "clustered"
+            | "cl"
+            | "one_way_cluster"
+            | "one-way-cluster"
+            | "onewaycluster"
+            | "multi_way_cluster"
+            | "multi-way-cluster"
+            | "multiway_cluster"
+            | "multiwaycluster"
+            | "multiway"
+            | "twoway_cluster"
+            | "two_way_cluster"
+            | "two-way-cluster"
+    );
+    let force_multi_cluster = matches!(
+        vcov_lower.as_str(),
+        "multi_way_cluster"
+            | "multi-way-cluster"
+            | "multiway_cluster"
+            | "multiwaycluster"
+            | "multiway"
+            | "twoway_cluster"
+            | "two_way_cluster"
+            | "two-way-cluster"
+    );
+    let is_dk_vcov = matches!(
+        vcov_lower.as_str(),
+        "driscoll_kraay" | "driscoll-kraay" | "driscollkraay" | "dk"
+    );
+    let is_hac_vcov = matches!(
+        vcov_lower.as_str(),
+        "hac" | "nw" | "newey_west" | "newey-west"
+    );
+
+    let cluster_ways_opt: Option<Vec<Vec<Option<usize>>>> = if is_cluster_vcov {
+        let sexp = cluster.ok_or_else(|| {
+            savvy::Error::new(
+                "vcov = 'Cluster' requires a non-NULL `cluster` vector or list of vectors",
+            )
+        })?;
+        let ways = extract_cluster_ways_with_na(sexp, "cluster")?;
+        for (idx, w) in ways.iter().enumerate() {
+            if w.len() != orig_nrows {
+                return Err(savvy::Error::new(format!(
+                    "`cluster[[{}]]` length ({}) does not match row count ({orig_nrows})",
+                    idx + 1,
+                    w.len()
+                )));
+            }
+        }
+        Some(ways)
+    } else {
+        None
+    };
+
+    let dk_tids_opt: Option<Vec<Option<usize>>> = if is_dk_vcov {
+        let sexp = time_ids.filter(|s| !s.is_null()).ok_or_else(|| {
+            savvy::Error::new("vcov = 'DriscollKraay' requires a non-NULL `time_ids` period vector")
+        })?;
+        let tids = extract_time_ids_with_na(sexp, "time_ids")?;
+        if tids.len() != orig_nrows {
+            return Err(savvy::Error::new(format!(
+                "`time_ids` length ({}) does not match row count ({orig_nrows})",
+                tids.len()
+            )));
+        }
+        Some(tids)
+    } else {
+        None
+    };
+
+    // Check whether auxiliary vectors have NAs requiring listwise omission under `Omit`.
+    if policy == MissingPolicy::Omit {
+        if let Some(w) = typed_weights.as_slice() {
+            if w.iter().any(|v| v.is_nan()) {
+                need_row_preslice = true;
+                need_owned_table = true;
+            }
+        }
+        if let Some(ref o) = offset_vec {
+            if o.iter().any(|v| v.is_nan()) {
+                need_row_preslice = true;
+                need_owned_table = true;
+            }
+        }
+        if let Some(ref ways) = cluster_ways_opt {
+            if ways.iter().any(|w| w.iter().any(Option::is_none)) {
+                need_row_preslice = true;
+                need_owned_table = true;
+            }
+        }
+        if let Some(ref tids) = dk_tids_opt {
+            if tids.iter().any(Option::is_none) {
+                need_row_preslice = true;
+                need_owned_table = true;
+            }
+        }
+    }
+
+    // 4. Compute pre-slice mask `kept_rows` if needed.
+    let kept_rows_opt: Option<Vec<usize>> = if need_row_preslice {
+        let mut keep = vec![true; orig_nrows];
+        if let Some(w) = typed_weights.as_slice() {
+            for (i, &v) in w.iter().enumerate() {
+                if v.is_nan() {
+                    keep[i] = false;
+                }
+            }
+        }
+        if let Some(ref o) = offset_vec {
+            for (i, &v) in o.iter().enumerate() {
+                if v.is_nan() {
+                    keep[i] = false;
+                }
+            }
+        }
+        if let Some(ref ways) = cluster_ways_opt {
+            for w in ways {
+                for (i, v) in w.iter().enumerate() {
+                    if v.is_none() {
+                        keep[i] = false;
+                    }
+                }
+            }
+        }
+        if let Some(ref tids) = dk_tids_opt {
+            for (i, v) in tids.iter().enumerate() {
+                if v.is_none() {
+                    keep[i] = false;
+                }
+            }
+        }
+        for (raw_name, col_sexp) in df.iter() {
+            let is_all_ref = all_specs_have_dot || all_spec_ref.contains(raw_name);
+            if !is_all_ref {
+                continue;
+            }
+            match col_sexp.into_typed() {
+                TypedSexp::Integer(int_s) => {
+                    let is_factor = int_s
+                        .get_attrib("levels")?
+                        .and_then(|lv| StringSexp::try_from(lv).ok())
+                        .is_some();
+                    if !is_factor {
+                        for (i, &v) in int_s.as_slice().iter().enumerate() {
+                            if is_r_na_int(v) {
+                                keep[i] = false;
+                            }
+                        }
+                    }
+                }
+                TypedSexp::Logical(lgl_s) => {
+                    for (i, &v) in lgl_s.as_slice_raw().iter().enumerate() {
+                        if is_r_na_logical(v) {
+                            keep[i] = false;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let kept: Vec<usize> = keep
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &k)| k.then_some(i))
+            .collect();
+        if kept.len() < orig_nrows {
+            Some(kept)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let has_interior = kept_rows_opt
+        .as_deref()
+        .is_some_and(MissingPolicy::has_interior_omission);
+    if has_interior && is_hac_vcov {
+        return Err(savvy::Error::new(
+            "VcovKind::HAC is undefined when interior observations were omitted by MissingPolicy::Omit",
+        ));
+    }
+
+    // 5. Build final PanelVcovSpec, weights, offset on kept_rows (or full orig_nrows).
+    let vcov_spec = match vcov_lower.as_str() {
+        "ols" | "iid" | "classical" | "homoskedastic" | "nonrobust" | "unadjusted" => {
+            PanelVcovSpec::Homoskedastic
+        }
+        "hc0" => PanelVcovSpec::HC0,
+        "hc1" | "robust" | "heteroskedastic" => PanelVcovSpec::HC1,
+        "hc2" => PanelVcovSpec::HC2,
+        "hc3" => PanelVcovSpec::HC3,
+        "hc4" => PanelVcovSpec::HC4,
+        "hac" | "nw" | "newey_west" | "newey-west" => PanelVcovSpec::Hac {
+            kernel: parse_hac_kernel(hac_kernel)?,
+            lags: lags_u,
+        },
+        _ if is_cluster_vcov => {
+            let raw_ways = cluster_ways_opt.as_deref().ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'Cluster' requires a non-NULL `cluster` vector or list of vectors",
+                )
+            })?;
+            let mut ways = Vec::with_capacity(raw_ways.len());
+            for (idx, w) in raw_ways.iter().enumerate() {
+                let w_name = if raw_ways.len() == 1 {
+                    "cluster".to_owned()
+                } else {
+                    format!("cluster[[{}]]", idx + 1)
+                };
+                if let Some(ref kept) = kept_rows_opt {
+                    let sub: Vec<Option<usize>> = kept.iter().map(|&i| w[i]).collect();
+                    ways.push(unwrap_non_na_ids(&sub, Some(kept), &w_name)?);
+                } else {
+                    ways.push(unwrap_non_na_ids(w, None, &w_name)?);
+                }
+            }
+            if !force_multi_cluster && ways.len() == 1 {
+                PanelVcovSpec::OneWayCluster {
+                    clusters: ways.swap_remove(0),
+                    small_sample_correction,
+                }
+            } else {
+                PanelVcovSpec::MultiWayCluster {
+                    clusters: ways,
+                    small_sample_correction,
+                    clip_psd,
+                }
+            }
+        }
+        _ if is_dk_vcov => {
+            let raw_tids = dk_tids_opt.as_deref().ok_or_else(|| {
+                savvy::Error::new(
+                    "vcov = 'DriscollKraay' requires a non-NULL `time_ids` period vector",
+                )
+            })?;
+            let tids = if let Some(ref kept) = kept_rows_opt {
+                let sub: Vec<Option<usize>> = kept.iter().map(|&i| raw_tids[i]).collect();
+                unwrap_non_na_ids(&sub, Some(kept), "time_ids")?
+            } else {
+                unwrap_non_na_ids(raw_tids, None, "time_ids")?
+            };
+            PanelVcovSpec::DriscollKraay {
+                time_ids: tids,
+                lags: lags_u,
+            }
+        }
+        other => {
+            return Err(savvy::Error::new(format!(
+                "invalid panel vcov `{other}` (expected 'OLS', 'HC0', 'HC1', 'HC2', 'HC3', 'HC4', 'HAC', 'Cluster', 'MultiWayCluster', or 'DriscollKraay')"
+            )));
+        }
+    };
+
+    let final_weights = match &kept_rows_opt {
+        Some(kept) => typed_weights.select_rows(kept).map_err(so_err)?,
+        None => typed_weights,
+    };
+    let final_offset = match (&offset_vec, &kept_rows_opt) {
+        (Some(o), Some(kept)) => Some(kept.iter().map(|&i| o[i]).collect()),
+        (other, _) => other.clone(),
+    };
+
+    // 6. Fast path: zero-copy BorrowedRTable when no pre-slicing or special Logical encoding is needed.
+    if !need_owned_table {
+        let borrowed = extract_r_table(df, policy)?;
+        return Ok(PreparedFormulaPanel {
+            table: PanelFormulaTable::Borrowed(borrowed),
+            vcov_spec,
+            weights: final_weights,
+            offset: final_offset,
+            kept_rows: None,
+            orig_nrows,
+            has_interior: false,
+        });
+    }
+
+    // 7. Build owned Table on kept_rows (or 0..orig_nrows), preserving Bool/I64 types.
+    let row_indices: Vec<usize> = match &kept_rows_opt {
+        Some(kept) => kept.clone(),
+        None => (0..orig_nrows).collect(),
+    };
+    let mut cols: Vec<(String, OwnedColumn)> = Vec::with_capacity(df.len());
+    for (raw_name, col_sexp) in df.iter() {
+        let col = match col_sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                let s = r.as_slice();
+                OwnedColumn::F64(
+                    row_indices
+                        .iter()
+                        .map(|&i| if s[i].is_nan() { f64::NAN } else { s[i] })
+                        .collect(),
+                )
+            }
+            TypedSexp::Integer(int_s) => {
+                let raw = int_s.as_slice();
+                let levels_opt = int_s
+                    .get_attrib("levels")?
+                    .and_then(|lv| StringSexp::try_from(lv).ok());
+                if let Some(levels_sexp) = levels_opt {
+                    let mut levels = Vec::with_capacity(levels_sexp.len());
+                    for (idx, lv) in levels_sexp.iter().enumerate() {
+                        if lv.is_na() {
+                            return Err(savvy::Error::new(format!(
+                                "factor `{raw_name}` contains NA level label at 1-based level index {}",
+                                idx + 1
+                            )));
+                        }
+                        levels.push(lv.to_owned());
+                    }
+                    let n_levels = levels.len();
+                    let mut codes = Vec::with_capacity(row_indices.len());
+                    for &i in &row_indices {
+                        let v = raw[i];
+                        if is_r_na_int(v) {
+                            codes.push(-1_i32);
+                        } else if v >= 1 && usize::try_from(v - 1).is_ok_and(|u| u < n_levels) {
+                            codes.push(v - 1);
+                        } else {
+                            return Err(savvy::Error::new(format!(
+                                "factor `{raw_name}` has out-of-range code {v} at 1-based row {} for {n_levels} level(s)",
+                                i + 1
+                            )));
+                        }
+                    }
+                    OwnedColumn::Categorical { codes, levels }
+                } else if row_indices.iter().all(|&i| !is_r_na_int(raw[i])) {
+                    OwnedColumn::I64(row_indices.iter().map(|&i| i64::from(raw[i])).collect())
+                } else {
+                    OwnedColumn::F64(
+                        row_indices
+                            .iter()
+                            .map(|&i| {
+                                if is_r_na_int(raw[i]) {
+                                    f64::NAN
+                                } else {
+                                    f64::from(raw[i])
+                                }
+                            })
+                            .collect(),
+                    )
+                }
+            }
+            TypedSexp::Logical(lgl_s) => {
+                let raw = lgl_s.as_slice_raw();
+                if row_indices.iter().all(|&i| !is_r_na_logical(raw[i])) {
+                    OwnedColumn::Bool(row_indices.iter().map(|&i| raw[i] != 0).collect())
+                } else if cat_only_bool_cols.contains(raw_name) {
+                    let mut has_false = false;
+                    let mut has_true = false;
+                    for &i in &row_indices {
+                        if !is_r_na_logical(raw[i]) {
+                            if raw[i] != 0 {
+                                has_true = true;
+                            } else {
+                                has_false = true;
+                            }
+                        }
+                    }
+                    let mut levels = Vec::with_capacity(2);
+                    let mut false_code = -1_i32;
+                    let mut true_code = -1_i32;
+                    if has_false {
+                        false_code = levels.len() as i32;
+                        levels.push("false".to_owned());
+                    }
+                    if has_true {
+                        true_code = levels.len() as i32;
+                        levels.push("true".to_owned());
+                    }
+                    let codes: Vec<i32> = row_indices
+                        .iter()
+                        .map(|&i| {
+                            if is_r_na_logical(raw[i]) {
+                                -1_i32
+                            } else if raw[i] != 0 {
+                                true_code
+                            } else {
+                                false_code
+                            }
+                        })
+                        .collect();
+                    OwnedColumn::Categorical { codes, levels }
+                } else {
+                    OwnedColumn::F64(
+                        row_indices
+                            .iter()
+                            .map(|&i| {
+                                if is_r_na_logical(raw[i]) {
+                                    f64::NAN
+                                } else if raw[i] != 0 {
+                                    1.0
+                                } else {
+                                    0.0
+                                }
+                            })
+                            .collect(),
+                    )
+                }
+            }
+            TypedSexp::String(str_s) => {
+                let mut unique: BTreeSet<&str> = BTreeSet::new();
+                let all_items: Vec<Option<&str>> = str_s
+                    .iter()
+                    .map(|s| {
+                        if s.is_na() {
+                            None
+                        } else {
+                            unique.insert(s);
+                            Some(s)
+                        }
+                    })
+                    .collect();
+                let levels: Vec<String> = unique.iter().map(|&s| s.to_owned()).collect();
+                let code_map: BTreeMap<&str, i32> = unique
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, s)| (s, idx as i32))
+                    .collect();
+                let codes: Vec<i32> = row_indices
+                    .iter()
+                    .map(|&i| {
+                        all_items[i]
+                            .and_then(|s| code_map.get(s).copied())
+                            .unwrap_or(-1)
+                    })
+                    .collect();
+                OwnedColumn::Categorical { codes, levels }
+            }
+            _ => continue,
+        };
+        cols.push((raw_name.to_owned(), col));
+    }
+    let owned = Table::from_columns(cols).map_err(so_err)?;
+    Ok(PreparedFormulaPanel {
+        table: PanelFormulaTable::Owned(owned),
+        vcov_spec,
+        weights: final_weights,
+        offset: final_offset,
+        kept_rows: kept_rows_opt,
+        orig_nrows,
+        has_interior,
+    })
+}
+
+fn remap_feols_fit_rows(
+    fit: &mut FeOlsFit,
+    kept_rows: &[usize],
+    orig_nrows: usize,
+    has_interior: bool,
+) {
+    let mut full_mask = vec![false; orig_nrows];
+    for (&orig_i, &is_act) in kept_rows.iter().zip(fit.active_mask.iter()) {
+        full_mask[orig_i] = is_act;
+    }
+    fit.n_obs_input = orig_nrows;
+    fit.active_mask = full_mask;
+    fit.has_interior_omission = fit.has_interior_omission || has_interior;
+}
+
+fn remap_feglm_fit_rows(
+    fit: &mut FeGlmFit,
+    kept_rows: &[usize],
+    orig_nrows: usize,
+    has_interior: bool,
+) {
+    let mut full_mask = vec![false; orig_nrows];
+    for (&orig_i, &is_act) in kept_rows.iter().zip(fit.active_mask.iter()) {
+        full_mask[orig_i] = is_act;
+    }
+    fit.n_obs_input = orig_nrows;
+    fit.active_mask = full_mask;
+    fit.separated_rows = fit.separated_rows.iter().map(|&r| kept_rows[r]).collect();
+    fit.has_interior_omission = fit.has_interior_omission || has_interior;
+}
+
+fn feglm_crit_val(df_t: Option<f64>, level: f64) -> savvy::Result<f64> {
+    let alpha = level_to_alpha(level)?;
+    match df_t {
+        Some(df) if df.is_finite() && df > 0.0 => {
+            Ok(StudentT::new(df).map_err(so_err)?.isf(0.5 * alpha))
+        }
+        _ => Ok(norm_isf(0.5 * alpha)),
+    }
+}
+
+fn feglm_coef_table_r(fit: &FeGlmFit, level: f64) -> savvy::Result<Sexp> {
+    let crit = feglm_crit_val(fit.df_t, level)?;
+    let lower: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b - crit * se)
+        .collect();
+    let upper: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(fit.std_errors.iter())
+        .map(|(&b, &se)| b + crit * se)
+        .collect();
+
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(0, "term", OwnedStringSexp::try_from_slice(&fit.col_names)?)?;
+    out.set_name_and_value(
+        1,
+        "estimate",
+        OwnedRealSexp::try_from_slice(&fit.coefficients)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "std_error",
+        OwnedRealSexp::try_from_slice(&fit.std_errors)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "statistic",
+        OwnedRealSexp::try_from_slice(&fit.statistics)?,
+    )?;
+    out.set_name_and_value(4, "p_value", OwnedRealSexp::try_from_slice(&fit.p_values)?)?;
+    out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
+    out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
+    out.set_name_and_value(
+        7,
+        "vcov_kind",
+        OwnedStringSexp::try_from_scalar(fit.vcov_kind.to_string())?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "is_fixed_dispersion",
+        scalar_bool(fit.is_fixed_dispersion)?,
+    )?;
+    Ok(out.into())
+}
+
+fn feglm_confint_r(
+    fit: &FeGlmFit,
+    level: f64,
+    override_vcov: Option<(&Mat<f64>, Option<f64>)>,
+) -> savvy::Result<Sexp> {
+    let (se_owned, df_t): (Vec<f64>, Option<f64>) = match override_vcov {
+        Some((vmat, df)) => {
+            let ses: Vec<f64> = (0..vmat.nrows())
+                .map(|j| {
+                    if fit.aliased[j] {
+                        0.0
+                    } else {
+                        vmat[(j, j)].max(0.0).sqrt()
+                    }
+                })
+                .collect();
+            (ses, df)
+        }
+        None => (fit.std_errors.clone(), fit.df_t),
+    };
+    let crit = feglm_crit_val(df_t, level)?;
+    let lower: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(se_owned.iter())
+        .map(|(&b, &se)| b - crit * se)
+        .collect();
+    let upper: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .zip(se_owned.iter())
+        .map(|(&b, &se)| b + crit * se)
+        .collect();
+    confint_matrix(&fit.col_names, &lower, &upper, level)
+}
+
+fn feglm_residuals_r(fit: &FeGlmFit, rtype: &str) -> savvy::Result<Sexp> {
+    let slice = match rtype.to_ascii_lowercase().as_str() {
+        "deviance" => &fit.deviance_residuals,
+        "pearson" => &fit.pearson_residuals,
+        "working" => &fit.working_residuals,
+        other => {
+            return Err(savvy::Error::new(format!(
+                "invalid FE-GLM residual type `{other}` (expected 'deviance', 'pearson', or 'working')"
+            )));
+        }
+    };
+    Ok(OwnedRealSexp::try_from_slice(slice)?.into())
+}
+
+fn fill_feglm_diagnostics(out: &mut OwnedListSexp, fit: &FeGlmFit) -> savvy::Result<()> {
+    let sep_1based: Vec<i32> = fit
+        .separated_rows
+        .iter()
+        .map(|&idx| usize_to_i32(idx + 1))
+        .collect();
+    let fe_counts: Vec<i32> = fit
+        .fe_group_counts
+        .iter()
+        .map(|&c| usize_to_i32(c))
+        .collect();
+
+    out.set_name_and_value(
+        0,
+        "family",
+        OwnedStringSexp::try_from_scalar(format!("{:?}", fit.family))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "link",
+        OwnedStringSexp::try_from_scalar(format!("{:?}", fit.link))?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "nobs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_obs))?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "n_obs_input",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_obs_input))?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "n_obs_retained",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_obs_retained))?,
+    )?;
+    out.set_name_and_value(5, "n_eff", OwnedRealSexp::try_from_scalar(fit.n_eff)?)?;
+    out.set_name_and_value(
+        6,
+        "n_separated_dropped",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_separated_dropped))?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "separated_rows",
+        OwnedIntegerSexp::try_from_slice(&sep_1based)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "n_singletons_dropped",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_singletons_dropped))?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "active_mask",
+        OwnedLogicalSexp::try_from_slice(&fit.active_mask)?,
+    )?;
+    out.set_name_and_value(10, "aliased", named_bool_vec(&fit.aliased, &fit.col_names)?)?;
+    out.set_name_and_value(
+        11,
+        "rank",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.rank))?,
+    )?;
+    out.set_name_and_value(
+        12,
+        "absorbed_dof",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.absorbed_dof))?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "fe_group_counts",
+        OwnedIntegerSexp::try_from_slice(&fe_counts)?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "connected_components",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.connected_components))?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "df_resid",
+        OwnedRealSexp::try_from_scalar(fit.df_resid)?,
+    )?;
+    match fit.df_t {
+        Some(df) => out.set_name_and_value(16, "df_t", OwnedRealSexp::try_from_scalar(df)?)?,
+        None => out.set_name_and_value(16, "df_t", NullSexp)?,
+    }
+    out.set_name_and_value(
+        17,
+        "deviance",
+        OwnedRealSexp::try_from_scalar(fit.deviance)?,
+    )?;
+    out.set_name_and_value(
+        18,
+        "null_deviance",
+        OwnedRealSexp::try_from_scalar(fit.null_deviance)?,
+    )?;
+    out.set_name_and_value(
+        19,
+        "fe_null_deviance",
+        OwnedRealSexp::try_from_scalar(fit.fe_null_deviance)?,
+    )?;
+    out.set_name_and_value(
+        20,
+        "log_likelihood",
+        OwnedRealSexp::try_from_scalar(fit.log_likelihood)?,
+    )?;
+    out.set_name_and_value(21, "ll_null", OwnedRealSexp::try_from_scalar(fit.ll_null)?)?;
+    out.set_name_and_value(
+        22,
+        "ll_fe_null",
+        OwnedRealSexp::try_from_scalar(fit.ll_fe_null)?,
+    )?;
+    out.set_name_and_value(
+        23,
+        "mcfadden_r2",
+        OwnedRealSexp::try_from_scalar(fit.mcfadden_r2)?,
+    )?;
+    out.set_name_and_value(
+        24,
+        "within_pseudo_r2",
+        OwnedRealSexp::try_from_scalar(fit.within_pseudo_r2)?,
+    )?;
+    out.set_name_and_value(
+        25,
+        "squared_cor",
+        OwnedRealSexp::try_from_scalar(fit.squared_cor)?,
+    )?;
+    out.set_name_and_value(
+        26,
+        "pearson_chi2",
+        OwnedRealSexp::try_from_scalar(fit.pearson_chi2)?,
+    )?;
+    out.set_name_and_value(27, "scale", OwnedRealSexp::try_from_scalar(fit.scale)?)?;
+    out.set_name_and_value(
+        28,
+        "is_fixed_dispersion",
+        scalar_bool(fit.is_fixed_dispersion)?,
+    )?;
+    out.set_name_and_value(29, "aic", OwnedRealSexp::try_from_scalar(fit.aic)?)?;
+    out.set_name_and_value(30, "bic", OwnedRealSexp::try_from_scalar(fit.bic)?)?;
+    out.set_name_and_value(31, "converged", scalar_bool(fit.converged)?)?;
+    out.set_name_and_value(
+        32,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.iterations))?,
+    )?;
+    out.set_name_and_value(
+        33,
+        "vcov_kind",
+        OwnedStringSexp::try_from_scalar(fit.vcov_kind.to_string())?,
+    )?;
+    out.set_name_and_value(
+        34,
+        "weight_kind",
+        OwnedStringSexp::try_from_scalar(weight_kind_label(fit.weight_kind))?,
+    )?;
+    Ok(())
+}
+
+fn feglm_diagnostics_r(fit: &FeGlmFit) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(35, true)?;
+    fill_feglm_diagnostics(&mut out, fit)?;
+    Ok(out.into())
+}
+
+fn fenegbin_diagnostics_r(fit: &FeNegBinFit) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(40, true)?;
+    fill_feglm_diagnostics(&mut out, &fit.glm)?;
+    out.set_name_and_value(35, "alpha", OwnedRealSexp::try_from_scalar(fit.alpha)?)?;
+    out.set_name_and_value(36, "theta", OwnedRealSexp::try_from_scalar(fit.theta)?)?;
+    match fit.theta_std_error {
+        Some(se) => {
+            out.set_name_and_value(37, "theta_std_error", OwnedRealSexp::try_from_scalar(se)?)?
+        }
+        None => out.set_name_and_value(37, "theta_std_error", NullSexp)?,
+    }
+    out.set_name_and_value(38, "poisson_boundary", scalar_bool(fit.poisson_boundary)?)?;
+    out.set_name_and_value(
+        39,
+        "outer_iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.outer_iterations))?,
+    )?;
+    Ok(out.into())
+}
+
+fn ri_test_result_to_r(res: RiTestResult) -> savvy::Result<Sexp> {
+    let stat_label = match res.stat_kind {
+        RiStatKind::Coef => "coef",
+        RiStatKind::TStat => "t_stat",
+    };
+    let mut out = OwnedListSexp::new(11, true)?;
+    out.set_name_and_value(
+        0,
+        "observed_stat",
+        OwnedRealSexp::try_from_scalar(res.observed_stat)?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "observed_coef",
+        OwnedRealSexp::try_from_scalar(res.observed_coef)?,
+    )?;
+    out.set_name_and_value(2, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+    out.set_name_and_value(3, "mc_se", OwnedRealSexp::try_from_scalar(res.mc_se)?)?;
+    out.set_name_and_value(
+        4,
+        "p_value_ci",
+        OwnedRealSexp::try_from_slice([res.p_value_ci.0, res.p_value_ci.1])?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "n_reps_requested",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_reps_requested))?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "n_reps_valid",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_reps_valid))?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "n_degenerate_skipped",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_degenerate_skipped))?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "stat_kind",
+        OwnedStringSexp::try_from_scalar(stat_label)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "null_value",
+        OwnedRealSexp::try_from_scalar(res.null_value)?,
+    )?;
+    match res.draws {
+        Some(v) => out.set_name_and_value(10, "draws", OwnedRealSexp::try_from_slice(&v)?)?,
+        None => out.set_name_and_value(10, "draws", NullSexp)?,
+    }
+    Ok(out.into())
+}
+
+#[savvy]
+pub(crate) struct FeGlmHandle {
+    fit: FeGlmFit,
+}
+
+impl FeGlmHandle {
+    pub(crate) fn fit_ref(&self) -> &FeGlmFit {
+        &self.fit
+    }
+
+    pub(crate) fn fit_with_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<FeGlmFit> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.active_mask,
+            self.fit.n_obs,
+            self.fit.n_obs_input,
+            self.fit.has_interior_omission,
+        )?;
+        self.fit.with_vcov(&spec).map_err(so_err)
+    }
+}
+
+#[savvy]
+impl FeGlmHandle {
+    fn fit_formula(
+        formula: &str,
+        data: ListSexp,
+        family: &str,
+        nb_alpha: f64,
+        tweedie_power: f64,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        link: Option<&str>,
+        link_power: Option<f64>,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_feglm").map_err(so_err)?;
+        let fam = parse_glm_family_ext(
+            family,
+            validate_scalar_f64(nb_alpha, "nb_alpha")?,
+            validate_scalar_f64(tweedie_power, "tweedie_power")?,
+        )?;
+        let lk = resolve_glm_link(link, parse_opt_scalar_f64(link_power, "link_power")?)?;
+        let sm = parse_scale_method(scale_method)?;
+        let sep = parse_separation_check(separation_check)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let tol_v = validate_scalar_f64(tol, "tol")?;
+        let max_it = validate_positive_usize(max_iter, "max_iter")?;
+        let h_tol = validate_scalar_f64(hdfe_tol, "hdfe_tol")?;
+        let h_max = validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?;
+        let alpha = level_to_alpha(level)?;
+
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            false,
+            &MultiSplitMode::None,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            family: fam,
+            link: lk,
+            offset: prep.offset,
+            scale_method: sm,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: sep,
+            nested_fe_dof_adjust,
+            tol: tol_v,
+            max_iter: max_it,
+            hdfe_tol: h_tol,
+            hdfe_max_iter: h_max,
+            alpha,
+            col_names: None,
+        };
+        let mut fit = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                FeGlmModel::fit_formula(formula, &view, &cfg).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                FeGlmModel::fit_formula(formula, &t.as_view(), &cfg).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            remap_feglm_fit_rows(&mut fit, kept, prep.orig_nrows, prep.has_interior);
+        }
+        Ok(Self { fit })
+    }
+
+    fn fit_matrix(
+        y: RealSexp,
+        x: RealSexp,
+        fe_groups: ListSexp,
+        family: &str,
+        nb_alpha: f64,
+        tweedie_power: f64,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        link: Option<&str>,
+        link_power: Option<f64>,
+        offset: Option<RealSexp>,
+        col_names: Option<StringSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feglm_fit")
+            .map_err(so_err)?;
+        let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let n_rows = x_ref.nrows();
+        if y_vec.len() != n_rows {
+            return Err(savvy::Error::new(format!(
+                "`y` length ({}) does not match row count of `x` ({n_rows})",
+                y_vec.len()
+            )));
+        }
+        let mut missing_rows = vec![false; n_rows];
+        let fe_vecs =
+            extract_fe_list_for_policy(Some(fe_groups), n_rows, policy, &mut missing_rows)?;
+        let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+        let names =
+            opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
+        let fam = parse_glm_family_ext(
+            family,
+            validate_scalar_f64(nb_alpha, "nb_alpha")?,
+            validate_scalar_f64(tweedie_power, "tweedie_power")?,
+        )?;
+        let lk = resolve_glm_link(link, parse_opt_scalar_f64(link_power, "link_power")?)?;
+        let vcov_spec = build_panel_vcov_for_policy(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            n_rows,
+            policy,
+            &mut missing_rows,
+        )?;
+        for (i, &is_missing) in missing_rows.iter().enumerate() {
+            if is_missing {
+                y_vec[i] = f64::NAN;
+            }
+        }
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let cfg = FeGlmConfig {
+            family: fam,
+            link: lk,
+            offset: offset_vec,
+            scale_method: parse_scale_method(scale_method)?,
+            vcov: vcov_spec,
+            weights: typed_weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            col_names: names,
+        };
+        let fit = FeGlmModel::fit(&y_vec, x_ref, &fe_refs, &cfg).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn fit_poisson_formula(
+        formula: &str,
+        data: ListSexp,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fepois")
+            .map_err(so_err)?;
+        let sm = parse_scale_method(scale_method)?;
+        let sep = parse_separation_check(separation_check)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let tol_v = validate_scalar_f64(tol, "tol")?;
+        let max_it = validate_positive_usize(max_iter, "max_iter")?;
+        let h_tol = validate_scalar_f64(hdfe_tol, "hdfe_tol")?;
+        let h_max = validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?;
+        let alpha = level_to_alpha(level)?;
+
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            false,
+            &MultiSplitMode::None,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            offset: prep.offset,
+            scale_method: sm,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: sep,
+            nested_fe_dof_adjust,
+            tol: tol_v,
+            max_iter: max_it,
+            hdfe_tol: h_tol,
+            hdfe_max_iter: h_max,
+            alpha,
+            ..FeGlmConfig::default()
+        };
+        let mut fit = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                FePoissonModel::fit_formula(formula, &view, &cfg).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                FePoissonModel::fit_formula(formula, &t.as_view(), &cfg).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            remap_feglm_fit_rows(&mut fit, kept, prep.orig_nrows, prep.has_interior);
+        }
+        Ok(Self { fit })
+    }
+
+    fn fit_poisson_matrix(
+        y: RealSexp,
+        x: RealSexp,
+        fe_groups: ListSexp,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        offset: Option<RealSexp>,
+        col_names: Option<StringSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fepois_fit")
+            .map_err(so_err)?;
+        let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let n_rows = x_ref.nrows();
+        if y_vec.len() != n_rows {
+            return Err(savvy::Error::new(format!(
+                "`y` length ({}) does not match row count of `x` ({n_rows})",
+                y_vec.len()
+            )));
+        }
+        let mut missing_rows = vec![false; n_rows];
+        let fe_vecs =
+            extract_fe_list_for_policy(Some(fe_groups), n_rows, policy, &mut missing_rows)?;
+        let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+        let names =
+            opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
+        let vcov_spec = build_panel_vcov_for_policy(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            n_rows,
+            policy,
+            &mut missing_rows,
+        )?;
+        for (i, &is_missing) in missing_rows.iter().enumerate() {
+            if is_missing {
+                y_vec[i] = f64::NAN;
+            }
+        }
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let cfg = FeGlmConfig {
+            offset: offset_vec,
+            scale_method: parse_scale_method(scale_method)?,
+            vcov: vcov_spec,
+            weights: typed_weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            col_names: names,
+            ..FeGlmConfig::default()
+        };
+        let fit = FePoissonModel::fit(&y_vec, x_ref, &fe_refs, &cfg).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn coef(&self) -> savvy::Result<Sexp> {
+        named_real_vec(&self.fit.coefficients, &self.fit.col_names)
+    }
+
+    fn col_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(&self.fit.col_names)?.into())
+    }
+
+    fn aliased(&self) -> savvy::Result<Sexp> {
+        named_bool_vec(&self.fit.aliased, &self.fit.col_names)
+    }
+
+    fn vcov_matrix(&self) -> savvy::Result<Sexp> {
+        mat_to_r_matrix(
+            self.fit.vcov.as_ref(),
+            Some(&self.fit.col_names),
+            Some(&self.fit.col_names),
+        )
+    }
+
+    fn recompute_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.active_mask,
+            self.fit.n_obs,
+            self.fit.n_obs_input,
+            self.fit.has_interior_omission,
+        )?;
+        let (mat, _) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
+        mat_to_r_matrix(
+            mat.as_ref(),
+            Some(&self.fit.col_names),
+            Some(&self.fit.col_names),
+        )
+    }
+
+    fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
+        feglm_coef_table_r(&self.fit, level)
+    }
+
+    fn coef_table_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let updated = self.fit_with_vcov(
+            vcov,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            cluster,
+            time_ids,
+            lags,
+        )?;
+        feglm_coef_table_r(&updated, level)
+    }
+
+    fn confint(&self, level: f64) -> savvy::Result<Sexp> {
+        feglm_confint_r(&self.fit, level, None)
+    }
+
+    fn confint_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.active_mask,
+            self.fit.n_obs,
+            self.fit.n_obs_input,
+            self.fit.has_interior_omission,
+        )?;
+        let (mat, df_t) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
+        feglm_confint_r(&self.fit, level, Some((&mat, df_t)))
+    }
+
+    fn fitted(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.mu)?.into())
+    }
+
+    fn linear_predictors(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.eta)?.into())
+    }
+
+    fn fe_fitted(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.fe_fitted)?.into())
+    }
+
+    fn residuals(&self, rtype: &str) -> savvy::Result<Sexp> {
+        feglm_residuals_r(&self.fit, rtype)
+    }
+
+    fn diagnostics(&self) -> savvy::Result<Sexp> {
+        feglm_diagnostics_r(&self.fit)
+    }
+
+    fn summary_text(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.fit.summary().to_string())?.into())
+    }
+
+    fn wald_test(&self, r_mat: RealSexp, q_vec: RealSexp) -> savvy::Result<Sexp> {
+        let r_ref = real_matrix_as_mat_ref(&r_mat, "r_mat")?;
+        let q_s = validate_finite_real_slice("q_vec", q_vec.as_slice())?;
+        let ht = self.fit.wald_test(r_ref, q_s).map_err(so_err)?;
+        hypothesis_test_to_r(ht)
+    }
+}
+
+#[savvy]
+pub(crate) struct FeNegBinHandle {
+    fit: FeNegBinFit,
+}
+
+impl FeNegBinHandle {
+    pub(crate) fn fit_ref(&self) -> &FeNegBinFit {
+        &self.fit
+    }
+
+    pub(crate) fn fit_with_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<FeNegBinFit> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.glm.active_mask,
+            self.fit.glm.n_obs,
+            self.fit.glm.n_obs_input,
+            self.fit.glm.has_interior_omission,
+        )?;
+        self.fit.with_vcov(&spec).map_err(so_err)
+    }
+}
+
+#[savvy]
+impl FeNegBinHandle {
+    fn fit_formula(
+        formula: &str,
+        data: ListSexp,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fenegbin")
+            .map_err(so_err)?;
+        let sep = parse_separation_check(separation_check)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let tol_v = validate_scalar_f64(tol, "tol")?;
+        let max_it = validate_positive_usize(max_iter, "max_iter")?;
+        let h_tol = validate_scalar_f64(hdfe_tol, "hdfe_tol")?;
+        let h_max = validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?;
+        let alpha = level_to_alpha(level)?;
+
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            false,
+            &MultiSplitMode::None,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            offset: prep.offset,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: sep,
+            nested_fe_dof_adjust,
+            tol: tol_v,
+            max_iter: max_it,
+            hdfe_tol: h_tol,
+            hdfe_max_iter: h_max,
+            alpha,
+            ..FeGlmConfig::default()
+        };
+        let mut fit = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                FeNegBinModel::fit_formula(formula, &view, &cfg).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                FeNegBinModel::fit_formula(formula, &t.as_view(), &cfg).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            remap_feglm_fit_rows(&mut fit.glm, kept, prep.orig_nrows, prep.has_interior);
+        }
+        Ok(Self { fit })
+    }
+
+    fn fit_matrix(
+        y: RealSexp,
+        x: RealSexp,
+        fe_groups: ListSexp,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        offset: Option<RealSexp>,
+        col_names: Option<StringSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fenegbin_fit")
+            .map_err(so_err)?;
+        let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let n_rows = x_ref.nrows();
+        if y_vec.len() != n_rows {
+            return Err(savvy::Error::new(format!(
+                "`y` length ({}) does not match row count of `x` ({n_rows})",
+                y_vec.len()
+            )));
+        }
+        let mut missing_rows = vec![false; n_rows];
+        let fe_vecs =
+            extract_fe_list_for_policy(Some(fe_groups), n_rows, policy, &mut missing_rows)?;
+        let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+        let names =
+            opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
+        let vcov_spec = build_panel_vcov_for_policy(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            n_rows,
+            policy,
+            &mut missing_rows,
+        )?;
+        for (i, &is_missing) in missing_rows.iter().enumerate() {
+            if is_missing {
+                y_vec[i] = f64::NAN;
+            }
+        }
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let cfg = FeGlmConfig {
+            offset: offset_vec,
+            vcov: vcov_spec,
+            weights: typed_weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            col_names: names,
+            ..FeGlmConfig::default()
+        };
+        let fit = FeNegBinModel::fit(&y_vec, x_ref, &fe_refs, &cfg).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn coef(&self) -> savvy::Result<Sexp> {
+        named_real_vec(&self.fit.glm.coefficients, &self.fit.glm.col_names)
+    }
+
+    fn col_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(&self.fit.glm.col_names)?.into())
+    }
+
+    fn aliased(&self) -> savvy::Result<Sexp> {
+        named_bool_vec(&self.fit.glm.aliased, &self.fit.glm.col_names)
+    }
+
+    fn vcov_matrix(&self) -> savvy::Result<Sexp> {
+        mat_to_r_matrix(
+            self.fit.glm.vcov.as_ref(),
+            Some(&self.fit.glm.col_names),
+            Some(&self.fit.glm.col_names),
+        )
+    }
+
+    fn recompute_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.glm.active_mask,
+            self.fit.glm.n_obs,
+            self.fit.glm.n_obs_input,
+            self.fit.glm.has_interior_omission,
+        )?;
+        let (mat, _) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
+        mat_to_r_matrix(
+            mat.as_ref(),
+            Some(&self.fit.glm.col_names),
+            Some(&self.fit.glm.col_names),
+        )
+    }
+
+    fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
+        feglm_coef_table_r(&self.fit.glm, level)
+    }
+
+    fn coef_table_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let updated = self.fit_with_vcov(
+            vcov,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            cluster,
+            time_ids,
+            lags,
+        )?;
+        feglm_coef_table_r(&updated.glm, level)
+    }
+
+    fn confint(&self, level: f64) -> savvy::Result<Sexp> {
+        feglm_confint_r(&self.fit.glm, level, None)
+    }
+
+    fn confint_with_vcov(
+        &self,
+        level: f64,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let spec = build_panel_vcov_for_active_fit(
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            &self.fit.glm.active_mask,
+            self.fit.glm.n_obs,
+            self.fit.glm.n_obs_input,
+            self.fit.glm.has_interior_omission,
+        )?;
+        let (mat, df_t) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
+        feglm_confint_r(&self.fit.glm, level, Some((&mat, df_t)))
+    }
+
+    fn fitted(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.glm.mu)?.into())
+    }
+
+    fn linear_predictors(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.glm.eta)?.into())
+    }
+
+    fn fe_fitted(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.glm.fe_fitted)?.into())
+    }
+
+    fn residuals(&self, rtype: &str) -> savvy::Result<Sexp> {
+        feglm_residuals_r(&self.fit.glm, rtype)
+    }
+
+    fn diagnostics(&self) -> savvy::Result<Sexp> {
+        fenegbin_diagnostics_r(&self.fit)
+    }
+
+    fn summary_text(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.fit.summary().to_string())?.into())
+    }
+
+    fn wald_test(&self, r_mat: RealSexp, q_vec: RealSexp) -> savvy::Result<Sexp> {
+        let r_ref = real_matrix_as_mat_ref(&r_mat, "r_mat")?;
+        let q_s = validate_finite_real_slice("q_vec", q_vec.as_slice())?;
+        let ht = self.fit.wald_test(r_ref, q_s).map_err(so_err)?;
+        hypothesis_test_to_r(ht)
+    }
+}
+
+enum FixestMultiKind {
+    Ols(FixestMulti<FeOlsFit>),
+    Glm(FixestMulti<FeGlmFit>),
+    NegBin(FixestMulti<FeNegBinFit>),
+}
+
+#[savvy]
+struct FixestMultiHandle {
+    inner: FixestMultiKind,
+}
+
+impl FixestMultiHandle {
+    fn len_inner(&self) -> usize {
+        match &self.inner {
+            FixestMultiKind::Ols(m) => m.len(),
+            FixestMultiKind::Glm(m) => m.len(),
+            FixestMultiKind::NegBin(m) => m.len(),
+        }
+    }
+}
+
+#[savvy]
+impl FixestMultiHandle {
+    fn fit_feols(
+        formula: &str,
+        data: ListSexp,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        nested_fe_dof_adjust: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        split: Option<&str>,
+        fsplit: Option<&str>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feols_multi")
+            .map_err(so_err)?;
+        let split_mode = parse_multi_split_mode(split, fsplit)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            true,
+            &split_mode,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            None,
+        )?;
+        let cfg = FeOlsConfig {
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            nested_fe_dof_adjust,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            col_names: None,
+        };
+        let mut multi = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                feols_multi(formula, &view, &cfg, &split_mode).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                feols_multi(formula, &t.as_view(), &cfg, &split_mode).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            for (fit, sp_lbl) in multi.fits.iter_mut().zip(multi.split_labels.iter()) {
+                if sp_lbl.is_none() || sp_lbl.as_deref() == Some("Full sample") {
+                    remap_feols_fit_rows(fit, kept, prep.orig_nrows, prep.has_interior);
+                } else {
+                    fit.has_interior_omission = fit.has_interior_omission || prep.has_interior;
+                }
+            }
+        }
+        Ok(Self {
+            inner: FixestMultiKind::Ols(multi),
+        })
+    }
+
+    fn fit_feglm(
+        formula: &str,
+        data: ListSexp,
+        family: &str,
+        nb_alpha: f64,
+        tweedie_power: f64,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        split: Option<&str>,
+        fsplit: Option<&str>,
+        link: Option<&str>,
+        link_power: Option<f64>,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feglm_multi")
+            .map_err(so_err)?;
+        let split_mode = parse_multi_split_mode(split, fsplit)?;
+        let fam = parse_glm_family_ext(
+            family,
+            validate_scalar_f64(nb_alpha, "nb_alpha")?,
+            validate_scalar_f64(tweedie_power, "tweedie_power")?,
+        )?;
+        let lk = resolve_glm_link(link, parse_opt_scalar_f64(link_power, "link_power")?)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            true,
+            &split_mode,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            family: fam,
+            link: lk,
+            offset: prep.offset,
+            scale_method: parse_scale_method(scale_method)?,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            col_names: None,
+        };
+        let mut multi = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                feglm_multi(formula, &view, &cfg, &split_mode).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                feglm_multi(formula, &t.as_view(), &cfg, &split_mode).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            for (fit, sp_lbl) in multi.fits.iter_mut().zip(multi.split_labels.iter()) {
+                if sp_lbl.is_none() || sp_lbl.as_deref() == Some("Full sample") {
+                    remap_feglm_fit_rows(fit, kept, prep.orig_nrows, prep.has_interior);
+                } else {
+                    fit.has_interior_omission = fit.has_interior_omission || prep.has_interior;
+                }
+            }
+        }
+        Ok(Self {
+            inner: FixestMultiKind::Glm(multi),
+        })
+    }
+
+    fn fit_fepois(
+        formula: &str,
+        data: ListSexp,
+        scale_method: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        split: Option<&str>,
+        fsplit: Option<&str>,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fepois_multi")
+            .map_err(so_err)?;
+        let split_mode = parse_multi_split_mode(split, fsplit)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            true,
+            &split_mode,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            offset: prep.offset,
+            scale_method: parse_scale_method(scale_method)?,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            ..FeGlmConfig::default()
+        };
+        let mut multi = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                fepois_multi(formula, &view, &cfg, &split_mode).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                fepois_multi(formula, &t.as_view(), &cfg, &split_mode).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            for (fit, sp_lbl) in multi.fits.iter_mut().zip(multi.split_labels.iter()) {
+                if sp_lbl.is_none() || sp_lbl.as_deref() == Some("Full sample") {
+                    remap_feglm_fit_rows(fit, kept, prep.orig_nrows, prep.has_interior);
+                } else {
+                    fit.has_interior_omission = fit.has_interior_omission || prep.has_interior;
+                }
+            }
+        }
+        Ok(Self {
+            inner: FixestMultiKind::Glm(multi),
+        })
+    }
+
+    fn fit_fenegbin(
+        formula: &str,
+        data: ListSexp,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        separation_check: &str,
+        nested_fe_dof_adjust: bool,
+        tol: f64,
+        max_iter: i32,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        level: f64,
+        missing: &str,
+        split: Option<&str>,
+        fsplit: Option<&str>,
+        offset: Option<RealSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_fenegbin_multi")
+            .map_err(so_err)?;
+        let split_mode = parse_multi_split_mode(split, fsplit)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let offset_vec = extract_opt_offset(offset, policy)?;
+        let prep = prepare_formula_panel(
+            &data,
+            formula,
+            true,
+            &split_mode,
+            policy,
+            vcov,
+            cluster,
+            time_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+            typed_weights,
+            offset_vec,
+        )?;
+        let cfg = FeGlmConfig {
+            offset: prep.offset,
+            vcov: prep.vcov_spec,
+            weights: prep.weights,
+            missing: policy,
+            drop_singletons,
+            separation_check: parse_separation_check(separation_check)?,
+            nested_fe_dof_adjust,
+            tol: validate_scalar_f64(tol, "tol")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            alpha: level_to_alpha(level)?,
+            ..FeGlmConfig::default()
+        };
+        let mut multi = match &prep.table {
+            PanelFormulaTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                fenegbin_multi(formula, &view, &cfg, &split_mode).map_err(so_err)?
+            }
+            PanelFormulaTable::Owned(t) => {
+                fenegbin_multi(formula, &t.as_view(), &cfg, &split_mode).map_err(so_err)?
+            }
+        };
+        if let Some(ref kept) = prep.kept_rows {
+            for (fit, sp_lbl) in multi.fits.iter_mut().zip(multi.split_labels.iter()) {
+                if sp_lbl.is_none() || sp_lbl.as_deref() == Some("Full sample") {
+                    remap_feglm_fit_rows(&mut fit.glm, kept, prep.orig_nrows, prep.has_interior);
+                } else {
+                    fit.glm.has_interior_omission =
+                        fit.glm.has_interior_omission || prep.has_interior;
+                }
+            }
+        }
+        Ok(Self {
+            inner: FixestMultiKind::NegBin(multi),
+        })
+    }
+
+    fn kind(&self) -> savvy::Result<Sexp> {
+        let tag = match &self.inner {
+            FixestMultiKind::Ols(_) => "feols",
+            FixestMultiKind::Glm(_) => "feglm",
+            FixestMultiKind::NegBin(_) => "fenegbin",
+        };
+        Ok(OwnedStringSexp::try_from_scalar(tag)?.into())
+    }
+
+    fn len(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.len_inner()))?.into())
+    }
+
+    fn metadata(&self) -> savvy::Result<Sexp> {
+        struct FixestMultiMeta<'a> {
+            raw: &'a str,
+            names: &'a [String],
+            formulas: &'a [String],
+            lhs: &'a [String],
+            rhs: &'a [String],
+            fe: &'a [String],
+            splits: &'a [Option<String>],
+        }
+        let meta = match &self.inner {
+            FixestMultiKind::Ols(m) => FixestMultiMeta {
+                raw: &m.raw_formula,
+                names: &m.model_names,
+                formulas: &m.formulas,
+                lhs: &m.lhs_labels,
+                rhs: &m.rhs_step_labels,
+                fe: &m.fe_step_labels,
+                splits: &m.split_labels,
+            },
+            FixestMultiKind::Glm(m) => FixestMultiMeta {
+                raw: &m.raw_formula,
+                names: &m.model_names,
+                formulas: &m.formulas,
+                lhs: &m.lhs_labels,
+                rhs: &m.rhs_step_labels,
+                fe: &m.fe_step_labels,
+                splits: &m.split_labels,
+            },
+            FixestMultiKind::NegBin(m) => FixestMultiMeta {
+                raw: &m.raw_formula,
+                names: &m.model_names,
+                formulas: &m.formulas,
+                lhs: &m.lhs_labels,
+                rhs: &m.rhs_step_labels,
+                fe: &m.fe_step_labels,
+                splits: &m.split_labels,
+            },
+        };
+
+        let mut split_sexp = OwnedStringSexp::new(meta.splits.len())?;
+        for (i, sp) in meta.splits.iter().enumerate() {
+            match sp {
+                Some(s) => split_sexp.set_elt(i, s)?,
+                None => split_sexp.set_na(i)?,
+            }
+        }
+
+        let mut out = OwnedListSexp::new(7, true)?;
+        out.set_name_and_value(
+            0,
+            "raw_formula",
+            OwnedStringSexp::try_from_scalar(meta.raw)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "model_names",
+            OwnedStringSexp::try_from_slice(meta.names)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "formulas",
+            OwnedStringSexp::try_from_slice(meta.formulas)?,
+        )?;
+        out.set_name_and_value(3, "lhs_labels", OwnedStringSexp::try_from_slice(meta.lhs)?)?;
+        out.set_name_and_value(
+            4,
+            "rhs_step_labels",
+            OwnedStringSexp::try_from_slice(meta.rhs)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "fe_step_labels",
+            OwnedStringSexp::try_from_slice(meta.fe)?,
+        )?;
+        out.set_name_and_value(6, "split_labels", split_sexp)?;
+        Ok(out.into())
+    }
+
+    fn get_feols(&self, idx: i32) -> savvy::Result<FeolsHandle> {
+        let FixestMultiKind::Ols(m) = &self.inner else {
+            return Err(savvy::Error::new(
+                "FixestMultiHandle does not hold FE-OLS models",
+            ));
+        };
+        let i0 = validate_1based_index_scalar(idx, "idx", m.fits.len())?;
+        Ok(FeolsHandle {
+            fit: m.fits[i0].clone(),
+        })
+    }
+
+    fn get_feglm(&self, idx: i32) -> savvy::Result<FeGlmHandle> {
+        let FixestMultiKind::Glm(m) = &self.inner else {
+            return Err(savvy::Error::new(
+                "FixestMultiHandle does not hold FE-GLM/PPML models",
+            ));
+        };
+        let i0 = validate_1based_index_scalar(idx, "idx", m.fits.len())?;
+        Ok(FeGlmHandle {
+            fit: m.fits[i0].clone(),
+        })
+    }
+
+    fn get_fenegbin(&self, idx: i32) -> savvy::Result<FeNegBinHandle> {
+        let FixestMultiKind::NegBin(m) = &self.inner else {
+            return Err(savvy::Error::new(
+                "FixestMultiHandle does not hold FE-NegBin models",
+            ));
+        };
+        let i0 = validate_1based_index_scalar(idx, "idx", m.fits.len())?;
+        Ok(FeNegBinHandle {
+            fit: m.fits[i0].clone(),
+        })
+    }
+
+    fn etable(&self, fmt: &str) -> savvy::Result<Sexp> {
+        let table_fmt = parse_table_format(fmt)?;
+        let rendered = match &self.inner {
+            FixestMultiKind::Ols(m) => m.etable(table_fmt),
+            FixestMultiKind::Glm(m) => m.etable(table_fmt),
+            FixestMultiKind::NegBin(m) => m.etable(table_fmt),
+        }
+        .map_err(so_err)?;
+        Ok(OwnedStringSexp::try_from_scalar(rendered)?.into())
+    }
+}
+
+#[savvy]
+fn rs_panel_ritest_feols(
+    y: RealSexp,
+    x: RealSexp,
+    target_col: i32,
+    null_value: f64,
+    n_reps: i32,
+    seed: i32,
+    scheme: &str,
+    stat_kind: &str,
+    vcov: &str,
+    hac_kernel: &str,
+    small_sample_correction: bool,
+    clip_psd: bool,
+    drop_singletons: bool,
+    nested_fe_dof_adjust: bool,
+    hdfe_tol: f64,
+    hdfe_max_iter: i32,
+    level: f64,
+    missing: &str,
+    store_draws: bool,
+    fe_groups: Option<ListSexp>,
+    strata: Option<Sexp>,
+    perm_clusters: Option<Sexp>,
+    cluster: Option<Sexp>,
+    time_ids: Option<Sexp>,
+    lags: Option<i32>,
+    weights: Option<RealSexp>,
+    weight_type: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let policy = parse_missing_policy(missing)?;
+    policy
+        .validate_for_estimation("so_ritest_feols")
+        .map_err(so_err)?;
+    let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+    let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+    let x_ref = x_mat.as_mat_ref();
+    let n_rows = x_ref.nrows();
+    if y_vec.len() != n_rows {
+        return Err(savvy::Error::new(format!(
+            "`y` length ({}) does not match row count of `x` ({n_rows})",
+            y_vec.len()
+        )));
+    }
+    let target_0 = validate_1based_index_scalar(target_col, "target_col", x_ref.ncols())?;
+    let mut missing_rows = vec![false; n_rows];
+    let fe_vecs = extract_fe_list_for_policy(fe_groups, n_rows, policy, &mut missing_rows)?;
+    let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
+    let vcov_spec = build_panel_vcov_for_policy(
+        vcov,
+        cluster,
+        time_ids,
+        lags,
+        hac_kernel,
+        small_sample_correction,
+        clip_psd,
+        n_rows,
+        policy,
+        &mut missing_rows,
+    )?;
+    let ri_scheme = parse_ri_scheme_for_policy(
+        scheme,
+        strata,
+        perm_clusters,
+        n_rows,
+        policy,
+        &mut missing_rows,
+    )?;
+    for (i, &is_missing) in missing_rows.iter().enumerate() {
+        if is_missing {
+            y_vec[i] = f64::NAN;
+        }
+    }
+    let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+    let cfg = RiTestConfig {
+        target_col: target_0,
+        null_value: validate_scalar_f64(null_value, "null_value")?,
+        n_reps: validate_positive_usize(n_reps, "n_reps")?,
+        seed: validate_seed(seed)?,
+        scheme: ri_scheme,
+        stat_kind: parse_ri_stat_kind(stat_kind)?,
+        vcov: vcov_spec,
+        weights: typed_weights,
+        missing: policy,
+        drop_singletons,
+        nested_fe_dof_adjust,
+        hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+        hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+        alpha: level_to_alpha(level)?,
+        store_draws,
+    };
+    let res = ritest_feols(&y_vec, x_ref, &fe_refs, &cfg).map_err(so_err)?;
+    ri_test_result_to_r(res)
+}
+
+#[savvy]
+fn rs_panel_ritest_ols(
+    y: RealSexp,
+    x: RealSexp,
+    target_col: i32,
+    null_value: f64,
+    n_reps: i32,
+    seed: i32,
+    scheme: &str,
+    stat_kind: &str,
+    vcov: &str,
+    hac_kernel: &str,
+    small_sample_correction: bool,
+    clip_psd: bool,
+    level: f64,
+    missing: &str,
+    store_draws: bool,
+    strata: Option<Sexp>,
+    perm_clusters: Option<Sexp>,
+    cluster: Option<Sexp>,
+    time_ids: Option<Sexp>,
+    lags: Option<i32>,
+    weights: Option<RealSexp>,
+    weight_type: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let policy = parse_missing_policy(missing)?;
+    policy
+        .validate_for_estimation("so_ritest_ols")
+        .map_err(so_err)?;
+    let mut y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+    let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+    let x_ref = x_mat.as_mat_ref();
+    let n_rows = x_ref.nrows();
+    if y_vec.len() != n_rows {
+        return Err(savvy::Error::new(format!(
+            "`y` length ({}) does not match row count of `x` ({n_rows})",
+            y_vec.len()
+        )));
+    }
+    let target_0 = validate_1based_index_scalar(target_col, "target_col", x_ref.ncols())?;
+    let mut missing_rows = vec![false; n_rows];
+    let vcov_spec = build_panel_vcov_for_policy(
+        vcov,
+        cluster,
+        time_ids,
+        lags,
+        hac_kernel,
+        small_sample_correction,
+        clip_psd,
+        n_rows,
+        policy,
+        &mut missing_rows,
+    )?;
+    let ri_scheme = parse_ri_scheme_for_policy(
+        scheme,
+        strata,
+        perm_clusters,
+        n_rows,
+        policy,
+        &mut missing_rows,
+    )?;
+    for (i, &is_missing) in missing_rows.iter().enumerate() {
+        if is_missing {
+            y_vec[i] = f64::NAN;
+        }
+    }
+    let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+    let cfg = RiTestConfig {
+        target_col: target_0,
+        null_value: validate_scalar_f64(null_value, "null_value")?,
+        n_reps: validate_positive_usize(n_reps, "n_reps")?,
+        seed: validate_seed(seed)?,
+        scheme: ri_scheme,
+        stat_kind: parse_ri_stat_kind(stat_kind)?,
+        vcov: vcov_spec,
+        weights: typed_weights,
+        missing: policy,
+        alpha: level_to_alpha(level)?,
+        store_draws,
+        ..RiTestConfig::default()
+    };
+    let res = ritest_ols(&y_vec, x_ref, &cfg).map_err(so_err)?;
+    ri_test_result_to_r(res)
+}
+
+#[cfg(test)]
+mod wave_a3_tests {
+    use super::*;
+
+    #[test]
+    fn parse_wave_a3_enum_options() {
+        assert_eq!(
+            parse_separation_check("none").ok(),
+            Some(SeparationCheck::None)
+        );
+        assert_eq!(
+            parse_separation_check("fe_only").ok(),
+            Some(SeparationCheck::FeOnly)
+        );
+        assert_eq!(
+            parse_separation_check("fe_and_relu").ok(),
+            Some(SeparationCheck::FeAndReLu)
+        );
+        assert!(parse_separation_check("bogus").is_err());
+
+        assert_eq!(
+            parse_multi_split_mode(None, None).ok(),
+            Some(MultiSplitMode::None)
+        );
+        assert_eq!(
+            parse_multi_split_mode(Some("grp"), None).ok(),
+            Some(MultiSplitMode::Split("grp".to_owned()))
+        );
+        assert_eq!(
+            parse_multi_split_mode(None, Some("grp")).ok(),
+            Some(MultiSplitMode::FSplit("grp".to_owned()))
+        );
+        assert!(parse_multi_split_mode(Some("a"), Some("b")).is_err());
+        assert!(parse_multi_split_mode(Some(""), None).is_err());
+
+        assert_eq!(parse_ri_stat_kind("coef").ok(), Some(RiStatKind::Coef));
+        assert_eq!(parse_ri_stat_kind("t_stat").ok(), Some(RiStatKind::TStat));
+        assert!(parse_ri_stat_kind("bogus").is_err());
+    }
 }

@@ -12,9 +12,11 @@ use so_core::{
 };
 use so_learners::{ClassifierFactory, LearnerSpec, RegressorFactory};
 use so_linalg::MatRef;
-use so_reg::{GlmFamily, GlmLink};
+use so_reg::{GlmFamily, GlmLink, ScaleMethod};
 
-use crate::na_bridge::{extract_real_vec_for_policy, validate_finite_real_slice};
+use crate::na_bridge::{
+    extract_real_vec_for_policy, validate_finite_real_slice, validate_scalar_f64,
+};
 
 /// Convert a native [`SoError`] into a `savvy::Error` (surfaced cleanly via `Rf_errorcall`).
 pub(crate) fn so_err(err: SoError) -> savvy::Error {
@@ -274,9 +276,36 @@ pub(crate) fn resolve_glm_link(
     }
 }
 
+/// Parse a GLM dispersion scale method (`"auto"`, `"pearson"`, `"deviance"`, or positive numeric string).
+pub(crate) fn parse_scale_method(name: &str) -> savvy::Result<ScaleMethod> {
+    match name.to_ascii_lowercase().as_str() {
+        "auto" => Ok(ScaleMethod::Auto),
+        "pearson" | "x2" => Ok(ScaleMethod::Pearson),
+        "deviance" | "dev" => Ok(ScaleMethod::Deviance),
+        other => {
+            if let Ok(val) = other.parse::<f64>() {
+                let v = validate_scalar_f64(val, "scale_method")?;
+                return Ok(ScaleMethod::Fixed(v));
+            }
+            Err(savvy::Error::new(format!(
+                "invalid scale_method `{other}` (expected 'auto', 'pearson', 'deviance', or numeric string)"
+            )))
+        }
+    }
+}
+
 /// Convert a slice of `f64` into a named R `numeric` vector.
 pub(crate) fn named_real_vec(values: &[f64], names: &[String]) -> savvy::Result<Sexp> {
     let mut out = OwnedRealSexp::try_from_slice(values)?;
+    if names.len() == values.len() {
+        out.set_names(names)?;
+    }
+    Ok(out.into())
+}
+
+/// Convert a slice of `bool` into a named R `logical` vector.
+pub(crate) fn named_bool_vec(values: &[bool], names: &[String]) -> savvy::Result<Sexp> {
+    let mut out = OwnedLogicalSexp::try_from_slice(values)?;
     if names.len() == values.len() {
         out.set_names(names)?;
     }

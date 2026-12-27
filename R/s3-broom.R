@@ -10,7 +10,12 @@ tidy.so_fit <- function(
   lags = NULL,
   ...
 ) {
+  ci_flag <- ensure_scalar_bool(conf.int, "conf.int")
+  dots <- list(...)
   if (inherits(x, "so_penalized")) {
+    if (!is.null(vcov) || !is.null(cluster) || !is.null(lags) || length(dots) > 0L) {
+      stop("Post-fit VCOV overrides are not supported for penalized regression models.", call. = FALSE)
+    }
     b <- coef(x)
     return(data.frame(
       term = names(b),
@@ -20,8 +25,61 @@ tidy.so_fit <- function(
   }
 
   ct <- if (inherits(x, "so_ols")) {
-    x$.handle$coef_table(conf.level, vcov, as_opt_int(lags, "lags"), cluster)
+    ssc_arg <- dots$small_sample_correction
+    dots$small_sample_correction <- NULL
+    if (length(dots) > 0L) {
+      stop(
+        sprintf(
+          "Unsupported argument(s) in `tidy()`: %s.",
+          paste(names(dots), collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+    x$.handle$coef_table(
+      conf.level,
+      vcov,
+      as_opt_int(lags, "lags"),
+      cluster,
+      as_opt_bool(ssc_arg, "small_sample_correction")
+    )
+  } else if (inherits(x, c("so_feols", "so_feglm", "so_fenegbin"))) {
+    ssc_arg <- dots$small_sample_correction
+    dots$small_sample_correction <- NULL
+    spec <- parse_post_fit_panel_vcov_args(
+      x,
+      vcov_type = vcov,
+      cluster = cluster,
+      lags = lags,
+      small_sample_correction = ssc_arg,
+      dots = dots,
+      caller = "tidy()",
+      type_arg_name = "vcov"
+    )
+    if (is.null(spec)) {
+      x$.handle$coef_table(conf.level)
+    } else {
+      x$.handle$coef_table_with_vcov(
+        conf.level,
+        spec$vcov,
+        spec$hac_kernel,
+        spec$ssc,
+        spec$clip_psd,
+        spec$cluster,
+        spec$time_ids,
+        spec$lags
+      )
+    }
   } else {
+    if (!is.null(vcov) || !is.null(cluster) || !is.null(lags) || length(dots) > 0L) {
+      stop(
+        sprintf(
+          "Post-fit `tidy()` VCOV overrides are not supported for objects of class `%s`; specify `vcov` when fitting the model.",
+          class(x)[1L]
+        ),
+        call. = FALSE
+      )
+    }
     x$.handle$coef_table(conf.level)
   }
 
@@ -33,7 +91,7 @@ tidy.so_fit <- function(
     p.value = ct$p_value,
     stringsAsFactors = FALSE
   )
-  if (isTRUE(conf.int)) {
+  if (ci_flag) {
     df$conf.low <- ct$conf_low
     df$conf.high <- ct$conf_high
   }
@@ -82,6 +140,54 @@ glance.so_fit <- function(x, ...) {
       df.residual = diag$df_resid,
       absorbed.dof = diag$absorbed_dof,
       nobs = diag$nobs,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_feglm")) {
+    return(data.frame(
+      family = diag$family,
+      link = diag$link,
+      null.deviance = diag$null_deviance,
+      fe.null.deviance = diag$fe_null_deviance,
+      deviance = diag$deviance,
+      logLik = diag$log_likelihood,
+      AIC = diag$aic,
+      BIC = diag$bic,
+      mcfadden.r2 = diag$mcfadden_r2,
+      within.pseudo.r2 = diag$within_pseudo_r2,
+      squared.cor = diag$squared_cor,
+      scale = diag$scale,
+      df.residual = diag$df_resid,
+      absorbed.dof = diag$absorbed_dof,
+      n.separated.dropped = diag$n_separated_dropped,
+      n.singletons.dropped = diag$n_singletons_dropped,
+      nobs = diag$nobs,
+      converged = diag$converged,
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (inherits(x, "so_fenegbin")) {
+    return(data.frame(
+      alpha = diag$alpha,
+      theta = diag$theta,
+      theta.std.error = if (is.null(diag$theta_std_error)) NA_real_ else diag$theta_std_error,
+      poisson.boundary = diag$poisson_boundary,
+      outer.iterations = diag$outer_iterations,
+      null.deviance = diag$null_deviance,
+      fe.null.deviance = diag$fe_null_deviance,
+      deviance = diag$deviance,
+      logLik = diag$log_likelihood,
+      AIC = diag$aic,
+      BIC = diag$bic,
+      mcfadden.r2 = diag$mcfadden_r2,
+      within.pseudo.r2 = diag$within_pseudo_r2,
+      squared.cor = diag$squared_cor,
+      df.residual = diag$df_resid,
+      absorbed.dof = diag$absorbed_dof,
+      n.separated.dropped = diag$n_separated_dropped,
+      n.singletons.dropped = diag$n_singletons_dropped,
+      nobs = diag$nobs,
+      converged = diag$converged,
       stringsAsFactors = FALSE
     ))
   }

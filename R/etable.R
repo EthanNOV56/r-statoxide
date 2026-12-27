@@ -4,14 +4,17 @@
 #'
 #' Aligns parameter estimates, significance stars, uncertainty sub-rows,
 #' absorbed fixed-effects rows, and model-fit diagnostics across one or more
-#' fitted StatOxide models (`so_ols`, `so_glm`, `so_feols`, `so_iv`, `so_cox`,
-#' `so_aft`), delegating directly to `so_core::table::etable` with zero
-#' duplicated formatting logic.
+#' fitted StatOxide models (`so_ols`, `so_glm`, `so_feols`, `so_feglm`,
+#' `so_fepois`, `so_fenegbin`, `so_fixest_multi`, `so_iv`, `so_cox`, `so_aft`),
+#' delegating directly to `so_core::table::etable` with zero duplicated
+#' formatting logic.
 #'
-#' @param models A fitted StatOxide model (`so_fit`) or a list of fitted
-#'   StatOxide models (`so_ols`, `so_glm`, `so_feols`, `so_iv`, `so_cox`,
-#'   `so_aft`). When `models` is a named list and `names` is `NULL`, list names
-#'   are used as column headers.
+#' @param models A fitted StatOxide model (`so_fit`), a `so_fixest_multi`
+#'   collection, or a list of fitted StatOxide models (`so_ols`, `so_glm`,
+#'   `so_feols`, `so_feglm`, `so_fepois`, `so_fenegbin`, `so_fixest_multi`,
+#'   `so_iv`, `so_cox`, `so_aft`). When `models` is a named list (or a
+#'   `so_fixest_multi` collection) and `names` is `NULL`, those names are used
+#'   as column headers.
 #' @param names Optional character vector of custom column header labels
 #'   matching `length(models)`.
 #' @param title Optional scalar character table title / caption.
@@ -121,22 +124,53 @@ so_etable <- function(
     }
   }
 
-  if (inherits(models, "so_fit")) {
+  if (inherits(models, "so_fixest_multi")) {
+    model_list <- models$models
+    if (is.null(names) && length(models$model_names) == length(model_list)) {
+      names <- as.character(models$model_names)
+    }
+  } else if (inherits(models, "so_fit")) {
     model_list <- list(models)
   } else if (is.list(models)) {
-    model_list <- models
-    if (
-      is.null(names) &&
-        length(model_list) > 0L &&
-        !is.null(base::names(models)) &&
-        all(nzchar(base::names(models))) &&
-        !anyNA(base::names(models))
-    ) {
-      names <- as.character(base::names(models))
+    raw_names <- base::names(models)
+    has_multi_elem <- any(vapply(models, inherits, logical(1L), what = "so_fixest_multi"))
+    if (has_multi_elem) {
+      model_list <- list()
+      auto_names <- character(0L)
+      all_named <- TRUE
+      for (i in seq_along(models)) {
+        elem <- models[[i]]
+        if (inherits(elem, "so_fixest_multi")) {
+          model_list <- c(model_list, elem$models)
+          auto_names <- c(auto_names, as.character(elem$model_names))
+        } else {
+          model_list <- c(model_list, list(elem))
+          nm_i <- if (!is.null(raw_names)) raw_names[i] else ""
+          if (!nzchar(nm_i) || is.na(nm_i)) {
+            all_named <- FALSE
+          } else {
+            auto_names <- c(auto_names, nm_i)
+          }
+        }
+      }
+      if (is.null(names) && all_named && length(auto_names) == length(model_list)) {
+        names <- auto_names
+      }
+    } else {
+      model_list <- models
+      if (
+        is.null(names) &&
+          length(model_list) > 0L &&
+          !is.null(raw_names) &&
+          all(nzchar(raw_names)) &&
+          !anyNA(raw_names)
+      ) {
+        names <- as.character(raw_names)
+      }
     }
   } else {
     stop(
-      "`models` must be a fitted `so_fit` model or a list of fitted `so_fit` models.",
+      "`models` must be a fitted `so_fit` model, a `so_fixest_multi` collection, or a list of fitted models.",
       call. = FALSE
     )
   }
@@ -150,6 +184,10 @@ so_etable <- function(
       builder$push_glm(m$.handle)
     } else if (inherits(m, "so_feols")) {
       builder$push_feols(m$.handle)
+    } else if (inherits(m, "so_feglm")) {
+      builder$push_feglm(m$.handle)
+    } else if (inherits(m, "so_fenegbin")) {
+      builder$push_fenegbin(m$.handle)
     } else if (inherits(m, "so_iv")) {
       builder$push_iv(m$.handle)
     } else if (inherits(m, "so_cox")) {
@@ -159,7 +197,7 @@ so_etable <- function(
     } else {
       stop(
         sprintf(
-          "`models[[%d]]` has unsupported class `%s`; expected so_ols, so_glm, so_feols, so_iv, so_cox, or so_aft.",
+          "`models[[%d]]` has unsupported class `%s`; expected so_ols, so_glm, so_feols, so_feglm, so_fepois, so_fenegbin, so_iv, so_cox, or so_aft.",
           i,
           paste(class(m), collapse = "/")
         ),

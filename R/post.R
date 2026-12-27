@@ -147,10 +147,34 @@ as_post_target <- function(model, allow_post = FALSE, vcov = NULL, dots = list()
       lags_int
     ))
   }
+  if (inherits(model, "so_feglm")) {
+    return(PostTargetHandle$from_feglm(
+      model$.handle,
+      vcov_chr,
+      hac_chr,
+      ssc_bool,
+      clip_bool,
+      dots$cluster,
+      dots$time_ids,
+      lags_int
+    ))
+  }
+  if (inherits(model, "so_fenegbin")) {
+    return(PostTargetHandle$from_fenegbin(
+      model$.handle,
+      vcov_chr,
+      hac_chr,
+      ssc_bool,
+      clip_bool,
+      dots$cluster,
+      dots$time_ids,
+      lags_int
+    ))
+  }
   if (!is.null(vcov_chr)) {
     stop(
       sprintf(
-        "`vcov` override in post-estimation is only supported for `so_ols` and `so_feols` (got `%s`); specify `vcov` when fitting the model.",
+        "`vcov` override in post-estimation is only supported for `so_ols`, `so_feols`, `so_feglm`, `so_fepois`, and `so_fenegbin` (got `%s`); specify `vcov` when fitting the model.",
         paste(class(model), collapse = "/")
       ),
       call. = FALSE
@@ -172,9 +196,9 @@ as_post_target <- function(model, allow_post = FALSE, vcov = NULL, dots = list()
     return(PostTargetHandle$from_post(model$.handle))
   }
   expected <- if (allow_post) {
-    "so_ols, so_glm, so_feols, so_iv, so_cox, so_aft, or so_post_result"
+    "so_ols, so_glm, so_feols, so_feglm, so_fepois, so_fenegbin, so_iv, so_cox, so_aft, or so_post_result"
   } else {
-    "so_ols, so_glm, so_feols, so_iv, so_cox, or so_aft"
+    "so_ols, so_glm, so_feols, so_feglm, so_fepois, so_fenegbin, so_iv, so_cox, or so_aft"
   }
   stop(
     sprintf(

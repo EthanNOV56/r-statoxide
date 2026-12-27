@@ -32,7 +32,7 @@ use so_infer::{
     HypothesisResult, HypothesisTarget, InferenceDist, PostOptions, PostResult, PredictScale,
     SlopeKind, VariableShift, VarianceScope,
 };
-use so_panel::{FeOlsFit, IvFit};
+use so_panel::{FeGlmFit, FeNegBinFit, FeOlsFit, IvFit};
 use so_reg::{GlmFit, LinearFit};
 use so_survival::{AftFit, CoxPhFit};
 
@@ -40,7 +40,7 @@ use crate::convert::{
     conf_ints_to_r_matrix, extract_opt_weights, mat_to_r_matrix, named_real_vec, so_err,
     usize_to_i32, weight_kind_label,
 };
-use crate::modules::panel::{FeolsHandle, IvHandle};
+use crate::modules::panel::{FeGlmHandle, FeNegBinHandle, FeolsHandle, IvHandle};
 use crate::modules::reg::{GlmHandle, OlsHandle};
 use crate::modules::survival::{AftHandle, CoxPhHandle};
 use crate::na_bridge::{
@@ -56,6 +56,8 @@ enum PostTargetInner {
     Linear(Box<LinearFit>),
     Glm(Box<GlmFit>),
     FeOls(Box<FeOlsFit>),
+    FeGlm(Box<FeGlmFit>),
+    FeNegBin(Box<FeNegBinFit>),
     Iv(Box<IvFit>),
     CoxPh(Box<CoxPhFit>),
     Aft(Box<AftFit>),
@@ -68,6 +70,8 @@ impl PostTargetInner {
             Self::Linear(f) => Ok(f.as_ref()),
             Self::Glm(f) => Ok(f.as_ref()),
             Self::FeOls(f) => Ok(f.as_ref()),
+            Self::FeGlm(f) => Ok(f.as_ref()),
+            Self::FeNegBin(f) => Ok(f.as_ref()),
             Self::Iv(f) => Ok(f.as_ref()),
             Self::CoxPh(f) => Ok(f.as_ref()),
             Self::Aft(f) => Ok(f.as_ref()),
@@ -82,6 +86,8 @@ impl PostTargetInner {
             Self::Linear(f) => f.as_ref(),
             Self::Glm(f) => f.as_ref(),
             Self::FeOls(f) => f.as_ref(),
+            Self::FeGlm(f) => f.as_ref(),
+            Self::FeNegBin(f) => f.as_ref(),
             Self::Iv(f) => f.as_ref(),
             Self::CoxPh(f) => f.as_ref(),
             Self::Aft(f) => f.as_ref(),
@@ -2208,6 +2214,60 @@ impl PostTargetHandle {
         };
         Ok(Self {
             inner: PostTargetInner::FeOls(Box::new(fit)),
+        })
+    }
+
+    fn from_feglm(
+        handle: &FeGlmHandle,
+        vcov: Option<&str>,
+        hac_kernel: Option<&str>,
+        small_sample_correction: Option<bool>,
+        clip_psd: Option<bool>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Self> {
+        let fit = match vcov {
+            Some(vt) => handle.fit_with_vcov(
+                vt,
+                hac_kernel.unwrap_or("bartlett"),
+                small_sample_correction.unwrap_or(true),
+                clip_psd.unwrap_or(true),
+                cluster,
+                time_ids,
+                lags,
+            )?,
+            None => handle.fit_ref().clone(),
+        };
+        Ok(Self {
+            inner: PostTargetInner::FeGlm(Box::new(fit)),
+        })
+    }
+
+    fn from_fenegbin(
+        handle: &FeNegBinHandle,
+        vcov: Option<&str>,
+        hac_kernel: Option<&str>,
+        small_sample_correction: Option<bool>,
+        clip_psd: Option<bool>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Self> {
+        let fit = match vcov {
+            Some(vt) => handle.fit_with_vcov(
+                vt,
+                hac_kernel.unwrap_or("bartlett"),
+                small_sample_correction.unwrap_or(true),
+                clip_psd.unwrap_or(true),
+                cluster,
+                time_ids,
+                lags,
+            )?,
+            None => handle.fit_ref().clone(),
+        };
+        Ok(Self {
+            inner: PostTargetInner::FeNegBin(Box::new(fit)),
         })
     }
 
