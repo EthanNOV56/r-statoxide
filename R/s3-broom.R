@@ -85,6 +85,21 @@ glance.so_fit <- function(x, ...) {
       stringsAsFactors = FALSE
     ))
   }
+  if (inherits(x, "so_iv")) {
+    return(data.frame(
+      r.squared = diag$r_squared,
+      sigma = diag$sigma,
+      rss = diag$rss,
+      estimator = diag$estimator,
+      cragg.donald.f = diag$cragg_donald_f,
+      kleibergen.paap.rk.f = diag$kleibergen_paap_rk_f,
+      df.residual = diag$df_resid,
+      absorbed.dof = diag$absorbed_dof,
+      nobs = diag$nobs,
+      weight.kind = diag$weight_kind,
+      stringsAsFactors = FALSE
+    ))
+  }
   if (inherits(x, "so_arima")) {
     return(data.frame(
       sigma = sqrt(diag$sigma2),

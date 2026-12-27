@@ -65,6 +65,12 @@ ensure_smooth_matrix <- function(x, name = "x_smooths") {
 #'   `"propagate"`.
 #' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
 #'   correction (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
+#' @param weights Optional non-negative observation weight vector (or column name
+#'   in `data`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default, inverse-variance precision weights), `"frequency"`
+#'   (exact integer replication counts), `"sampling"` (survey inverse-probability
+#'   weights; requires a sandwich covariance estimator), or `"uniform"`.
 #' @returns An S3 object of class `c("so_ols", "so_fit")`.
 #' @export
 so_ols <- function(
@@ -74,9 +80,12 @@ so_ols <- function(
   cluster = NULL,
   lags = NULL,
   missing = c("omit", "raise", "propagate"),
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling")
 ) {
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   f_str <- canonicalize_formula(formula)
   tbl <- as_so_table(data)
   if (is.character(cluster) && length(cluster) >= 1L && all(cluster %in% names(tbl))) {
@@ -86,6 +95,9 @@ so_ols <- function(
       cluster <- lapply(cluster, function(nm) tbl[[nm]])
     }
   }
+  if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
+    weights <- tbl[[weights]]
+  }
   handle <- OlsHandle$fit_formula(
     f_str,
     tbl,
@@ -93,7 +105,9 @@ so_ols <- function(
     missing,
     as_opt_int(lags, "lags"),
     cluster,
-    as_opt_bool(small_sample_correction, "small_sample_correction")
+    as_opt_bool(small_sample_correction, "small_sample_correction"),
+    as_opt_real_vec(weights, "weights"),
+    wt
   )
   structure(
     list(
@@ -124,6 +138,11 @@ so_ols <- function(
 #'   `colnames(x)` if present).
 #' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
 #'   correction (`NULL` defaults to `FALSE` for `"HAC"` and `TRUE` for `"Cluster"`).
+#' @param weights Optional non-negative observation weight vector of length `n`.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
 #' @returns An S3 object of class `c("so_ols", "so_fit")`.
 #' @export
 so_ols_fit <- function(
@@ -133,18 +152,26 @@ so_ols_fit <- function(
   cluster = NULL,
   lags = NULL,
   col_names = NULL,
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   x_mat <- ensure_real_matrix(x, "x")
   y_vec <- ensure_real_vec(y, "y")
   handle <- OlsHandle$fit_matrix(
     x_mat,
     y_vec,
     as.character(vcov)[1L],
+    missing,
     col_names,
     as_opt_int(lags, "lags"),
     cluster,
-    as_opt_bool(small_sample_correction, "small_sample_correction")
+    as_opt_bool(small_sample_correction, "small_sample_correction"),
+    as_opt_real_vec(weights, "weights"),
+    wt
   )
   structure(
     list(
@@ -172,7 +199,8 @@ so_ols_fit <- function(
 #'   `"probit"`, `"cloglog"`, `"inverse"`, `"1/mu^2"`, `"sqrt"`, `"power"`, or
 #'   `"power(p)"`). Defaults to the canonical link for `family`.
 #' @param vcov Covariance estimator: `"OLS"` (default classical/MLE), `"HC0"`,
-#'   `"HC1"`, `"HC2"`, `"HC3"`, `"HC4"`, `"HAC"`, or `"Bootstrap"`.
+#'   `"HC1"`, `"HC2"`, `"HC3"`, `"HC4"`, `"HAC"`, `"Cluster"`, `"DriscollKraay"`,
+#'   or `"Bootstrap"`.
 #' @param missing Missing-value policy: `"omit"` (default), `"raise"`, or
 #'   `"propagate"`.
 #' @param nb_alpha Overdispersion parameter `alpha > 0` for `family = "negbin"`
@@ -186,6 +214,16 @@ so_ols_fit <- function(
 #' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
 #'   correction for HAC/cluster vcov (`NULL` defaults to `FALSE` for `"HAC"` and
 #'   `TRUE` for `"Cluster"`).
+#' @param weights Optional non-negative observation weight vector (or column name
+#'   in `data`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param cluster Optional cluster grouping vector, list of vectors, or column
+#'   name(s) in `data` for `vcov = "Cluster"`.
+#' @param time_ids Optional time-period vector (or column name in `data`) for
+#'   `vcov = "DriscollKraay"`.
+#' @param lags Optional non-negative integer lag truncation for `"HAC"` or
+#'   `"DriscollKraay"`.
 #' @returns An S3 object of class `c("so_glm", "so_fit")`.
 #' @export
 so_glm <- function(
@@ -199,12 +237,37 @@ so_glm <- function(
   tweedie_power = 1.5,
   link_power = NULL,
   scale_method = "auto",
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL
 ) {
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   fam_spec <- resolve_glm_family_link(family, link)
   f_str <- canonicalize_formula(formula)
   tbl <- as_so_table(data)
+  n_rows <- if (length(tbl) > 0L) length(tbl[[1L]]) else 0L
+  if (
+    is.character(cluster) &&
+      length(cluster) >= 1L &&
+      (length(cluster) == 1L || length(cluster) != n_rows) &&
+      all(cluster %in% names(tbl))
+  ) {
+    cluster <- if (length(cluster) == 1L) {
+      tbl[[cluster]]
+    } else {
+      lapply(cluster, function(nm) tbl[[nm]])
+    }
+  }
+  if (is.character(time_ids) && length(time_ids) == 1L && time_ids %in% names(tbl)) {
+    time_ids <- tbl[[time_ids]]
+  }
+  if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
+    weights <- tbl[[weights]]
+  }
   handle <- GlmHandle$fit_formula(
     f_str,
     tbl,
@@ -216,7 +279,12 @@ so_glm <- function(
     as.character(scale_method)[1L],
     fam_spec$link,
     as_opt_real(link_power, "link_power"),
-    as_opt_bool(small_sample_correction, "small_sample_correction")
+    as_opt_bool(small_sample_correction, "small_sample_correction"),
+    as_opt_real_vec(weights, "weights"),
+    wt,
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags")
   )
   structure(
     list(
@@ -251,6 +319,16 @@ so_glm <- function(
 #' @param small_sample_correction Optional logical finite-sample degrees-of-freedom
 #'   correction for HAC/cluster vcov (`NULL` defaults to `FALSE` for `"HAC"` and
 #'   `TRUE` for `"Cluster"`).
+#' @param weights Optional non-negative observation weight vector of length `n`.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
+#' @param cluster Optional cluster grouping vector or list of vectors for
+#'   `vcov = "Cluster"`.
+#' @param time_ids Optional time-period vector for `vcov = "DriscollKraay"`.
+#' @param lags Optional non-negative integer lag truncation for `"HAC"` or
+#'   `"DriscollKraay"`.
 #' @returns An S3 object of class `c("so_glm", "so_fit")`.
 #' @export
 so_glm_fit <- function(
@@ -264,21 +342,35 @@ so_glm_fit <- function(
   tweedie_power = 1.5,
   link_power = NULL,
   scale_method = "auto",
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   fam_spec <- resolve_glm_family_link(family, link)
   handle <- GlmHandle$fit_matrix(
     ensure_real_matrix(x, "x"),
     ensure_real_vec(y, "y"),
     fam_spec$family,
     as.character(vcov)[1L],
+    missing,
     as.double(nb_alpha)[1L],
     as.double(tweedie_power)[1L],
     as.character(scale_method)[1L],
     col_names,
     fam_spec$link,
     as_opt_real(link_power, "link_power"),
-    as_opt_bool(small_sample_correction, "small_sample_correction")
+    as_opt_bool(small_sample_correction, "small_sample_correction"),
+    as_opt_real_vec(weights, "weights"),
+    wt,
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags")
   )
   structure(
     list(
@@ -417,6 +509,10 @@ so_lasso <- function(
 #' @param seed Non-negative integer seed for `vcov = "Bootstrap"` (default `42L`).
 #' @param x_new Optional numeric prediction design matrix.
 #' @param pred_alpha Significance level for prediction intervals (default `0.05`).
+#' @param weight_type Observation weight semantics: `"analytic"` (default),
+#'   `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
 #' @returns A named `list` containing coefficients, standard errors, t/p values,
 #'   confidence intervals, covariance matrix, diagnostics, and optional predictions.
 #' @export
@@ -435,12 +531,18 @@ so_wls <- function(
   n_boot = 500L,
   seed = 42L,
   x_new = NULL,
-  pred_alpha = 0.05
+  pred_alpha = 0.05,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   rs_reg_fit_wls(
     ensure_real_matrix(x, "x"),
     ensure_real_vec(y, "y"),
     ensure_real_vec(weights, "weights"),
+    wt,
+    missing,
     as.character(vcov)[1L],
     as.character(hac_kernel)[1L],
     isTRUE(clip_psd),

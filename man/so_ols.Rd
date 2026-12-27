@@ -11,7 +11,9 @@ so_ols(
   cluster = NULL,
   lags = NULL,
   missing = c("omit", "raise", "propagate"),
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling")
 )
 }
 \arguments{
@@ -36,6 +38,14 @@ a vector/list of length \code{nrow(data)} or character column name(s) in \code{d
 
 \item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
 correction (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and \code{TRUE} for \code{"Cluster"}).}
+
+\item{weights}{Optional non-negative observation weight vector (or column name
+in \code{data}).}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default, inverse-variance precision weights), \code{"frequency"}
+(exact integer replication counts), \code{"sampling"} (survey inverse-probability
+weights; requires a sandwich covariance estimator), or \code{"uniform"}.}
 }
 \value{
 An S3 object of class \code{c("so_ols", "so_fit")}.

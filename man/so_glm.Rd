@@ -15,7 +15,12 @@ so_glm(
   tweedie_power = 1.5,
   link_power = NULL,
   scale_method = "auto",
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL
 )
 }
 \arguments{
@@ -34,7 +39,8 @@ so_glm(
 \code{"power(p)"}). Defaults to the canonical link for \code{family}.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default classical/MLE), \code{"HC0"},
-\code{"HC1"}, \code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, or \code{"Bootstrap"}.}
+\code{"HC1"}, \code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, \code{"Cluster"}, \code{"DriscollKraay"},
+or \code{"Bootstrap"}.}
 
 \item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
 \code{"propagate"}.}
@@ -54,6 +60,21 @@ so_glm(
 \item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
 correction for HAC/cluster vcov (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and
 \code{TRUE} for \code{"Cluster"}).}
+
+\item{weights}{Optional non-negative observation weight vector (or column name
+in \code{data}).}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
+
+\item{cluster}{Optional cluster grouping vector, list of vectors, or column
+name(s) in \code{data} for \code{vcov = "Cluster"}.}
+
+\item{time_ids}{Optional time-period vector (or column name in \code{data}) for
+\code{vcov = "DriscollKraay"}.}
+
+\item{lags}{Optional non-negative integer lag truncation for \code{"HAC"} or
+\code{"DriscollKraay"}.}
 }
 \value{
 An S3 object of class \code{c("so_glm", "so_fit")}.

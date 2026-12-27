@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use savvy::{IntegerSexp, ListSexp, NotAvailableValue, RealSexp, Sexp, StringSexp, TypedSexp};
 use so_core::{ColumnView, MissingPolicy, OwnedColumn, Table, TableView};
-use so_linalg::{mat_ref_col_major, MatRef};
+use so_linalg::{mat_ref_col_major, Mat, MatRef};
 
 use crate::convert::so_err;
 
@@ -212,6 +212,132 @@ pub(crate) fn process_logical_slice(
         }
     }
     Ok(out)
+}
+
+/// Validate a real slice according to `MissingPolicy` while preserving vector length for
+/// downstream listwise alignment.
+///
+/// - `±Inf` is ALWAYS rejected (not a missing value).
+/// - `Raise` rejects `NA_real_` and `NaN` with exact sentinel diagnostics.
+/// - `Omit` and `Propagate` normalize `NA_real_` and `NaN` to canonical `f64::NAN` while
+///   preserving original length so estimators can listwise-align rows or reject `Propagate`.
+pub(crate) fn extract_real_slice_for_policy(
+    name: &str,
+    data: &[f64],
+    policy: MissingPolicy,
+) -> savvy::Result<Vec<f64>> {
+    match policy {
+        MissingPolicy::Raise => Ok(validate_finite_real_slice(name, data)?.to_vec()),
+        MissingPolicy::Omit | MissingPolicy::Propagate => {
+            let mut out = Vec::with_capacity(data.len());
+            for (idx, &v) in data.iter().enumerate() {
+                match classify_real(v) {
+                    RealSentinel::Finite => out.push(v),
+                    RealSentinel::NaReal | RealSentinel::Nan => out.push(f64::NAN),
+                    RealSentinel::Infinite => {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite input in `{name}` at 1-based index {}: found Inf/-Inf",
+                            idx + 1
+                        )));
+                    }
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+/// Validate a `RealSexp` vector under `MissingPolicy` while preserving vector length.
+pub(crate) fn extract_real_vec_for_policy(
+    sexp: &RealSexp,
+    name: &str,
+    policy: MissingPolicy,
+) -> savvy::Result<Vec<f64>> {
+    extract_real_slice_for_policy(name, sexp.as_slice(), policy)
+}
+
+/// Zero-copy borrowed or NA-normalized owned numeric design matrix.
+pub(crate) enum MatrixOrRef<'a> {
+    Borrowed(MatRef<'a, f64>),
+    Owned(Mat<f64>),
+}
+
+impl MatrixOrRef<'_> {
+    /// Borrow as a column-major `MatRef<'_, f64>`.
+    pub(crate) fn as_mat_ref(&self) -> MatRef<'_, f64> {
+        match self {
+            Self::Borrowed(r) => *r,
+            Self::Owned(m) => m.as_ref(),
+        }
+    }
+}
+
+/// Borrow or NA-normalize an R 2D column-major numeric matrix under `MissingPolicy`.
+///
+/// - `±Inf` is ALWAYS rejected under all policies.
+/// - `MissingPolicy::Raise` borrows zero-copy and rejects `NA_real_` / `NaN`.
+/// - `MissingPolicy::Omit` / `Propagate` borrows zero-copy when no `NA_real_` payload is present,
+///   or normalizes `NA_real_` to canonical `f64::NAN` in an owned `Mat<f64>`.
+pub(crate) fn extract_matrix_for_policy<'a>(
+    x: &'a RealSexp,
+    name: &str,
+    policy: MissingPolicy,
+) -> savvy::Result<MatrixOrRef<'a>> {
+    if policy == MissingPolicy::Raise {
+        return Ok(MatrixOrRef::Borrowed(real_matrix_as_mat_ref(x, name)?));
+    }
+    let dim = x.get_dim().ok_or_else(|| {
+        savvy::Error::new(format!(
+            "`{name}` must be a 2D numeric matrix with a `dim` attribute"
+        ))
+    })?;
+    if dim.len() != 2 {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a 2D matrix, got {}-dimensional array",
+            dim.len()
+        )));
+    }
+    let nrow_i = dim[0];
+    let ncol_i = dim[1];
+    if nrow_i <= 0 || ncol_i <= 0 {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must have positive dimensions, got ({nrow_i}, {ncol_i})"
+        )));
+    }
+    let nrow = usize::try_from(nrow_i)
+        .map_err(|_| savvy::Error::new(format!("`{name}` has invalid row count {nrow_i}")))?;
+    let ncol = usize::try_from(ncol_i)
+        .map_err(|_| savvy::Error::new(format!("`{name}` has invalid column count {ncol_i}")))?;
+
+    let slice = x.as_slice();
+    let mut has_na_real = false;
+    for (idx, &v) in slice.iter().enumerate() {
+        match classify_real(v) {
+            RealSentinel::Finite | RealSentinel::Nan => {}
+            RealSentinel::NaReal => has_na_real = true,
+            RealSentinel::Infinite => {
+                return Err(savvy::Error::new(format!(
+                    "non-finite input in `{name}` at 1-based index {}: found Inf/-Inf",
+                    idx + 1
+                )));
+            }
+        }
+    }
+    if !has_na_real {
+        Ok(MatrixOrRef::Borrowed(
+            mat_ref_col_major(slice, nrow, ncol).map_err(so_err)?,
+        ))
+    } else {
+        let mat = Mat::from_fn(nrow, ncol, |i, j| {
+            let v = slice[j * nrow + i];
+            if v.is_nan() {
+                f64::NAN
+            } else {
+                v
+            }
+        });
+        Ok(MatrixOrRef::Owned(mat))
+    }
 }
 
 /// Borrow an R column-major numeric `matrix` zero-copy into a validated `so_linalg::MatRef<'_, f64>`.
@@ -1042,5 +1168,32 @@ mod tests {
             .ok()
             .unwrap_or_default();
         assert_eq!(ok_lgls, vec![true, false, true]);
+    }
+
+    #[test]
+    fn extract_real_slice_for_policy_separates_na_nan_and_inf() {
+        let na_real = make_r_na_real();
+        let data = [1.0, na_real, 2.0, f64::NAN, 3.0];
+
+        assert!(extract_real_slice_for_policy("y", &data, MissingPolicy::Raise).is_err());
+
+        let omit_vec = extract_real_slice_for_policy("y", &data, MissingPolicy::Omit)
+            .ok()
+            .unwrap_or_default();
+        assert_eq!(omit_vec.len(), 5);
+        assert_eq!(omit_vec[0], 1.0);
+        assert!(omit_vec[1].is_nan() && !is_r_na_real(omit_vec[1]));
+        assert_eq!(omit_vec[2], 2.0);
+        assert!(omit_vec[3].is_nan());
+        assert_eq!(omit_vec[4], 3.0);
+
+        for policy in [
+            MissingPolicy::Raise,
+            MissingPolicy::Omit,
+            MissingPolicy::Propagate,
+        ] {
+            assert!(extract_real_slice_for_policy("y", &[1.0, f64::INFINITY], policy).is_err());
+            assert!(extract_real_slice_for_policy("y", &[f64::NEG_INFINITY, 1.0], policy).is_err());
+        }
     }
 }

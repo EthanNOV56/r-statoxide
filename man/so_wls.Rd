@@ -19,7 +19,9 @@ so_wls(
   n_boot = 500L,
   seed = 42L,
   x_new = NULL,
-  pred_alpha = 0.05
+  pred_alpha = 0.05,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 )
 }
 \arguments{
@@ -55,6 +57,12 @@ so_wls(
 \item{x_new}{Optional numeric prediction design matrix.}
 
 \item{pred_alpha}{Significance level for prediction intervals (default \code{0.05}).}
+
+\item{weight_type}{Observation weight semantics: \code{"analytic"} (default),
+\code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"}.}
 }
 \value{
 A named \code{list} containing coefficients, standard errors, t/p values,

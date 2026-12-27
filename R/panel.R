@@ -99,6 +99,17 @@ panel_wrap_feols <- function(handle, call, formula = NULL) {
   )
 }
 
+panel_wrap_iv <- function(handle, call, formula = NULL) {
+  structure(
+    list(
+      .handle = handle,
+      call = call,
+      formula = formula
+    ),
+    class = c("so_iv", "so_fit")
+  )
+}
+
 panel_wrap_feols_multi <- function(batch, ys, call) {
   k <- batch$len()
   fits <- lapply(seq_len(k), function(i) panel_wrap_feols(batch$get(as.integer(i)), call, NULL))
@@ -156,6 +167,8 @@ panel_wrap_fit <- function(raw, subclass, call) {
 #' @param hdfe_max_iter Maximum CG iterations per demeaned column (default
 #'   `10000L`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
 #' @returns An S3 object of class `c("so_feols", "so_fit")`.
 #' @export
 so_feols <- function(
@@ -174,9 +187,11 @@ so_feols <- function(
   nested_fe_dof_adjust = TRUE,
   hdfe_tol = 1e-10,
   hdfe_max_iter = 10000L,
-  level = 0.95
+  level = 0.95,
+  weight_type = c("analytic", "frequency", "sampling")
 ) {
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   f_str <- canonicalize_formula(formula)
   tbl <- as_so_table(data)
   n_rows <- if (length(tbl) > 0L) length(tbl[[1L]]) else 0L
@@ -214,7 +229,8 @@ so_feols <- function(
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   panel_wrap_feols(handle, match.call(), f_str)
 }
@@ -248,6 +264,10 @@ so_feols <- function(
 #' @param hdfe_tol HDFE CG convergence tolerance (default `1e-10`).
 #' @param hdfe_max_iter Maximum HDFE CG iterations (default `10000L`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
 #' @returns An S3 object of class `c("so_feols", "so_fit")`.
 #' @export
 so_feols_fit <- function(
@@ -267,8 +287,12 @@ so_feols_fit <- function(
   nested_fe_dof_adjust = TRUE,
   hdfe_tol = 1e-10,
   hdfe_max_iter = 10000L,
-  level = 0.95
+  level = 0.95,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   fe_list <- if (is.null(fe_groups)) list() else panel_normalize_fe_groups(fe_groups)
   handle <- FeolsHandle$fit_matrix(
     ensure_real_vec(y, "y"),
@@ -283,11 +307,13 @@ so_feols_fit <- function(
     as.double(hdfe_tol)[1L],
     as.integer(hdfe_max_iter)[1L],
     as.double(level)[1L],
+    missing,
     if (is.null(col_names)) NULL else as.character(col_names),
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   panel_wrap_feols(handle, match.call(), NULL)
 }
@@ -316,8 +342,11 @@ so_feols_fit <- function(
 #' @param hdfe_max_iter Maximum HDFE CG iterations (default `10000L`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
 #' @param col_names Optional character vector of predictor names.
-#' @param missing Missing-value policy: `"raise"` (default) or `"omit"` (joint
-#'   common-sample complete-case mask across `x` and all columns of `ys`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"` (joint
+#'   common-sample complete-case mask across `x`, `weights`, and all columns of
+#'   `ys`), or `"propagate"`.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
 #' @returns A list of `c("so_feols", "so_fit")` objects, one per outcome.
 #' @export
 so_feols_multi <- function(
@@ -338,9 +367,11 @@ so_feols_multi <- function(
   hdfe_max_iter = 10000L,
   level = 0.95,
   col_names = NULL,
-  missing = c("raise", "omit")
+  missing = c("raise", "omit", "propagate"),
+  weight_type = c("analytic", "frequency", "sampling")
 ) {
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   ys_norm <- panel_normalize_ys(ys)
   batch <- PanelFeolsMultiHandle$fit_multi(
     ys_norm,
@@ -360,7 +391,8 @@ so_feols_multi <- function(
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   panel_wrap_feols_multi(batch, ys_norm, match.call())
 }
@@ -389,6 +421,10 @@ so_feols_multi <- function(
 #' @param hdfe_max_iter Maximum HDFE CG iterations (default `10000L`).
 #' @param level Default confidence level in `(0, 1)` (default `0.95`).
 #' @param col_names Optional character vector of predictor names.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
 #' @returns An S3 object of class `"so_prepared_feols"` exposing metadata fields
 #'   plus `$fit_outcome(y, ...)` and `$fit_outcomes(ys, ...)`.
 #' @export
@@ -408,8 +444,12 @@ so_feols_prepare <- function(
   hdfe_tol = 1e-10,
   hdfe_max_iter = 10000L,
   level = 0.95,
-  col_names = NULL
+  col_names = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- PanelPreparedFeolsHandle$prepare(
     panel_ensure_design_matrix(x, "x"),
     as.character(vcov)[1L],
@@ -421,12 +461,14 @@ so_feols_prepare <- function(
     as.double(hdfe_tol)[1L],
     as.integer(hdfe_max_iter)[1L],
     as.double(level)[1L],
+    missing,
     panel_normalize_fe_groups(fe_groups),
     if (is.null(col_names)) NULL else as.character(col_names),
     cluster,
     time_ids,
     as_opt_int(lags, "lags"),
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   meta <- handle$info()
   structure(
@@ -484,6 +526,198 @@ so_feols_prepare <- function(
     ),
     class = "so_prepared_feols"
   )
+}
+
+# ============================================================================
+# 1b. Instrumental Variables (`IvModel` / `IvHandle`)
+# ============================================================================
+
+#' Instrumental Variables Regression (2SLS / LIML / Fuller / JIVE / UJIVE / GMM / CUE)
+#'
+#' Fits single-equation Instrumental Variables models with optional absorbed
+#' high-dimensional fixed effects, typed observation weights, missing-value
+#' handling, weak-IV diagnostics, and full S3 fit methods (`print`, `summary`,
+#' `coef`, `vcov`, `confint`, `fitted`, `residuals`, `nobs`, `predict`,
+#' `so_tidy`, `so_glance`) backed by an `IvHandle` Rust external pointer
+#' (`so-panel::IvModel`).
+#'
+#' Supports both econometric formula mode (e.g.,
+#' `so_iv(y ~ x1 | fe1 + fe2 | (endog ~ z1 + z2), data = df)`) and direct
+#' matrix mode (`so_iv(y = y, x_endog = X_endog, z_excl = Z_excl, x_exog = X_exog)`).
+#'
+#' @param formula Optional econometric IV formula or character string
+#'   (`y ~ x_exog | fe_groups | (x_endog ~ z_excl)` or
+#'   `y ~ x_exog | (x_endog ~ z_excl)`). Omit (`NULL`) for matrix mode.
+#' @param data Optional tabular data (`data.frame`, `tibble`, `data.table`,
+#'   named `list`, or `{nanoarrow}` object) required in formula mode.
+#' @param y Optional numeric response vector of length `n` (matrix mode).
+#' @param x_endog Optional numeric vector or matrix of endogenous regressors
+#'   (`n x k2`, matrix mode).
+#' @param z_excl Optional numeric vector or matrix of excluded instruments
+#'   (`n x l2`, matrix mode).
+#' @param x_exog Optional numeric vector or matrix of exogenous regressors
+#'   (`n x k1`, matrix mode; include a column of 1s for an intercept when not
+#'   absorbing fixed effects).
+#' @param fe_groups Optional vector or list of absorbed fixed-effect grouping
+#'   vectors (matrix mode).
+#' @param estimator IV estimator: `"2sls"` (default), `"liml"`, `"fuller"`,
+#'   `"jive"`, `"ujive"`, `"gmm"`, or `"cue"`.
+#' @param vcov Covariance estimator: `"OLS"` (default), `"HC0"`-`"HC4"`,
+#'   `"HAC"`, `"Cluster"`, `"MultiWayCluster"`, or `"DriscollKraay"`.
+#' @param cluster Optional cluster grouping vector, list of vectors, or column
+#'   name(s) in `data`.
+#' @param time_ids Optional time-period vector (or column name in `data`) for
+#'   `vcov = "DriscollKraay"`.
+#' @param lags Optional non-negative integer lag truncation for `"HAC"` or
+#'   `"DriscollKraay"`.
+#' @param hac_kernel Lag kernel for `vcov = "HAC"`: `"bartlett"` (default),
+#'   `"parzen"`, or `"quadratic_spectral"`.
+#' @param small_sample_correction Logical; apply finite-sample cluster
+#'   covariance scaling? Default `TRUE`.
+#' @param clip_psd Logical; project multi-way cluster covariance onto the PSD
+#'   cone? Default `TRUE`.
+#' @param weights Optional non-negative observation weight vector (or column
+#'   name in `data`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, `"sampling"`, or `"uniform"`.
+#' @param missing Missing-value policy: `"omit"` (default), `"raise"`, or
+#'   `"propagate"`.
+#' @param drop_singletons Logical; iteratively prune HDFE singleton observations?
+#'   Default `TRUE`.
+#' @param nested_fe_dof_adjust Logical; exclude fixed effects strictly nested
+#'   inside clustering dimensions from cluster SSC DOF? Default `TRUE`.
+#' @param hdfe_tol Relative convergence tolerance for HDFE CG alternating
+#'   projections (default `1e-10`).
+#' @param hdfe_max_iter Maximum CG iterations per demeaned column (default
+#'   `10000L`).
+#' @param small_sample Logical; use finite-sample Student-t inference (`TRUE`,
+#'   default) or asymptotic normal z inference (`FALSE`).
+#' @param fuller_alpha Non-negative Fuller modification parameter `alpha` when
+#'   `estimator = "fuller"` (default `1.0`).
+#' @param gmm_steps Positive integer number of GMM steps when `estimator = "gmm"`
+#'   (default `2L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param col_names Optional character vector of structural regressor names
+#'   `[x_exog..., x_endog...]` (matrix mode).
+#' @returns An S3 object of class `c("so_iv", "so_fit")`.
+#' @export
+so_iv <- function(
+  formula = NULL,
+  data = NULL,
+  y = NULL,
+  x_endog = NULL,
+  z_excl = NULL,
+  x_exog = NULL,
+  fe_groups = NULL,
+  estimator = c("2sls", "liml", "fuller", "jive", "ujive", "gmm", "cue"),
+  vcov = "OLS",
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL,
+  hac_kernel = "bartlett",
+  small_sample_correction = TRUE,
+  clip_psd = TRUE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("omit", "raise", "propagate"),
+  drop_singletons = TRUE,
+  nested_fe_dof_adjust = TRUE,
+  hdfe_tol = 1e-10,
+  hdfe_max_iter = 10000L,
+  small_sample = TRUE,
+  fuller_alpha = 1.0,
+  gmm_steps = 2L,
+  level = 0.95,
+  col_names = NULL
+) {
+  estimator <- match.arg(estimator)
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
+  if (!is.null(formula)) {
+    if (is.null(data)) {
+      stop("`data` is required when `formula` is provided to `so_iv()`.", call. = FALSE)
+    }
+    f_str <- canonicalize_formula(formula)
+    tbl <- as_so_table(data)
+    n_rows <- if (length(tbl) > 0L) length(tbl[[1L]]) else 0L
+    if (
+      is.character(cluster) &&
+        length(cluster) >= 1L &&
+        (length(cluster) == 1L || length(cluster) != n_rows) &&
+        all(cluster %in% names(tbl))
+    ) {
+      cluster <- if (length(cluster) == 1L) {
+        tbl[[cluster]]
+      } else {
+        lapply(cluster, function(nm) tbl[[nm]])
+      }
+    }
+    if (is.character(time_ids) && length(time_ids) == 1L && time_ids %in% names(tbl)) {
+      time_ids <- tbl[[time_ids]]
+    }
+    if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
+      weights <- tbl[[weights]]
+    }
+    handle <- IvHandle$fit_formula(
+      f_str,
+      tbl,
+      estimator,
+      as.character(vcov)[1L],
+      as.character(hac_kernel)[1L],
+      isTRUE(small_sample_correction),
+      isTRUE(clip_psd),
+      isTRUE(drop_singletons),
+      isTRUE(nested_fe_dof_adjust),
+      as.double(hdfe_tol)[1L],
+      as.integer(hdfe_max_iter)[1L],
+      isTRUE(small_sample),
+      as.double(fuller_alpha)[1L],
+      as.integer(gmm_steps)[1L],
+      as.double(level)[1L],
+      missing,
+      cluster,
+      time_ids,
+      as_opt_int(lags, "lags"),
+      if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+      wt
+    )
+    return(panel_wrap_iv(handle, match.call(), f_str))
+  }
+
+  if (is.null(y) || is.null(x_endog) || is.null(z_excl)) {
+    stop(
+      "`so_iv()` requires either (`formula`, `data`) or matrix arguments (`y`, `x_endog`, `z_excl`).",
+      call. = FALSE
+    )
+  }
+  handle <- IvHandle$fit_matrix(
+    ensure_real_vec(y, "y"),
+    panel_ensure_design_matrix(x_endog, "x_endog", default_prefix = "endog"),
+    panel_ensure_design_matrix(z_excl, "z_excl", default_prefix = "z"),
+    estimator,
+    as.character(vcov)[1L],
+    as.character(hac_kernel)[1L],
+    isTRUE(small_sample_correction),
+    isTRUE(clip_psd),
+    isTRUE(drop_singletons),
+    isTRUE(nested_fe_dof_adjust),
+    as.double(hdfe_tol)[1L],
+    as.integer(hdfe_max_iter)[1L],
+    isTRUE(small_sample),
+    as.double(fuller_alpha)[1L],
+    as.integer(gmm_steps)[1L],
+    as.double(level)[1L],
+    missing,
+    if (is.null(x_exog)) NULL else panel_ensure_design_matrix(x_exog, "x_exog", default_prefix = "exog"),
+    panel_normalize_fe_groups(fe_groups),
+    if (is.null(col_names)) NULL else as.character(col_names),
+    cluster,
+    time_ids,
+    as_opt_int(lags, "lags"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
+  )
+  panel_wrap_iv(handle, match.call(), NULL)
 }
 
 # ============================================================================

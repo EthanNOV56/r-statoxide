@@ -6,16 +6,85 @@ use savvy::{
     NullSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp,
     StringSexp,
 };
-use so_core::{Alternative, ConfInt, HacKernel, HypothesisTest, SoError, VcovKind};
+use so_core::{
+    Alternative, ConfInt, HacKernel, HypothesisTest, MissingPolicy, SoError, VcovKind, WeightKind,
+    Weights,
+};
 use so_learners::{ClassifierFactory, LearnerSpec, RegressorFactory};
 use so_linalg::MatRef;
 use so_reg::{GlmFamily, GlmLink};
 
-use crate::na_bridge::validate_finite_real_slice;
+use crate::na_bridge::{extract_real_vec_for_policy, validate_finite_real_slice};
 
 /// Convert a native [`SoError`] into a `savvy::Error` (surfaced cleanly via `Rf_errorcall`).
 pub(crate) fn so_err(err: SoError) -> savvy::Error {
     savvy::Error::new(err.to_string())
+}
+
+/// Convert a [`WeightKind`] discriminant into its canonical lowercase R label.
+pub(crate) fn weight_kind_label(kind: WeightKind) -> &'static str {
+    match kind {
+        WeightKind::Uniform => "uniform",
+        WeightKind::Frequency => "frequency",
+        WeightKind::Analytic => "analytic",
+        WeightKind::Sampling => "sampling",
+    }
+}
+
+/// Parse optional `weights` values and optional `weight_type` string into typed [`so_core::Weights`].
+///
+/// Supports all four ADR-005 variants:
+/// - `"uniform"` (`"none"`): requires `weights` to be `None` or all-`1.0` unit weights.
+/// - `"frequency"` (`"fweight"`, `"freq"`): exact integer replication counts.
+/// - `"analytic"` (`"aweight"`, `"precision"`): inverse-variance precision weights (default when
+///   `weights` is provided and `weight_type` is omitted).
+/// - `"sampling"` (`"pweight"`, `"survey"`): inverse-probability survey weights.
+pub(crate) fn parse_weights(
+    weights: Option<Vec<f64>>,
+    weight_type: Option<&str>,
+) -> savvy::Result<Weights> {
+    match (weights, weight_type.map(str::to_ascii_lowercase)) {
+        (None, None) => Ok(Weights::Uniform),
+        (None, Some(ref wt)) if matches!(wt.as_str(), "uniform" | "none") => Ok(Weights::Uniform),
+        (None, Some(wt)) => Err(savvy::Error::new(format!(
+            "weight_type = '{wt}' requires non-NULL `weights`"
+        ))),
+        (Some(w), None) => Ok(Weights::Analytic(w)),
+        (Some(w), Some(wt)) => match wt.as_str() {
+            "uniform" => {
+                if !w.is_empty() && w.iter().all(|&v| v == 1.0) {
+                    Ok(Weights::Uniform)
+                } else {
+                    Err(savvy::Error::new(
+                        "weight_type = 'uniform' requires omitting `weights` or passing all-1.0 unit weights; use weight_type = 'analytic', 'frequency', or 'sampling'",
+                    ))
+                }
+            }
+            "analytic" | "aweight" | "precision" => Ok(Weights::Analytic(w)),
+            "frequency" | "fweight" | "freq" => Ok(Weights::Frequency(w)),
+            "sampling" | "pweight" | "survey" => Ok(Weights::Sampling(w)),
+            other => Err(savvy::Error::new(format!(
+                "invalid weight_type `{other}` (expected 'uniform', 'analytic', 'frequency', or 'sampling')"
+            ))),
+        },
+    }
+}
+
+/// Extract optional R `weights` vector under `policy` and parse with optional `weight_type`
+/// into typed [`so_core::Weights`].
+///
+/// Rejects `±Inf` under all policies while preserving `NA_real_` / `NaN` as canonical `f64::NAN`
+/// under `MissingPolicy::Omit` / `Propagate` for downstream listwise alignment.
+pub(crate) fn extract_opt_weights(
+    weights: Option<RealSexp>,
+    weight_type: Option<&str>,
+    policy: MissingPolicy,
+) -> savvy::Result<Weights> {
+    let w_opt = match weights {
+        None => None,
+        Some(r) => Some(extract_real_vec_for_policy(&r, "weights", policy)?),
+    };
+    parse_weights(w_opt, weight_type)
 }
 
 /// Parse an R alternative hypothesis string (`"two.sided"`, `"less"`, `"greater"`).
@@ -531,4 +600,59 @@ pub(crate) fn rows_to_r_matrix(rows: &[Vec<f64>]) -> savvy::Result<Sexp> {
     }
     out.set_dim(&[nrow, ncol])?;
     Ok(out.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_weights_handles_all_four_variants_and_errors() {
+        assert_eq!(parse_weights(None, None).ok(), Some(Weights::Uniform));
+        assert_eq!(
+            parse_weights(None, Some("uniform")).ok(),
+            Some(Weights::Uniform)
+        );
+        assert_eq!(
+            parse_weights(Some(vec![1.0, 1.0]), Some("uniform")).ok(),
+            Some(Weights::Uniform)
+        );
+        assert!(parse_weights(Some(vec![1.0, 2.0]), Some("uniform")).is_err());
+        assert!(parse_weights(None, Some("sampling")).is_err());
+
+        assert_eq!(
+            parse_weights(Some(vec![0.5, 1.5]), None).ok(),
+            Some(Weights::Analytic(vec![0.5, 1.5]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![0.5, 1.5]), Some("analytic")).ok(),
+            Some(Weights::Analytic(vec![0.5, 1.5]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![0.5, 1.5]), Some("aweight")).ok(),
+            Some(Weights::Analytic(vec![0.5, 1.5]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![2.0, 3.0]), Some("frequency")).ok(),
+            Some(Weights::Frequency(vec![2.0, 3.0]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![2.0, 3.0]), Some("fweight")).ok(),
+            Some(Weights::Frequency(vec![2.0, 3.0]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![1.2, 0.8]), Some("sampling")).ok(),
+            Some(Weights::Sampling(vec![1.2, 0.8]))
+        );
+        assert_eq!(
+            parse_weights(Some(vec![1.2, 0.8]), Some("pweight")).ok(),
+            Some(Weights::Sampling(vec![1.2, 0.8]))
+        );
+        assert!(parse_weights(Some(vec![1.0]), Some("bogus")).is_err());
+
+        assert_eq!(weight_kind_label(WeightKind::Uniform), "uniform");
+        assert_eq!(weight_kind_label(WeightKind::Frequency), "frequency");
+        assert_eq!(weight_kind_label(WeightKind::Analytic), "analytic");
+        assert_eq!(weight_kind_label(WeightKind::Sampling), "sampling");
+    }
 }

@@ -942,7 +942,8 @@ so <- make_locked_env(list(
       cluster = NULL,
       lags = NULL,
       missing = c("omit", "raise", "propagate"),
-      small_sample_correction = NULL
+      small_sample_correction = NULL,
+      ...
     ) {
       so_ols(
         formula,
@@ -951,7 +952,8 @@ so <- make_locked_env(list(
         cluster = cluster,
         lags = lags,
         missing = match.arg(missing),
-        small_sample_correction = small_sample_correction
+        small_sample_correction = small_sample_correction,
+        ...
       )
     },
     ols_fit = function(
@@ -961,7 +963,8 @@ so <- make_locked_env(list(
       cluster = NULL,
       lags = NULL,
       col_names = NULL,
-      small_sample_correction = NULL
+      small_sample_correction = NULL,
+      ...
     ) {
       so_ols_fit(
         x,
@@ -970,7 +973,8 @@ so <- make_locked_env(list(
         cluster = cluster,
         lags = lags,
         col_names = col_names,
-        small_sample_correction = small_sample_correction
+        small_sample_correction = small_sample_correction,
+        ...
       )
     },
     glm = function(
@@ -1083,6 +1087,7 @@ so <- make_locked_env(list(
         drop_singletons = drop_singletons, col_names = col_names, ...
       )
     },
+    iv = function(...) so_iv(...),
     iv_2sls = function(...) so_iv_2sls(...),
     did_twfe = function(...) so_did_twfe(...),
     did_cs = function(...) so_did_cs(...),

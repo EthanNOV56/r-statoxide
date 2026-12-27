@@ -20,7 +20,9 @@ so_feols_prepare(
   hdfe_tol = 1e-10,
   hdfe_max_iter = 10000L,
   level = 0.95,
-  col_names = NULL
+  col_names = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 )
 }
 \arguments{
@@ -55,6 +57,12 @@ so_feols_prepare(
 \item{level}{Default confidence level in \verb{(0, 1)} (default \code{0.95}).}
 
 \item{col_names}{Optional character vector of predictor names.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"}.}
 }
 \value{
 An S3 object of class \code{"so_prepared_feols"} exposing metadata fields

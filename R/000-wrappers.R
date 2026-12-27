@@ -1078,8 +1078,8 @@ NULL
 }
 
 
-`rs_reg_fit_wls` <- function(`x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL, `small_sample_correction` = NULL) {
-  .Call(savvy_rs_reg_fit_wls__impl, `x`, `y`, `weights`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`, `small_sample_correction`)
+`rs_reg_fit_wls` <- function(`x`, `y`, `weights`, `weight_type`, `missing`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names` = NULL, `clusters` = NULL, `time_ids` = NULL, `hac_lags` = NULL, `x_new` = NULL, `small_sample_correction` = NULL) {
+  .Call(savvy_rs_reg_fit_wls__impl, `x`, `y`, `weights`, `weight_type`, `missing`, `vcov_kind`, `hac_kernel`, `clip_psd`, `n_boot`, `seed`, `pred_alpha`, `col_names`, `clusters`, `time_ids`, `hac_lags`, `x_new`, `small_sample_correction`)
 }
 
 
@@ -4291,12 +4291,12 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
 
 ### associated functions for FeolsHandle
 
-`FeolsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
-  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster`, `time_ids`, `lags`, `weights`))
+`FeolsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
 }
 
-`FeolsHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
-  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
+`FeolsHandle`$`fit_matrix` <- function(`y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FeolsHandle(.Call(savvy_FeolsHandle_fit_matrix__impl, `y`, `x`, `fe_groups`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
 }
 
 
@@ -4642,12 +4642,12 @@ class(`GevFitHandle`) <- c("statoxide::GevFitHandle__bundle", "savvy_statoxide__
 
 ### associated functions for GlmHandle
 
-`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link`, `link_power`, `small_sample_correction`))
+`GlmHandle`$`fit_formula` <- function(`formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_formula__impl, `formula`, `data`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `link`, `link_power`, `small_sample_correction`, `weights`, `weight_type`, `cluster`, `time_ids`, `lags`))
 }
 
-`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names` = NULL, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL) {
-  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names`, `link`, `link_power`, `small_sample_correction`))
+`GlmHandle`$`fit_matrix` <- function(`x`, `y`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names` = NULL, `link` = NULL, `link_power` = NULL, `small_sample_correction` = NULL, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  .savvy_wrap_GlmHandle(.Call(savvy_GlmHandle_fit_matrix__impl, `x`, `y`, `family`, `vcov`, `missing`, `nb_alpha`, `tweedie_power`, `scale_method`, `col_names`, `link`, `link_power`, `small_sample_correction`, `weights`, `weight_type`, `cluster`, `time_ids`, `lags`))
 }
 
 
@@ -6637,6 +6637,115 @@ class(`InferSampleHandle`) <- c("statoxide::InferSampleHandle__bundle", "savvy_s
   cat('statoxide::InferSampleHandle\n')
 }
 
+### wrapper functions for IvHandle
+
+`IvHandle_coef` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_coef__impl, `self`)
+  }
+}
+
+`IvHandle_coef_table` <- function(self) {
+  function(`level`) {
+    .Call(savvy_IvHandle_coef_table__impl, `self`, `level`)
+  }
+}
+
+`IvHandle_col_names` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_col_names__impl, `self`)
+  }
+}
+
+`IvHandle_confint` <- function(self) {
+  function(`level`) {
+    .Call(savvy_IvHandle_confint__impl, `self`, `level`)
+  }
+}
+
+`IvHandle_diagnostics` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_diagnostics__impl, `self`)
+  }
+}
+
+`IvHandle_fitted` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_fitted__impl, `self`)
+  }
+}
+
+`IvHandle_predict_df` <- function(self) {
+  function(`newdata`) {
+    .Call(savvy_IvHandle_predict_df__impl, `self`, `newdata`)
+  }
+}
+
+`IvHandle_predict_matrix` <- function(self) {
+  function(`x_new`) {
+    .Call(savvy_IvHandle_predict_matrix__impl, `self`, `x_new`)
+  }
+}
+
+`IvHandle_residuals` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_residuals__impl, `self`)
+  }
+}
+
+`IvHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_summary_text__impl, `self`)
+  }
+}
+
+`IvHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_IvHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`.savvy_wrap_IvHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`coef` <- `IvHandle_coef`(ptr)
+  e$`coef_table` <- `IvHandle_coef_table`(ptr)
+  e$`col_names` <- `IvHandle_col_names`(ptr)
+  e$`confint` <- `IvHandle_confint`(ptr)
+  e$`diagnostics` <- `IvHandle_diagnostics`(ptr)
+  e$`fitted` <- `IvHandle_fitted`(ptr)
+  e$`predict_df` <- `IvHandle_predict_df`(ptr)
+  e$`predict_matrix` <- `IvHandle_predict_matrix`(ptr)
+  e$`residuals` <- `IvHandle_residuals`(ptr)
+  e$`summary_text` <- `IvHandle_summary_text`(ptr)
+  e$`vcov_matrix` <- `IvHandle_vcov_matrix`(ptr)
+
+  class(e) <- c("statoxide::IvHandle", "IvHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`IvHandle` <- new.env(parent = emptyenv())
+
+### associated functions for IvHandle
+
+`IvHandle`$`fit_formula` <- function(`formula`, `data`, `estimator`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `fuller_alpha`, `gmm_steps`, `level`, `missing`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_IvHandle(.Call(savvy_IvHandle_fit_formula__impl, `formula`, `data`, `estimator`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `fuller_alpha`, `gmm_steps`, `level`, `missing`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+`IvHandle`$`fit_matrix` <- function(`y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `fuller_alpha`, `gmm_steps`, `level`, `missing`, `x_exog` = NULL, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_IvHandle(.Call(savvy_IvHandle_fit_matrix__impl, `y`, `x_endog`, `z_excl`, `estimator`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `small_sample`, `fuller_alpha`, `gmm_steps`, `level`, `missing`, `x_exog`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
+}
+
+
+class(`IvHandle`) <- c("statoxide::IvHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::IvHandle__bundle` <- function(x, ...) {
+  cat('statoxide::IvHandle\n')
+}
+
 ### wrapper functions for Kde1dHandle
 
 `Kde1dHandle_bandwidth` <- function(self) {
@@ -7178,12 +7287,12 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 
 ### associated functions for OlsHandle
 
-`OlsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `missing`, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `missing`, `lags`, `cluster`, `small_sample_correction`))
+`OlsHandle`$`fit_formula` <- function(`formula`, `data`, `vcov`, `missing`, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_formula__impl, `formula`, `data`, `vcov`, `missing`, `lags`, `cluster`, `small_sample_correction`, `weights`, `weight_type`))
 }
 
-`OlsHandle`$`fit_matrix` <- function(`x`, `y`, `vcov`, `col_names` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_matrix__impl, `x`, `y`, `vcov`, `col_names`, `lags`, `cluster`, `small_sample_correction`))
+`OlsHandle`$`fit_matrix` <- function(`x`, `y`, `vcov`, `missing`, `col_names` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_OlsHandle(.Call(savvy_OlsHandle_fit_matrix__impl, `x`, `y`, `vcov`, `missing`, `col_names`, `lags`, `cluster`, `small_sample_correction`, `weights`, `weight_type`))
 }
 
 
@@ -7224,8 +7333,8 @@ class(`OlsHandle`) <- c("statoxide::OlsHandle__bundle", "savvy_statoxide__sealed
 
 ### associated functions for PanelFeolsMultiHandle
 
-`PanelFeolsMultiHandle`$`fit_multi` <- function(`ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
-  .savvy_wrap_PanelFeolsMultiHandle(.Call(savvy_PanelFeolsMultiHandle_fit_multi__impl, `ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
+`PanelFeolsMultiHandle`$`fit_multi` <- function(`ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_PanelFeolsMultiHandle(.Call(savvy_PanelFeolsMultiHandle_fit_multi__impl, `ys`, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
 }
 
 
@@ -7273,8 +7382,8 @@ class(`PanelFeolsMultiHandle`) <- c("statoxide::PanelFeolsMultiHandle__bundle", 
 
 ### associated functions for PanelPreparedFeolsHandle
 
-`PanelPreparedFeolsHandle`$`prepare` <- function(`x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL) {
-  .savvy_wrap_PanelPreparedFeolsHandle(.Call(savvy_PanelPreparedFeolsHandle_prepare__impl, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`))
+`PanelPreparedFeolsHandle`$`prepare` <- function(`x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups` = NULL, `col_names` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_PanelPreparedFeolsHandle(.Call(savvy_PanelPreparedFeolsHandle_prepare__impl, `x`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `drop_singletons`, `nested_fe_dof_adjust`, `hdfe_tol`, `hdfe_max_iter`, `level`, `missing`, `fe_groups`, `col_names`, `cluster`, `time_ids`, `lags`, `weights`, `weight_type`))
 }
 
 

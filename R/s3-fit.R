@@ -51,6 +51,12 @@ summary.so_fit <- function(
     diag <- object$.handle$diagnostics()
     stat_col <- "t value"
     p_col <- "Pr(>|t|)"
+  } else if (inherits(object, "so_iv")) {
+    ct <- object$.handle$coef_table(level)
+    txt <- object$.handle$summary_text()
+    diag <- object$.handle$diagnostics()
+    stat_col <- if (isTRUE(diag$small_sample)) "t value" else "z value"
+    p_col <- if (isTRUE(diag$small_sample)) "Pr(>|t|)" else "Pr(>|z|)"
   } else if (inherits(object, "so_arima")) {
     ct <- object$.handle$coef_table(level)
     txt <- object$.handle$summary_text()
@@ -136,7 +142,7 @@ vcov.so_fit <- function(
       as_opt_bool(small_sample_correction, "small_sample_correction")
     ))
   }
-  if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+  if (inherits(object, c("so_glm", "so_feols", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     return(object$.handle$vcov_matrix())
   }
   stop("`vcov()` is not defined for penalized regression models.", call. = FALSE)
@@ -153,7 +159,7 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
       dots$cluster,
       as_opt_bool(dots$small_sample_correction, "small_sample_correction")
     )
-  } else if (inherits(object, c("so_glm", "so_feols", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+  } else if (inherits(object, c("so_glm", "so_feols", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     object$.handle$confint(level)
   } else {
     stop("`confint()` is not defined for penalized regression models.", call. = FALSE)
@@ -167,7 +173,7 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
 
 #' @export
 fitted.so_fit <- function(object, ...) {
-  if (inherits(object, c("so_ols", "so_glm", "so_penalized"))) {
+  if (inherits(object, c("so_ols", "so_glm", "so_iv", "so_penalized"))) {
     return(object$.handle$fitted())
   }
   stop(
@@ -189,7 +195,7 @@ residuals.so_fit <- function(object, type = "response", ...) {
     type <- match.arg(type, c("martingale", "deviance", "score", "schoenfeld", "scaled_schoenfeld"))
     return(object$.handle$residuals(type))
   }
-  if (inherits(object, c("so_ols", "so_feols", "so_arima", "so_penalized"))) {
+  if (inherits(object, c("so_ols", "so_feols", "so_iv", "so_arima", "so_penalized"))) {
     return(object$.handle$residuals())
   }
   stop("Unsupported `so_fit` subclass in residuals().", call. = FALSE)
@@ -305,6 +311,13 @@ predict.so_fit <- function(
       return(object$.handle$predict_matrix(ensure_real_matrix(newdata, "newdata"), type))
     }
     return(object$.handle$predict_df(as_so_table(newdata), type))
+  }
+
+  if (inherits(object, "so_iv")) {
+    if (is.matrix(newdata)) {
+      return(object$.handle$predict_matrix(ensure_real_matrix(newdata, "newdata")))
+    }
+    return(object$.handle$predict_df(as_so_table(newdata)))
   }
 
   if (inherits(object, "so_penalized")) {

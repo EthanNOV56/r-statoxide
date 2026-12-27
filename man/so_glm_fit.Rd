@@ -15,7 +15,13 @@ so_glm_fit(
   tweedie_power = 1.5,
   link_power = NULL,
   scale_method = "auto",
-  small_sample_correction = NULL
+  small_sample_correction = NULL,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  cluster = NULL,
+  time_ids = NULL,
+  lags = NULL
 )
 }
 \arguments{
@@ -45,6 +51,22 @@ so_glm_fit(
 \item{small_sample_correction}{Optional logical finite-sample degrees-of-freedom
 correction for HAC/cluster vcov (\code{NULL} defaults to \code{FALSE} for \code{"HAC"} and
 \code{TRUE} for \code{"Cluster"}).}
+
+\item{weights}{Optional non-negative observation weight vector of length \code{n}.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"}.}
+
+\item{cluster}{Optional cluster grouping vector or list of vectors for
+\code{vcov = "Cluster"}.}
+
+\item{time_ids}{Optional time-period vector for \code{vcov = "DriscollKraay"}.}
+
+\item{lags}{Optional non-negative integer lag truncation for \code{"HAC"} or
+\code{"DriscollKraay"}.}
 }
 \value{
 An S3 object of class \code{c("so_glm", "so_fit")}.

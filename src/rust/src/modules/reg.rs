@@ -16,9 +16,9 @@ use savvy::{
     savvy, ListSexp, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp,
     OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
-use so_core::{HacKernel, MissingPolicy, VcovKind};
+use so_core::{HacKernel, MissingPolicy, VcovKind, Weights};
 use so_dist::{ContinuousDist, StudentT};
-use so_formula::{Formula, FormulaEncoding};
+use so_formula::{Factor, Formula, FormulaEncoding};
 use so_linalg::{col_to_vec, mat_ref_col_major, Mat, MatRef};
 use so_optim::{CoordinateDescentConfig, GramSufficientStats, IpmConfig, OptimConfig};
 use so_reg::{
@@ -42,16 +42,18 @@ use so_reg::{
 use so_special::norm_isf;
 
 use crate::convert::{
-    conf_int_to_r, conf_ints_to_r_matrix, confint_matrix, hypothesis_test_to_r, level_to_alpha,
-    mat_to_r_matrix, named_real_vec, opt_real_vec, opt_string_vec, parse_glm_family,
-    parse_glm_family_ext, parse_hac_kernel, parse_vcov_kind_ext, resolve_glm_link,
-    rows_to_r_matrix, scalar_bool, so_err, usize_to_i32,
+    conf_int_to_r, conf_ints_to_r_matrix, confint_matrix, extract_opt_weights,
+    hypothesis_test_to_r, level_to_alpha, mat_to_r_matrix, named_real_vec, opt_real_vec,
+    opt_string_vec, parse_glm_family, parse_glm_family_ext, parse_hac_kernel, parse_vcov_kind_ext,
+    parse_weights, resolve_glm_link, rows_to_r_matrix, scalar_bool, so_err, usize_to_i32,
+    weight_kind_label,
 };
 use crate::na_bridge::{
-    extract_group_ids, extract_matrix_colnames, extract_r_table, is_r_na_int, parse_missing_policy,
-    process_real_slice, real_matrix_as_mat_ref, validate_bool_event_sexp,
-    validate_finite_real_slice, validate_nonneg_usize, validate_nonneg_usize_sexp,
-    validate_positive_usize, validate_scalar_f64, validate_seed,
+    extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, extract_r_table,
+    extract_real_vec_for_policy, is_r_na_int, parse_missing_policy, process_real_slice,
+    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice,
+    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
+    validate_scalar_f64, validate_seed,
 };
 
 // ============================================================================
@@ -169,6 +171,66 @@ fn count_first_way_groups(cluster_ways: Option<&[Vec<usize>]>) -> usize {
     cluster_ways
         .and_then(<[Vec<usize>]>::first)
         .map_or(0, |c| count_distinct_groups(c))
+}
+
+fn build_linear_vcov_request<'a>(
+    kind: VcovKind,
+    cluster_ways: Option<&'a [Vec<usize>]>,
+    ways_refs: &'a [&'a [usize]],
+    time_ids: Option<&'a [usize]>,
+    hac_lags: Option<usize>,
+    clip_psd: bool,
+    has_interior_omission: bool,
+) -> savvy::Result<VcovRequest<'a>> {
+    let mut req = VcovRequest::new(kind, 0.0)
+        .with_clip_psd(clip_psd)
+        .with_has_interior_omission(has_interior_omission);
+    if matches!(kind, VcovKind::Clustered { .. }) {
+        let ways = cluster_ways.ok_or_else(|| {
+            savvy::Error::new("vcov = 'Cluster' requires a non-NULL `cluster` vector or list")
+        })?;
+        if ways.len() == 1 {
+            req = req.with_cluster(ClusterSpec::OneWay(&ways[0]));
+        } else {
+            req = req.with_cluster(ClusterSpec::MultiWay(ways_refs.to_vec()));
+        }
+    } else if matches!(kind, VcovKind::DriscollKraay { .. }) {
+        let tids = time_ids.ok_or_else(|| {
+            savvy::Error::new(
+                "vcov = 'DriscollKraay' requires a non-NULL `time_ids` (or `cluster`) time-period vector",
+            )
+        })?;
+        req = req.with_cluster(ClusterSpec::DriscollKraay {
+            time_ids: tids,
+            lags: hac_lags,
+        });
+    }
+    Ok(req)
+}
+
+fn compute_matrix_kept_rows(
+    x_ref: MatRef<'_, f64>,
+    y: &[f64],
+    weights: &Weights,
+    policy: MissingPolicy,
+) -> savvy::Result<Vec<usize>> {
+    let n_raw = x_ref.nrows();
+    if policy == MissingPolicy::Raise {
+        return Ok((0..n_raw).collect());
+    }
+    let p = x_ref.ncols();
+    let x_cols: Vec<Vec<f64>> = (0..p)
+        .map(|j| (0..n_raw).map(|i| x_ref[(i, j)]).collect())
+        .collect();
+    let mut scan_cols: Vec<(&str, &[f64])> = Vec::with_capacity(p + 2);
+    scan_cols.push(("y", y));
+    for col in &x_cols {
+        scan_cols.push(("x", col.as_slice()));
+    }
+    if let Some(w_raw) = weights.as_slice() {
+        scan_cols.push(("weights", w_raw));
+    }
+    policy.listwise_kept_rows(n_raw, &scan_cols).map_err(so_err)
 }
 
 fn apply_linear_vcov(
@@ -461,7 +523,22 @@ fn linear_prediction_to_r(pred: LinearPrediction) -> savvy::Result<Sexp> {
 fn linear_fit_to_r(fit: LinearFit, predictions: Option<LinearPrediction>) -> savvy::Result<Sexp> {
     let summary_text = fit.summary().to_string();
     let vcov_label = fit.vcov_kind.to_string();
-    let mut out = OwnedListSexp::new(32, true)?;
+    let n_obs_raw = if fit.n_obs_raw > 0 {
+        fit.n_obs_raw
+    } else {
+        fit.n_obs
+    };
+    let n_active = if fit.n_active > 0 {
+        fit.n_active
+    } else {
+        fit.n_obs
+    };
+    let n_eff = if fit.n_eff > 0.0 {
+        fit.n_eff
+    } else {
+        fit.n_obs as f64
+    };
+    let mut out = OwnedListSexp::new(36, true)?;
     out.set_name_and_value(
         0,
         "coefficients",
@@ -589,6 +666,22 @@ fn linear_fit_to_r(fit: LinearFit, predictions: Option<LinearPrediction>) -> sav
         Some(p) => out.set_name_and_value(31, "predictions", linear_prediction_to_r(p)?)?,
         None => out.set_name_and_value(31, "predictions", NullSexp)?,
     }
+    out.set_name_and_value(
+        32,
+        "weight_kind",
+        OwnedStringSexp::try_from_scalar(weight_kind_label(fit.weight_kind))?,
+    )?;
+    out.set_name_and_value(
+        33,
+        "n_obs_raw",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_obs_raw))?,
+    )?;
+    out.set_name_and_value(
+        34,
+        "n_active",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_active))?,
+    )?;
+    out.set_name_and_value(35, "n_eff", OwnedRealSexp::try_from_scalar(n_eff)?)?;
     Ok(out.into())
 }
 
@@ -936,29 +1029,80 @@ impl OlsHandle {
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_ols").map_err(so_err)?;
         let table = extract_r_table(&data, policy)?;
         let orig_nrows = table.nrows;
         let view = table.as_view()?;
 
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        if let Some(w_raw) = typed_weights.as_slice() {
+            if w_raw.len() != orig_nrows {
+                return Err(savvy::Error::new(format!(
+                    "`weights` length ({}) does not match row count ({orig_nrows})",
+                    w_raw.len()
+                )));
+            }
+        }
+
         let parsed = Formula::parse(formula).map_err(so_err)?;
-        let dm = parsed.materialize(&view, policy).map_err(so_err)?;
+        let mut aux_numeric: Vec<(&str, &[f64])> = Vec::new();
+        if let Some(w_raw) = typed_weights.as_slice() {
+            aux_numeric.push(("weights", w_raw));
+        }
+        let dm = parsed
+            .materialize_with_aux(&view, policy, &aux_numeric, &[])
+            .map_err(so_err)?;
         let y_col = dm.y.as_ref().ok_or_else(|| {
             savvy::Error::new("so_ols requires a two-sided formula with a response variable")
         })?;
         let y = col_to_vec(y_col.as_ref());
-        let base_fit = OlsModel::fit(dm.x.as_ref(), &y, Some(&dm.col_names)).map_err(so_err)?;
+        let has_interior = dm.has_interior_omission();
+        let weights_kept = typed_weights.select_rows(&dm.kept_rows).map_err(so_err)?;
         let cluster_ways =
-            subset_cluster_ways(cluster, Some(&dm.kept_rows), orig_nrows, base_fit.n_obs)?;
-        let fit = apply_ols_vcov(
-            &base_fit,
-            &dm.x,
+            subset_cluster_ways(cluster, Some(&dm.kept_rows), orig_nrows, dm.kept_rows.len())?;
+        let lags_u = opt_nonneg_usize(lags, "lags")?;
+        let n_groups = count_first_way_groups(cluster_ways.as_deref());
+        let kind = parse_vcov_kind_ext(
             vcov,
-            lags,
-            cluster_ways.as_deref(),
+            HacKernel::Bartlett,
+            lags_u,
+            n_groups,
             small_sample_correction,
+            500,
+            42,
         )?;
+        let ways_refs: Vec<&[usize]> = cluster_ways
+            .as_deref()
+            .map(|w| w.iter().map(Vec::as_slice).collect())
+            .unwrap_or_default();
+        let time_ids = cluster_ways
+            .as_deref()
+            .and_then(<[Vec<usize>]>::first)
+            .map(Vec::as_slice);
+        let req = build_linear_vcov_request(
+            kind,
+            cluster_ways.as_deref(),
+            &ways_refs,
+            time_ids,
+            lags_u,
+            true,
+            has_interior,
+        )?;
+        let mut fit = OlsModel::fit_with_options(
+            dm.x.as_ref(),
+            &y,
+            &weights_kept,
+            MissingPolicy::Raise,
+            Some(&req),
+            Some(&dm.col_names),
+        )
+        .map_err(so_err)?;
+        fit.n_obs_raw = orig_nrows;
+        fit.has_interior_omission = has_interior;
 
         Ok(Self {
             fit,
@@ -973,33 +1117,78 @@ impl OlsHandle {
         x: RealSexp,
         y: RealSexp,
         vcov: &str,
+        missing: &str,
         col_names: Option<StringSexp>,
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_ols_fit")
+            .map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let orig_nrows = x_ref.nrows();
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
-        let base_fit = OlsModel::fit(x_ref, y_slice, names.as_deref()).map_err(so_err)?;
-        let x_owned = x_ref.to_owned_mat();
-        let cluster_ways = subset_cluster_ways(cluster, None, x_ref.nrows(), base_fit.n_obs)?;
-        let fit = apply_ols_vcov(
-            &base_fit,
-            &x_owned,
+        let cluster_ways = extract_opt_cluster_ways(cluster, "cluster")?;
+        let lags_u = opt_nonneg_usize(lags, "lags")?;
+        let n_groups = count_first_way_groups(cluster_ways.as_deref());
+        let kind = parse_vcov_kind_ext(
             vcov,
-            lags,
-            cluster_ways.as_deref(),
+            HacKernel::Bartlett,
+            lags_u,
+            n_groups,
             small_sample_correction,
+            500,
+            42,
         )?;
+        let ways_refs: Vec<&[usize]> = cluster_ways
+            .as_deref()
+            .map(|w| w.iter().map(Vec::as_slice).collect())
+            .unwrap_or_default();
+        let time_ids = cluster_ways
+            .as_deref()
+            .and_then(<[Vec<usize>]>::first)
+            .map(Vec::as_slice);
+        let req = build_linear_vcov_request(
+            kind,
+            cluster_ways.as_deref(),
+            &ways_refs,
+            time_ids,
+            lags_u,
+            true,
+            false,
+        )?;
+        let fit = OlsModel::fit_with_options(
+            x_ref,
+            &y_vec,
+            &typed_weights,
+            policy,
+            Some(&req),
+            names.as_deref(),
+        )
+        .map_err(so_err)?;
+        let (x_owned, kept_rows) = if policy == MissingPolicy::Omit && fit.n_obs < orig_nrows {
+            let kept = compute_matrix_kept_rows(x_ref, &y_vec, &typed_weights, policy)?;
+            let p = x_ref.ncols();
+            let x_sub = Mat::from_fn(kept.len(), p, |r, j| x_ref[(kept[r], j)]);
+            (x_sub, Some(kept))
+        } else {
+            (x_ref.to_owned_mat(), None)
+        };
 
         Ok(Self {
             fit,
             x_design: x_owned,
             encoding: None,
-            kept_rows: None,
-            orig_nrows: x_ref.nrows(),
+            kept_rows,
+            orig_nrows,
         })
     }
 
@@ -1187,7 +1376,22 @@ impl OlsHandle {
     }
 
     fn diagnostics(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(14, true)?;
+        let n_obs_raw = if self.fit.n_obs_raw > 0 {
+            self.fit.n_obs_raw
+        } else {
+            self.fit.n_obs
+        };
+        let n_active = if self.fit.n_active > 0 {
+            self.fit.n_active
+        } else {
+            self.fit.n_obs
+        };
+        let n_eff = if self.fit.n_eff > 0.0 {
+            self.fit.n_eff
+        } else {
+            self.fit.n_obs as f64
+        };
+        let mut out = OwnedListSexp::new(18, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -1242,6 +1446,22 @@ impl OlsHandle {
             "vcov_kind",
             OwnedStringSexp::try_from_scalar(self.fit.vcov_kind.to_string())?,
         )?;
+        out.set_name_and_value(
+            14,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_active))?,
+        )?;
+        out.set_name_and_value(17, "n_eff", OwnedRealSexp::try_from_scalar(n_eff)?)?;
         Ok(out.into())
     }
 
@@ -1279,9 +1499,15 @@ impl OlsHandle {
         let enc = self.encoding.as_ref().ok_or_else(|| {
             savvy::Error::new("predict with `newdata` data.frame requires a formula-fitted model")
         })?;
-        let table = extract_r_table(&newdata, MissingPolicy::Raise)?;
+        let mut pred_enc = enc.clone();
+        pred_enc.lhs = None;
+        pred_enc.fe_specs.clear();
+        pred_enc.iv_endog = None;
+        pred_enc.iv_instruments = None;
+        pred_enc.random_effects.clear();
+        let table = extract_r_table(&newdata, MissingPolicy::Omit)?;
         let view = table.as_view()?;
-        let dm = enc
+        let dm = pred_enc
             .transform_with_policy(&view, MissingPolicy::Raise)
             .map_err(so_err)?;
         ols_prediction_to_r(&self.fit, &dm.x, interval, level)
@@ -1315,8 +1541,14 @@ impl GlmHandle {
         link: Option<&str>,
         link_power: Option<f64>,
         small_sample_correction: Option<bool>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_glm").map_err(so_err)?;
         let nb_a = validate_scalar_f64(nb_alpha, "nb_alpha")?;
         let tw_p = validate_scalar_f64(tweedie_power, "tweedie_power")?;
         let lp = opt_scalar_f64(link_power, "link_power")?;
@@ -1325,35 +1557,86 @@ impl GlmHandle {
         if let Some(lk) = resolve_glm_link(link, lp)? {
             cfg = cfg.with_link(lk);
         }
+        let cluster_ways = extract_opt_cluster_ways(cluster, "cluster")?;
+        let tids = extract_opt_time_ids(time_ids, "time_ids")?;
+        let lags_u = opt_nonneg_usize(lags, "lags")?;
+        let n_groups = count_first_way_groups(cluster_ways.as_deref());
         let vcov_kind = parse_vcov_kind_ext(
             vcov,
             HacKernel::Bartlett,
-            None,
-            0,
+            lags_u,
+            n_groups,
             small_sample_correction,
             500,
             42,
         )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         cfg = cfg.with_vcov_kind(vcov_kind);
+        cfg.weights = typed_weights.clone();
+        cfg.missing = policy;
+        cfg.clusters = cluster_ways;
+        cfg.time_ids = tids;
         cfg.scale_method = parse_scale_method(scale_method)?;
 
         let table = extract_r_table(&data, policy)?;
         let view = table.as_view()?;
+        let fit = GlmModel::fit_formula(formula, &view, policy, &cfg).map_err(so_err)?;
+
         let parsed = Formula::parse(formula).map_err(so_err)?;
-        let dm = parsed.materialize(&view, policy).map_err(so_err)?;
-        let y_col = dm.y.as_ref().ok_or_else(|| {
-            savvy::Error::new("so_glm requires a two-sided formula with a response variable")
-        })?;
-        let y = col_to_vec(y_col.as_ref());
-        if let Some(off) = dm.offset {
-            cfg = cfg.with_offset(off);
-        }
-        let fit = GlmModel::fit(dm.x.as_ref(), &y, &cfg, Some(&dm.col_names)).map_err(so_err)?;
+        let y_obs = if fit.n_obs == table.nrows {
+            if let Some(Factor::Var(lhs_name)) = &parsed.lhs {
+                match view.column(lhs_name) {
+                    Ok(so_core::ColumnView::F64(s)) => s.to_vec(),
+                    _ => {
+                        let mut aux_numeric: Vec<(&str, &[f64])> = Vec::new();
+                        if let Some(w_raw) = typed_weights.as_slice() {
+                            aux_numeric.push(("weights", w_raw));
+                        }
+                        let dm = parsed
+                            .materialize_with_aux(&view, policy, &aux_numeric, &[])
+                            .map_err(so_err)?;
+                        let y_col = dm.y.as_ref().ok_or_else(|| {
+                            savvy::Error::new(
+                                "so_glm requires a two-sided formula with a response variable",
+                            )
+                        })?;
+                        col_to_vec(y_col.as_ref())
+                    }
+                }
+            } else {
+                let mut aux_numeric: Vec<(&str, &[f64])> = Vec::new();
+                if let Some(w_raw) = typed_weights.as_slice() {
+                    aux_numeric.push(("weights", w_raw));
+                }
+                let dm = parsed
+                    .materialize_with_aux(&view, policy, &aux_numeric, &[])
+                    .map_err(so_err)?;
+                let y_col = dm.y.as_ref().ok_or_else(|| {
+                    savvy::Error::new(
+                        "so_glm requires a two-sided formula with a response variable",
+                    )
+                })?;
+                col_to_vec(y_col.as_ref())
+            }
+        } else {
+            let mut aux_numeric: Vec<(&str, &[f64])> = Vec::new();
+            if let Some(w_raw) = typed_weights.as_slice() {
+                aux_numeric.push(("weights", w_raw));
+            }
+            let dm = parsed
+                .materialize_with_aux(&view, policy, &aux_numeric, &[])
+                .map_err(so_err)?;
+            let y_col = dm.y.as_ref().ok_or_else(|| {
+                savvy::Error::new("so_glm requires a two-sided formula with a response variable")
+            })?;
+            col_to_vec(y_col.as_ref())
+        };
+        let encoding = fit.encoding.clone();
 
         Ok(Self {
             fit,
-            y_obs: y,
-            encoding: Some(dm.encoding),
+            y_obs,
+            encoding,
         })
     }
 
@@ -1362,6 +1645,7 @@ impl GlmHandle {
         y: RealSexp,
         family: &str,
         vcov: &str,
+        missing: &str,
         nb_alpha: f64,
         tweedie_power: f64,
         scale_method: &str,
@@ -1369,9 +1653,20 @@ impl GlmHandle {
         link: Option<&str>,
         link_power: Option<f64>,
         small_sample_correction: Option<bool>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_glm_fit")
+            .map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let nb_a = validate_scalar_f64(nb_alpha, "nb_alpha")?;
         let tw_p = validate_scalar_f64(tweedie_power, "tweedie_power")?;
         let lp = opt_scalar_f64(link_power, "link_power")?;
@@ -1380,24 +1675,38 @@ impl GlmHandle {
         if let Some(lk) = resolve_glm_link(link, lp)? {
             cfg = cfg.with_link(lk);
         }
+        let cluster_ways = extract_opt_cluster_ways(cluster, "cluster")?;
+        let tids = extract_opt_time_ids(time_ids, "time_ids")?;
+        let lags_u = opt_nonneg_usize(lags, "lags")?;
+        let n_groups = count_first_way_groups(cluster_ways.as_deref());
         let vcov_kind = parse_vcov_kind_ext(
             vcov,
             HacKernel::Bartlett,
-            None,
-            0,
+            lags_u,
+            n_groups,
             small_sample_correction,
             500,
             42,
         )?;
         cfg = cfg.with_vcov_kind(vcov_kind);
+        cfg.weights = typed_weights.clone();
+        cfg.missing = policy;
+        cfg.clusters = cluster_ways;
+        cfg.time_ids = tids;
         cfg.scale_method = parse_scale_method(scale_method)?;
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
-        let fit = GlmModel::fit(x_ref, y_slice, &cfg, names.as_deref()).map_err(so_err)?;
+        let fit = GlmModel::fit(x_ref, &y_vec, &cfg, names.as_deref()).map_err(so_err)?;
+        let y_obs = if policy == MissingPolicy::Omit && fit.n_obs < y_vec.len() {
+            let kept = compute_matrix_kept_rows(x_ref, &y_vec, &typed_weights, policy)?;
+            kept.into_iter().map(|i| y_vec[i]).collect()
+        } else {
+            y_vec
+        };
 
         Ok(Self {
             fit,
-            y_obs: y_slice.to_vec(),
+            y_obs,
             encoding: None,
         })
     }
@@ -1521,7 +1830,22 @@ impl GlmHandle {
     }
 
     fn diagnostics(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(14, true)?;
+        let n_obs_raw = if self.fit.n_obs_raw > 0 {
+            self.fit.n_obs_raw
+        } else {
+            self.fit.n_obs
+        };
+        let n_active = if self.fit.n_active > 0 {
+            self.fit.n_active
+        } else {
+            self.fit.n_obs
+        };
+        let n_eff = if self.fit.n_eff > 0.0 {
+            self.fit.n_eff
+        } else {
+            self.fit.n_obs as f64
+        };
+        let mut out = OwnedListSexp::new(18, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -1576,6 +1900,22 @@ impl GlmHandle {
             "link",
             OwnedStringSexp::try_from_scalar(format!("{:?}", self.fit.link))?,
         )?;
+        out.set_name_and_value(
+            14,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_active))?,
+        )?;
+        out.set_name_and_value(17, "n_eff", OwnedRealSexp::try_from_scalar(n_eff)?)?;
         Ok(out.into())
     }
 
@@ -1587,9 +1927,15 @@ impl GlmHandle {
         let enc = self.encoding.as_ref().ok_or_else(|| {
             savvy::Error::new("predict with `newdata` data.frame requires a formula-fitted model")
         })?;
-        let table = extract_r_table(&newdata, MissingPolicy::Raise)?;
+        let mut pred_enc = enc.clone();
+        pred_enc.lhs = None;
+        pred_enc.fe_specs.clear();
+        pred_enc.iv_endog = None;
+        pred_enc.iv_instruments = None;
+        pred_enc.random_effects.clear();
+        let table = extract_r_table(&newdata, MissingPolicy::Omit)?;
         let view = table.as_view()?;
-        let dm = enc
+        let dm = pred_enc
             .transform_with_policy(&view, MissingPolicy::Raise)
             .map_err(so_err)?;
         let preds = match pred_type.to_ascii_lowercase().as_str() {
@@ -1816,6 +2162,8 @@ fn rs_reg_fit_wls(
     x: RealSexp,
     y: RealSexp,
     weights: RealSexp,
+    weight_type: &str,
+    missing: &str,
     vcov_kind: &str,
     hac_kernel: &str,
     clip_psd: bool,
@@ -1829,9 +2177,13 @@ fn rs_reg_fit_wls(
     x_new: Option<RealSexp>,
     small_sample_correction: Option<bool>,
 ) -> savvy::Result<Sexp> {
-    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-    let y_s = validate_finite_real_slice("y", y.as_slice())?;
-    let w_s = validate_finite_real_slice("weights", weights.as_slice())?;
+    let policy = parse_missing_policy(missing)?;
+    policy.validate_for_estimation("so_wls").map_err(so_err)?;
+    let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+    let x_ref = x_mat.as_mat_ref();
+    let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+    let w_vec = extract_real_vec_for_policy(&weights, "weights", policy)?;
+    let typed_weights = parse_weights(Some(w_vec), Some(weight_type))?;
     let names = opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
     let cluster_ways = extract_opt_cluster_ways(clusters, "cluster")?;
     let tids = extract_opt_time_ids(time_ids, "time_ids")?;
@@ -1850,17 +2202,29 @@ fn rs_reg_fit_wls(
         n_boot_u,
         seed_u,
     )?;
-
-    let base = WlsModel::fit(x_ref, y_s, w_s, names.as_deref()).map_err(so_err)?;
-    let fit = apply_linear_vcov(
-        base,
-        x_ref,
+    let ways_refs: Vec<&[usize]> = cluster_ways
+        .as_deref()
+        .map(|w| w.iter().map(Vec::as_slice).collect())
+        .unwrap_or_default();
+    let req = build_linear_vcov_request(
         kind,
         cluster_ways.as_deref(),
+        &ways_refs,
         tids.as_deref(),
         lags_u,
         clip_psd,
+        false,
     )?;
+
+    let fit = WlsModel::fit_weighted(
+        x_ref,
+        &y_vec,
+        &typed_weights,
+        policy,
+        Some(&req),
+        names.as_deref(),
+    )
+    .map_err(so_err)?;
     let preds = match x_new {
         Some(ref xn) => {
             let xn_ref = real_matrix_as_mat_ref(xn, "x_new")?;

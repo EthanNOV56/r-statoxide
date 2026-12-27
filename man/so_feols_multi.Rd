@@ -22,7 +22,8 @@ so_feols_multi(
   hdfe_max_iter = 10000L,
   level = 0.95,
   col_names = NULL,
-  missing = c("raise", "omit")
+  missing = c("raise", "omit", "propagate"),
+  weight_type = c("analytic", "frequency", "sampling")
 )
 }
 \arguments{
@@ -61,8 +62,12 @@ vectors each of length \code{n}.}
 
 \item{col_names}{Optional character vector of predictor names.}
 
-\item{missing}{Missing-value policy: \code{"raise"} (default) or \code{"omit"} (joint
-common-sample complete-case mask across \code{x} and all columns of \code{ys}).}
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"} (joint
+common-sample complete-case mask across \code{x}, \code{weights}, and all columns of
+\code{ys}), or \code{"propagate"}.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
 }
 \value{
 A list of \code{c("so_feols", "so_fit")} objects, one per outcome.

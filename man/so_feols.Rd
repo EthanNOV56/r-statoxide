@@ -20,7 +20,8 @@ so_feols(
   nested_fe_dof_adjust = TRUE,
   hdfe_tol = 1e-10,
   hdfe_max_iter = 10000L,
-  level = 0.95
+  level = 0.95,
+  weight_type = c("analytic", "frequency", "sampling")
 )
 }
 \arguments{
@@ -70,6 +71,9 @@ projections (default \code{1e-10}).}
 \code{10000L}).}
 
 \item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, \code{"sampling"}, or \code{"uniform"}.}
 }
 \value{
 An S3 object of class \code{c("so_feols", "so_fit")}.

@@ -10,9 +10,10 @@ use savvy::{
     savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
     OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
-use so_core::{ConfInt, MissingPolicy};
+use so_core::{ConfInt, MissingPolicy, Weights};
 use so_dist::{ContinuousDist, StudentT};
-use so_linalg::{mat_ref_col_major, Mat, MatRef};
+use so_formula::{Formula, FormulaEncoding};
+use so_linalg::{HdfeSpec, Mat, MatRef};
 use so_panel::{
     c_statistic, endogeneity_c_statistic, hausman_test, pesaran_cd_test, rdd_density_test,
     AugSynthConfig, AugSynthFit, AugmentedSynth, BetweenModel, BorusyakConfig, BorusyakFit,
@@ -20,24 +21,25 @@ use so_panel::{
     DynamicPanelMethod, EquationFit, EventStudy, EventStudyConfig, EventStudyFit,
     EventTimeEstimate, FamaMacBeth, FamaMacBethConfig, FamaMacBethFit, FamaMacBethSeMethod,
     FeOlsConfig, FeOlsFit, FeOlsModel, FirstDifferenceModel, HonestDidMethod, HonestDidResult,
-    HonestDidSensitivity, IvConfig, PanelLinearConfig, PanelLinearFit, PanelVcovSpec,
-    PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit, RandomEffectsModel,
-    ReVarianceMethod, SdidConfig, SdidFit, SdidSeMethod, SunAbraham, SunAbrahamConfig,
-    SunAbrahamFit, SurConfig, SurFit, SurModel, SyntheticDid, SystemEquation, ThreeSlsFit,
-    ThreeSlsModel,
+    HonestDidSensitivity, IvConfig, IvEstimator, IvFit, IvModel, PanelLinearConfig, PanelLinearFit,
+    PanelVcovSpec, PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit,
+    RandomEffectsModel, ReVarianceMethod, SdidConfig, SdidFit, SdidSeMethod, SunAbraham,
+    SunAbrahamConfig, SunAbrahamFit, SurConfig, SurFit, SurModel, SyntheticDid, SystemEquation,
+    ThreeSlsFit, ThreeSlsModel,
 };
 use so_special::norm_isf;
 
 use crate::convert::{
-    conf_int_to_r, confint_matrix, hypothesis_test_to_r, level_to_alpha, mat_to_r_matrix,
-    named_real_vec, opt_real_vec, opt_string_vec, parse_hac_kernel, scalar_bool, so_err,
-    usize_to_i32,
+    conf_int_to_r, confint_matrix, extract_opt_weights, hypothesis_test_to_r, level_to_alpha,
+    mat_to_r_matrix, named_real_vec, opt_real_vec, opt_string_vec, parse_hac_kernel, parse_weights,
+    scalar_bool, so_err, usize_to_i32, weight_kind_label,
 };
 use crate::na_bridge::{
-    classify_real, extract_group_ids, extract_matrix_colnames, extract_r_table, is_r_na_int,
-    parse_missing_policy, real_matrix_as_mat_ref, validate_finite_real_slice,
-    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_opt_first_treat_sexp,
-    validate_positive_usize, validate_scalar_f64, validate_seed, RealSentinel,
+    classify_real, extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy,
+    extract_r_table, extract_real_vec_for_policy, is_r_na_int, parse_missing_policy,
+    real_matrix_as_mat_ref, validate_finite_real_slice, validate_nonneg_usize,
+    validate_nonneg_usize_sexp, validate_opt_first_treat_sexp, validate_positive_usize,
+    validate_scalar_f64, validate_seed, RealSentinel,
 };
 
 // ============================================================================
@@ -289,80 +291,85 @@ fn parse_sdid_se_method(name: &str) -> savvy::Result<SdidSeMethod> {
     }
 }
 
-enum MatrixOrRef<'a> {
-    Borrowed(MatRef<'a, f64>),
-    Owned(Mat<f64>),
+fn parse_iv_estimator(name: &str, fuller_alpha: f64, gmm_steps: i32) -> savvy::Result<IvEstimator> {
+    match name.to_ascii_lowercase().as_str() {
+        "2sls" | "tsls" | "twosls" => Ok(IvEstimator::TwoSls),
+        "liml" => Ok(IvEstimator::Liml),
+        "fuller" => {
+            let alpha = validate_scalar_f64(fuller_alpha, "fuller_alpha")?;
+            Ok(IvEstimator::Fuller(alpha))
+        }
+        "jive" | "jive1" => Ok(IvEstimator::Jive),
+        "ujive" => Ok(IvEstimator::Ujive),
+        "gmm" | "gmm2s" | "two_step_gmm" => {
+            let steps = validate_positive_usize(gmm_steps, "gmm_steps")?;
+            Ok(IvEstimator::Gmm { steps })
+        }
+        "cue" | "gmm_cue" => Ok(IvEstimator::Cue),
+        other => Err(savvy::Error::new(format!(
+            "invalid IV estimator `{other}` (expected '2sls', 'liml', 'fuller', 'jive', 'ujive', 'gmm', or 'cue')"
+        ))),
+    }
 }
 
-impl MatrixOrRef<'_> {
-    fn as_mat_ref(&self) -> MatRef<'_, f64> {
-        match self {
-            Self::Borrowed(r) => *r,
-            Self::Owned(m) => m.as_ref(),
-        }
+fn iv_estimator_label(est: IvEstimator) -> String {
+    match est {
+        IvEstimator::TwoSls => "2sls".to_owned(),
+        IvEstimator::Liml => "liml".to_owned(),
+        IvEstimator::Fuller(a) => format!("fuller({a})"),
+        IvEstimator::Jive => "jive".to_owned(),
+        IvEstimator::Ujive => "ujive".to_owned(),
+        IvEstimator::Gmm { steps } => format!("gmm({steps})"),
+        IvEstimator::Cue => "cue".to_owned(),
     }
 }
 
-fn extract_matrix_with_missing<'a>(
-    x: &'a RealSexp,
-    name: &str,
-    allow_missing: bool,
-) -> savvy::Result<MatrixOrRef<'a>> {
-    if !allow_missing {
-        return Ok(MatrixOrRef::Borrowed(real_matrix_as_mat_ref(x, name)?));
-    }
-    let dim = x.get_dim().ok_or_else(|| {
-        savvy::Error::new(format!(
-            "`{name}` must be a 2D numeric matrix with a `dim` attribute"
-        ))
-    })?;
-    if dim.len() != 2 {
-        return Err(savvy::Error::new(format!(
-            "`{name}` must be a 2D matrix, got {}-dimensional array",
-            dim.len()
-        )));
-    }
-    let nrow_i = dim[0];
-    let ncol_i = dim[1];
-    if nrow_i <= 0 || ncol_i <= 0 {
-        return Err(savvy::Error::new(format!(
-            "`{name}` must have positive dimensions, got ({nrow_i}, {ncol_i})"
-        )));
-    }
-    let nrow = usize::try_from(nrow_i)
-        .map_err(|_| savvy::Error::new(format!("`{name}` has invalid row count {nrow_i}")))?;
-    let ncol = usize::try_from(ncol_i)
-        .map_err(|_| savvy::Error::new(format!("`{name}` has invalid column count {ncol_i}")))?;
-
-    let slice = x.as_slice();
-    let mut has_na_real = false;
-    for (idx, &v) in slice.iter().enumerate() {
-        match classify_real(v) {
-            RealSentinel::Finite | RealSentinel::Nan => {}
-            RealSentinel::NaReal => has_na_real = true,
-            RealSentinel::Infinite => {
-                return Err(savvy::Error::new(format!(
-                    "non-finite input in `{name}` at 1-based index {}: found Inf/-Inf",
-                    idx + 1
-                )));
+fn compute_iv_fitted_values(
+    x_exog: Option<MatRef<'_, f64>>,
+    x_endog: MatRef<'_, f64>,
+    weights_retained: &Weights,
+    fe_groups_retained: Option<&[Vec<usize>]>,
+    drop_singletons: bool,
+    coefficients: &[f64],
+) -> savvy::Result<Vec<f64>> {
+    let n = x_endog.nrows();
+    let k1 = x_exog.map_or(0, |m| m.ncols());
+    let k2 = x_endog.ncols();
+    let active_indices: Vec<usize> = match fe_groups_retained {
+        Some(fes) if !fes.is_empty() => {
+            let fe_refs: Vec<&[usize]> = fes.iter().map(Vec::as_slice).collect();
+            let mut spec = HdfeSpec::new(&fe_refs)
+                .map_err(so_err)?
+                .with_drop_singletons(drop_singletons);
+            if !weights_retained.is_uniform() {
+                spec = spec.with_typed_weights(weights_retained).map_err(so_err)?;
+            }
+            let hdfe = spec.prepare().map_err(so_err)?;
+            hdfe.active_indices().to_vec()
+        }
+        _ => match weights_retained.as_slice() {
+            Some(w) => w
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &wi)| (wi > 0.0).then_some(i))
+                .collect(),
+            None => (0..n).collect(),
+        },
+    };
+    let mut fitted = Vec::with_capacity(active_indices.len());
+    for orig_i in active_indices {
+        let mut val = 0.0_f64;
+        if let Some(xe) = x_exog {
+            for j in 0..k1 {
+                val += xe[(orig_i, j)] * coefficients[j];
             }
         }
+        for j in 0..k2 {
+            val += x_endog[(orig_i, j)] * coefficients[k1 + j];
+        }
+        fitted.push(val);
     }
-    if !has_na_real {
-        Ok(MatrixOrRef::Borrowed(
-            mat_ref_col_major(slice, nrow, ncol).map_err(so_err)?,
-        ))
-    } else {
-        let mat = Mat::from_fn(nrow, ncol, |i, j| {
-            let v = slice[j * nrow + i];
-            if v.is_nan() {
-                f64::NAN
-            } else {
-                v
-            }
-        });
-        Ok(MatrixOrRef::Owned(mat))
-    }
+    Ok(fitted)
 }
 
 fn validate_outcome_vec(
@@ -1876,8 +1883,10 @@ impl FeolsHandle {
         time_ids: Option<Sexp>,
         lags: Option<i32>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_feols").map_err(so_err)?;
         let table = extract_r_table(&data, policy)?;
         let view = table.as_view()?;
         let t_ids = opt_sexp_to_time_ids(time_ids)?;
@@ -1890,9 +1899,11 @@ impl FeolsHandle {
             small_sample_correction,
             clip_psd,
         )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
-            weights: opt_real_vec(weights, "weights")?,
+            weights: typed_weights,
+            missing: policy,
             drop_singletons,
             nested_fe_dof_adjust,
             hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
@@ -1917,14 +1928,21 @@ impl FeolsHandle {
         hdfe_tol: f64,
         hdfe_max_iter: i32,
         level: f64,
+        missing: &str,
         col_names: Option<StringSexp>,
         cluster: Option<Sexp>,
         time_ids: Option<Sexp>,
         lags: Option<i32>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let y_slice = validate_finite_real_slice("y", y.as_slice())?;
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feols_fit")
+            .map_err(so_err)?;
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
         let fe_vecs = extract_fe_list(Some(fe_groups))?;
         let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
         let names =
@@ -1939,9 +1957,11 @@ impl FeolsHandle {
             small_sample_correction,
             clip_psd,
         )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
-            weights: opt_real_vec(weights, "weights")?,
+            weights: typed_weights,
+            missing: policy,
             drop_singletons,
             nested_fe_dof_adjust,
             hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
@@ -1949,7 +1969,7 @@ impl FeolsHandle {
             alpha: level_to_alpha(level)?,
             col_names: names,
         };
-        let fit = FeOlsModel::fit(y_slice, x_ref, &fe_refs, &cfg).map_err(so_err)?;
+        let fit = FeOlsModel::fit(&y_vec, x_ref, &fe_refs, &cfg).map_err(so_err)?;
         Ok(Self { fit })
     }
 
@@ -2060,7 +2080,12 @@ impl FeolsHandle {
     }
 
     fn diagnostics(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(13, true)?;
+        let n_eff = if self.fit.n_eff > 0.0 {
+            self.fit.n_eff
+        } else {
+            self.fit.n_obs as f64
+        };
+        let mut out = OwnedListSexp::new(16, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -2118,6 +2143,17 @@ impl FeolsHandle {
             "vcov_kind",
             OwnedStringSexp::try_from_scalar(self.fit.vcov_kind.to_string())?,
         )?;
+        out.set_name_and_value(
+            13,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_input))?,
+        )?;
+        out.set_name_and_value(15, "n_eff", OwnedRealSexp::try_from_scalar(n_eff)?)?;
         Ok(out.into())
     }
 
@@ -2152,10 +2188,14 @@ impl PanelFeolsMultiHandle {
         time_ids: Option<Sexp>,
         lags: Option<i32>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feols_multi")
+            .map_err(so_err)?;
         let allow_missing = policy == MissingPolicy::Omit;
-        let x_mat = extract_matrix_with_missing(&x, "x", allow_missing)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
         let x_ref = x_mat.as_mat_ref();
         let ys_owned = extract_multi_outcomes_sexp(ys, x_ref.nrows(), allow_missing)?;
         let y_refs: Vec<&[f64]> = ys_owned.iter().map(Vec::as_slice).collect();
@@ -2173,9 +2213,11 @@ impl PanelFeolsMultiHandle {
             small_sample_correction,
             clip_psd,
         )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
-            weights: opt_real_vec(weights, "weights")?,
+            weights: typed_weights,
+            missing: policy,
             drop_singletons,
             nested_fe_dof_adjust,
             hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
@@ -2217,14 +2259,21 @@ impl PanelPreparedFeolsHandle {
         hdfe_tol: f64,
         hdfe_max_iter: i32,
         level: f64,
+        missing: &str,
         fe_groups: Option<ListSexp>,
         col_names: Option<StringSexp>,
         cluster: Option<Sexp>,
         time_ids: Option<Sexp>,
         lags: Option<i32>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_feols_prepare")
+            .map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
         let fe_vecs = extract_fe_list(fe_groups)?;
         let fe_refs: Vec<&[usize]> = fe_vecs.iter().map(Vec::as_slice).collect();
         let names =
@@ -2239,9 +2288,11 @@ impl PanelPreparedFeolsHandle {
             small_sample_correction,
             clip_psd,
         )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let cfg = FeOlsConfig {
             vcov: vcov_spec,
-            weights: opt_real_vec(weights, "weights")?,
+            weights: typed_weights,
+            missing: policy,
             drop_singletons,
             nested_fe_dof_adjust,
             hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
@@ -2393,6 +2444,596 @@ impl PanelPreparedFeolsHandle {
             .fit_outcomes(&y_refs, vcov_override.as_ref())
             .map_err(so_err)?;
         Ok(PanelFeolsMultiHandle { fits })
+    }
+}
+
+// ============================================================================
+// 1b. Instrumental Variables Handle (`IvModel` / `IvFit`)
+// ============================================================================
+
+#[savvy]
+struct IvHandle {
+    fit: IvFit,
+    fitted_vals: Vec<f64>,
+    encoding: Option<FormulaEncoding>,
+    small_sample: bool,
+}
+
+#[savvy]
+impl IvHandle {
+    fn fit_formula(
+        formula: &str,
+        data: ListSexp,
+        estimator: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        nested_fe_dof_adjust: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        small_sample: bool,
+        fuller_alpha: f64,
+        gmm_steps: i32,
+        level: f64,
+        missing: &str,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_iv").map_err(so_err)?;
+        let table = extract_r_table(&data, policy)?;
+        let view = table.as_view()?;
+        let t_ids = opt_sexp_to_time_ids(time_ids)?;
+        let vcov_spec = build_panel_vcov(
+            vcov,
+            cluster,
+            t_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+        )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let cfg = IvConfig {
+            estimator: parse_iv_estimator(estimator, fuller_alpha, gmm_steps)?,
+            vcov: vcov_spec,
+            weights: typed_weights.clone(),
+            missing: policy,
+            fe_groups: None,
+            drop_singletons,
+            nested_fe_dof_adjust,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            small_sample,
+            alpha: level_to_alpha(level)?,
+            col_names: None,
+            ..IvConfig::default()
+        };
+        let fit = IvModel::fit_formula(formula, &view, &cfg).map_err(so_err)?;
+
+        let parsed = Formula::parse(formula).map_err(so_err)?;
+        let mut aux_numeric: Vec<(&str, &[f64])> = Vec::new();
+        if let Some(w_raw) = typed_weights.as_slice() {
+            aux_numeric.push(("weights", w_raw));
+        }
+        let dm = parsed
+            .materialize_with_aux(&view, policy, &aux_numeric, &[])
+            .map_err(so_err)?;
+        let weights_kept = typed_weights.select_rows(&dm.kept_rows).map_err(so_err)?;
+        let x_exog_ref = if dm.x.ncols() > 0 {
+            Some(dm.x.as_ref())
+        } else {
+            None
+        };
+        let (x_endog_mat, _) = dm.iv_endog.as_ref().ok_or_else(|| {
+            savvy::Error::new("so_iv formula requires an IV block `| (endog ~ z1 + z2)`")
+        })?;
+        let fe_vecs_kept: Vec<Vec<usize>> = dm.fe_groups.iter().map(|(_, v)| v.clone()).collect();
+        let fe_opt = if fe_vecs_kept.is_empty() {
+            None
+        } else {
+            Some(fe_vecs_kept.as_slice())
+        };
+        let fitted_vals = compute_iv_fitted_values(
+            x_exog_ref,
+            x_endog_mat.as_ref(),
+            &weights_kept,
+            fe_opt,
+            drop_singletons,
+            &fit.coefficients,
+        )?;
+        let encoding = fit.encoding.clone();
+
+        Ok(Self {
+            fit,
+            fitted_vals,
+            encoding,
+            small_sample,
+        })
+    }
+
+    fn fit_matrix(
+        y: RealSexp,
+        x_endog: RealSexp,
+        z_excl: RealSexp,
+        estimator: &str,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        drop_singletons: bool,
+        nested_fe_dof_adjust: bool,
+        hdfe_tol: f64,
+        hdfe_max_iter: i32,
+        small_sample: bool,
+        fuller_alpha: f64,
+        gmm_steps: i32,
+        level: f64,
+        missing: &str,
+        x_exog: Option<RealSexp>,
+        fe_groups: Option<ListSexp>,
+        col_names: Option<StringSexp>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_iv").map_err(so_err)?;
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let x_en_mat = extract_matrix_for_policy(&x_endog, "x_endog", policy)?;
+        let x_en_ref = x_en_mat.as_mat_ref();
+        let z_mat = extract_matrix_for_policy(&z_excl, "z_excl", policy)?;
+        let z_ref = z_mat.as_mat_ref();
+        let x_ex_mat = match &x_exog {
+            Some(m) => Some(extract_matrix_for_policy(m, "x_exog", policy)?),
+            None => None,
+        };
+        let x_ex_ref = x_ex_mat.as_ref().map(|m| m.as_mat_ref());
+        let fe_vecs = extract_fe_list(fe_groups)?;
+        let fe_opt = if fe_vecs.is_empty() {
+            None
+        } else {
+            Some(fe_vecs.clone())
+        };
+
+        let names = match opt_string_vec(col_names) {
+            Some(n) => Some(n),
+            None => {
+                let mut auto = Vec::new();
+                if let (Some(ex_sexp), Some(ex_ref)) = (&x_exog, x_ex_ref) {
+                    let ex_cols = ex_ref.ncols();
+                    let ex_names = extract_matrix_colnames(ex_sexp, ex_cols)
+                        .unwrap_or_else(|| (1..=ex_cols).map(|j| format!("exog{j}")).collect());
+                    auto.extend(ex_names);
+                }
+                let en_cols = x_en_ref.ncols();
+                let en_names = extract_matrix_colnames(&x_endog, en_cols)
+                    .unwrap_or_else(|| (1..=en_cols).map(|j| format!("endog{j}")).collect());
+                auto.extend(en_names);
+                Some(auto)
+            }
+        };
+
+        let t_ids = opt_sexp_to_time_ids(time_ids)?;
+        let vcov_spec = build_panel_vcov(
+            vcov,
+            cluster,
+            t_ids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+        )?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let cfg = IvConfig {
+            estimator: parse_iv_estimator(estimator, fuller_alpha, gmm_steps)?,
+            vcov: vcov_spec,
+            weights: typed_weights.clone(),
+            missing: policy,
+            fe_groups: fe_opt.clone(),
+            drop_singletons,
+            nested_fe_dof_adjust,
+            hdfe_tol: validate_scalar_f64(hdfe_tol, "hdfe_tol")?,
+            hdfe_max_iter: validate_positive_usize(hdfe_max_iter, "hdfe_max_iter")?,
+            small_sample,
+            alpha: level_to_alpha(level)?,
+            col_names: names,
+            ..IvConfig::default()
+        };
+        let fit = IvModel::fit(&y_vec, x_ex_ref, x_en_ref, z_ref, &cfg).map_err(so_err)?;
+
+        let n_raw = y_vec.len();
+        let fitted_vals = if policy == MissingPolicy::Omit {
+            let k1 = x_ex_ref.map_or(0, |m| m.ncols());
+            let k2 = x_en_ref.ncols();
+            let l2 = z_ref.ncols();
+            let mut owned_cols: Vec<Vec<f64>> = Vec::with_capacity(k1 + k2 + l2);
+            if let Some(xe) = x_ex_ref {
+                for j in 0..k1 {
+                    owned_cols.push((0..n_raw).map(|i| xe[(i, j)]).collect());
+                }
+            }
+            for j in 0..k2 {
+                owned_cols.push((0..n_raw).map(|i| x_en_ref[(i, j)]).collect());
+            }
+            for j in 0..l2 {
+                owned_cols.push((0..n_raw).map(|i| z_ref[(i, j)]).collect());
+            }
+            let mut scan_cols: Vec<(&str, &[f64])> = Vec::with_capacity(owned_cols.len() + 2);
+            scan_cols.push(("y", &y_vec));
+            for col in &owned_cols {
+                scan_cols.push(("design", col.as_slice()));
+            }
+            if let Some(w_raw) = typed_weights.as_slice() {
+                scan_cols.push(("weights", w_raw));
+            }
+            let kept = policy
+                .listwise_kept_rows(n_raw, &scan_cols)
+                .map_err(so_err)?;
+            let weights_kept = typed_weights.select_rows(&kept).map_err(so_err)?;
+            let xe_sub = x_ex_ref.map(|m| Mat::from_fn(kept.len(), k1, |r, c| m[(kept[r], c)]));
+            let en_sub = Mat::from_fn(kept.len(), k2, |r, c| x_en_ref[(kept[r], c)]);
+            let fe_sub: Option<Vec<Vec<usize>>> = fe_opt.as_ref().map(|fes| {
+                fes.iter()
+                    .map(|g| kept.iter().map(|&i| g[i]).collect())
+                    .collect()
+            });
+            compute_iv_fitted_values(
+                xe_sub.as_ref().map(Mat::as_ref),
+                en_sub.as_ref(),
+                &weights_kept,
+                fe_sub.as_deref(),
+                drop_singletons,
+                &fit.coefficients,
+            )?
+        } else {
+            compute_iv_fitted_values(
+                x_ex_ref,
+                x_en_ref,
+                &typed_weights,
+                fe_opt.as_deref(),
+                drop_singletons,
+                &fit.coefficients,
+            )?
+        };
+
+        Ok(Self {
+            fit,
+            fitted_vals,
+            encoding: None,
+            small_sample,
+        })
+    }
+
+    fn coef(&self) -> savvy::Result<Sexp> {
+        named_real_vec(&self.fit.coefficients, &self.fit.col_names)
+    }
+
+    fn col_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(&self.fit.col_names)?.into())
+    }
+
+    fn vcov_matrix(&self) -> savvy::Result<Sexp> {
+        mat_to_r_matrix(
+            self.fit.vcov.as_ref(),
+            Some(&self.fit.col_names),
+            Some(&self.fit.col_names),
+        )
+    }
+
+    fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
+        let alpha = level_to_alpha(level)?;
+        let crit = match self.fit.df_t {
+            Some(df) if df.is_finite() && df > 0.0 => {
+                StudentT::new(df).map_err(so_err)?.isf(0.5 * alpha)
+            }
+            _ => norm_isf(0.5 * alpha),
+        };
+        let lower: Vec<f64> = self
+            .fit
+            .coefficients
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b - crit * se)
+            .collect();
+        let upper: Vec<f64> = self
+            .fit
+            .coefficients
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b + crit * se)
+            .collect();
+
+        let mut out = OwnedListSexp::new(8, true)?;
+        out.set_name_and_value(
+            0,
+            "term",
+            OwnedStringSexp::try_from_slice(&self.fit.col_names)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "estimate",
+            OwnedRealSexp::try_from_slice(&self.fit.coefficients)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "std_error",
+            OwnedRealSexp::try_from_slice(&self.fit.std_errors)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "statistic",
+            OwnedRealSexp::try_from_slice(&self.fit.statistics)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "p_value",
+            OwnedRealSexp::try_from_slice(&self.fit.p_values)?,
+        )?;
+        out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
+        out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
+        out.set_name_and_value(
+            7,
+            "vcov_kind",
+            OwnedStringSexp::try_from_scalar(self.fit.vcov_kind.to_string())?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn confint(&self, level: f64) -> savvy::Result<Sexp> {
+        let alpha = level_to_alpha(level)?;
+        let crit = match self.fit.df_t {
+            Some(df) if df.is_finite() && df > 0.0 => {
+                StudentT::new(df).map_err(so_err)?.isf(0.5 * alpha)
+            }
+            _ => norm_isf(0.5 * alpha),
+        };
+        let lower: Vec<f64> = self
+            .fit
+            .coefficients
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b - crit * se)
+            .collect();
+        let upper: Vec<f64> = self
+            .fit
+            .coefficients
+            .iter()
+            .zip(self.fit.std_errors.iter())
+            .map(|(&b, &se)| b + crit * se)
+            .collect();
+        confint_matrix(&self.fit.col_names, &lower, &upper, level)
+    }
+
+    fn fitted(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fitted_vals)?.into())
+    }
+
+    fn residuals(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(&self.fit.residuals)?.into())
+    }
+
+    fn diagnostics(&self) -> savvy::Result<Sexp> {
+        let n_obs_raw = if self.fit.n_obs_raw > 0 {
+            self.fit.n_obs_raw
+        } else {
+            self.fit.n_obs
+        };
+        let n_eff = if self.fit.n_eff > 0.0 {
+            self.fit.n_eff
+        } else {
+            self.fit.n_obs as f64
+        };
+        let mut out = OwnedListSexp::new(28, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(n_obs_raw))?,
+        )?;
+        out.set_name_and_value(2, "n_eff", OwnedRealSexp::try_from_scalar(n_eff)?)?;
+        out.set_name_and_value(
+            3,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "df_resid",
+            OwnedRealSexp::try_from_scalar(self.fit.df_resid)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "absorbed_dof",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.absorbed_dof))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "n_singletons_dropped",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_singletons_dropped))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "n_exog",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_exog))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "n_endog",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_endog))?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "n_excl_instruments",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_excl_instruments))?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "r_squared",
+            OwnedRealSexp::try_from_scalar(self.fit.r_squared)?,
+        )?;
+        out.set_name_and_value(11, "sigma", OwnedRealSexp::try_from_scalar(self.fit.sigma)?)?;
+        out.set_name_and_value(12, "rss", OwnedRealSexp::try_from_scalar(self.fit.rss)?)?;
+        match self.fit.kappa {
+            Some(k) => out.set_name_and_value(13, "kappa", OwnedRealSexp::try_from_scalar(k)?)?,
+            None => out.set_name_and_value(13, "kappa", NullSexp)?,
+        }
+        match self.fit.gmm_objective {
+            Some(obj) => {
+                out.set_name_and_value(14, "gmm_objective", OwnedRealSexp::try_from_scalar(obj)?)?
+            }
+            None => out.set_name_and_value(14, "gmm_objective", NullSexp)?,
+        }
+        out.set_name_and_value(
+            15,
+            "estimator",
+            OwnedStringSexp::try_from_scalar(iv_estimator_label(self.fit.estimator))?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "vcov_kind",
+            OwnedStringSexp::try_from_scalar(self.fit.vcov_kind.to_string())?,
+        )?;
+        out.set_name_and_value(17, "small_sample", scalar_bool(self.small_sample)?)?;
+        out.set_name_and_value(
+            18,
+            "first_stage_f",
+            OwnedRealSexp::try_from_slice(&self.fit.diagnostics.first_stage_f)?,
+        )?;
+        out.set_name_and_value(
+            19,
+            "first_stage_p_values",
+            OwnedRealSexp::try_from_slice(&self.fit.diagnostics.first_stage_p_values)?,
+        )?;
+        out.set_name_and_value(
+            20,
+            "cragg_donald_f",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.cragg_donald_f)?,
+        )?;
+        out.set_name_and_value(
+            21,
+            "kleibergen_paap_rk_f",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.kleibergen_paap_rk_f)?,
+        )?;
+        out.set_name_and_value(
+            22,
+            "anderson_rubin_stat",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.anderson_rubin_test.statistic)?,
+        )?;
+        out.set_name_and_value(
+            23,
+            "anderson_rubin_p",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.anderson_rubin_test.p_value)?,
+        )?;
+        out.set_name_and_value(
+            24,
+            "endogeneity_stat",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.endogeneity_test.statistic)?,
+        )?;
+        out.set_name_and_value(
+            25,
+            "endogeneity_p",
+            OwnedRealSexp::try_from_scalar(self.fit.diagnostics.endogeneity_test.p_value)?,
+        )?;
+        match &self.fit.diagnostics.overid_test {
+            Some(ov) => {
+                out.set_name_and_value(
+                    26,
+                    "overid_stat",
+                    OwnedRealSexp::try_from_scalar(ov.statistic)?,
+                )?;
+                out.set_name_and_value(
+                    27,
+                    "overid_p",
+                    OwnedRealSexp::try_from_scalar(ov.p_value)?,
+                )?;
+            }
+            None => {
+                out.set_name_and_value(26, "overid_stat", NullSexp)?;
+                out.set_name_and_value(27, "overid_p", NullSexp)?;
+            }
+        }
+        Ok(out.into())
+    }
+
+    fn summary_text(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.fit.summary().to_string())?.into())
+    }
+
+    fn predict_df(&self, newdata: ListSexp) -> savvy::Result<Sexp> {
+        let enc = self.encoding.as_ref().ok_or_else(|| {
+            savvy::Error::new(
+                "predict with `newdata` data.frame requires a formula-fitted IV model",
+            )
+        })?;
+        let mut pred_enc = enc.clone();
+        pred_enc.lhs = None;
+        pred_enc.fe_specs.clear();
+        pred_enc.iv_instruments = None;
+        pred_enc.random_effects.clear();
+        let table = extract_r_table(&newdata, MissingPolicy::Omit)?;
+        let view = table.as_view()?;
+        let dm = pred_enc
+            .transform_with_policy(&view, MissingPolicy::Raise)
+            .map_err(so_err)?;
+        let (x_endog, _) = dm.iv_endog.as_ref().ok_or_else(|| {
+            savvy::Error::new(
+                "`newdata` is missing endogenous regressor column(s) required by this IV formula",
+            )
+        })?;
+        let k1 = dm.x.ncols();
+        let k2 = x_endog.ncols();
+        if k1 != self.fit.n_exog || k2 != self.fit.n_endog {
+            return Err(savvy::Error::new(format!(
+                "newdata design dimensions ({k1} exog, {k2} endog) do not match fitted model ({} exog, {} endog)",
+                self.fit.n_exog, self.fit.n_endog
+            )));
+        }
+        let n = x_endog.nrows();
+        let mut pred = vec![0.0_f64; n];
+        for (i, slot) in pred.iter_mut().enumerate() {
+            let mut val = 0.0_f64;
+            for j in 0..k1 {
+                val += dm.x[(i, j)] * self.fit.coefficients[j];
+            }
+            for j in 0..k2 {
+                val += x_endog[(i, j)] * self.fit.coefficients[k1 + j];
+            }
+            *slot = val;
+        }
+        Ok(OwnedRealSexp::try_from_slice(&pred)?.into())
+    }
+
+    fn predict_matrix(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
+        let p = self.fit.coefficients.len();
+        if x_ref.ncols() != p {
+            return Err(savvy::Error::new(format!(
+                "newdata column count ({}) does not match structural regressor count ({p})",
+                x_ref.ncols()
+            )));
+        }
+        let n = x_ref.nrows();
+        let mut pred = vec![0.0_f64; n];
+        for (i, slot) in pred.iter_mut().enumerate() {
+            let mut val = 0.0_f64;
+            for j in 0..p {
+                val += x_ref[(i, j)] * self.fit.coefficients[j];
+            }
+            *slot = val;
+        }
+        Ok(OwnedRealSexp::try_from_slice(&pred)?.into())
     }
 }
 
@@ -3001,7 +3642,7 @@ fn rs_panel_iv_c_statistic(
             small_sample_correction,
             clip_psd,
         )?,
-        weights: opt_real_vec(weights, "weights")?,
+        weights: parse_weights(opt_real_vec(weights, "weights")?, None)?,
         fe_groups: if fe_vecs.is_empty() {
             None
         } else {
@@ -3070,7 +3711,7 @@ fn rs_panel_iv_endogeneity_c_statistic(
             small_sample_correction,
             clip_psd,
         )?,
-        weights: opt_real_vec(weights, "weights")?,
+        weights: parse_weights(opt_real_vec(weights, "weights")?, None)?,
         fe_groups: if fe_vecs.is_empty() {
             None
         } else {

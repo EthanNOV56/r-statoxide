@@ -2305,7 +2305,7 @@ impl InferSampleHandle {
             (w, _) => w,
         };
         let cfg = FeOlsConfig {
-            weights: w_active,
+            weights: w_active.map_or(so_core::Weights::Uniform, so_core::Weights::Analytic),
             drop_singletons,
             hdfe_tol: tol_val,
             hdfe_max_iter: max_iter_u,
@@ -2357,7 +2357,7 @@ impl InferSampleHandle {
         let tol_val = validate_not_na_real(hdfe_tol, "hdfe_tol")?;
         let max_iter_u = extract_strict_nonneg_usize_sexp(hdfe_max_iter, "hdfe_max_iter")?;
         let cfg = FeOlsConfig {
-            weights: w_vec,
+            weights: w_vec.map_or(so_core::Weights::Uniform, so_core::Weights::Analytic),
             drop_singletons,
             hdfe_tol: tol_val,
             hdfe_max_iter: max_iter_u,
@@ -2408,7 +2408,7 @@ impl InferSampleHandle {
         let tol_val = validate_not_na_real(hdfe_tol, "hdfe_tol")?;
         let max_iter_u = extract_strict_nonneg_usize_sexp(hdfe_max_iter, "hdfe_max_iter")?;
         let cfg = FeOlsConfig {
-            weights: w_vec,
+            weights: w_vec.map_or(so_core::Weights::Uniform, so_core::Weights::Analytic),
             drop_singletons,
             hdfe_tol: tol_val,
             hdfe_max_iter: max_iter_u,

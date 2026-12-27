@@ -144,6 +144,22 @@ as_opt_bool <- function(x, name) {
   x
 }
 
+resolve_weight_type <- function(weights, weight_type, weight_type_missing = FALSE) {
+  if (is.null(weights)) {
+    if (isTRUE(weight_type_missing) || is.null(weight_type) || length(weight_type) > 1L) {
+      return("uniform")
+    }
+    return(as.character(weight_type)[1L])
+  }
+  if (is.null(weight_type)) {
+    return("analytic")
+  }
+  if (length(weight_type) > 1L) {
+    return(as.character(weight_type)[1L])
+  }
+  as.character(weight_type)[1L]
+}
+
 new_so_htest <- function(raw, method_override = NULL, data_name = NULL, extra_class = NULL) {
   obj <- list(
     method = if (!is.null(method_override)) method_override else raw$test_name,
