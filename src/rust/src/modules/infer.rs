@@ -27,12 +27,12 @@ use so_core::{
 };
 use so_formula::{ArithExpr, Factor, Formula};
 use so_infer::{
-    ess_basic_matrix, hac_mean_test, BootstrapCiMethod, BootstrapEstimate, BootstrapJointEstimate,
-    BootstrapStatus, CheckOutcome, Cr0RestrictionKind, DenominatorCheck, Estimate,
-    EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn, HacBandwidth, HacSpec,
-    Inference, InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo, PosteriorEstimate,
-    PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme, Rows, Sample,
-    TimeBlockKind,
+    ess_basic_matrix, hac_mean_test, weighted_mean_estimate, BootstrapCiMethod, BootstrapEstimate,
+    BootstrapJointEstimate, BootstrapStatus, CheckOutcome, Cr0RestrictionKind, DenominatorCheck,
+    Estimate, EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn, HacBandwidth,
+    HacSpec, Inference, InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo,
+    PosteriorEstimate, PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme,
+    Rows, Sample, TimeBlockKind,
 };
 use so_linalg::mat_to_row_major;
 use so_panel::{FeOlsConfig, FeOlsModel, PreparedFeOls};
@@ -46,15 +46,16 @@ use so_survival::{CoxConfig, CoxPhModel, CoxTimeVarying};
 use so_tsa::{bootstrap_acf_with_plan, bootstrap_sharpe_with_plan};
 
 use crate::convert::{
-    mat_to_r_matrix, named_real_vec, opt_string_vec, parse_classifier_factory, parse_hac_kernel,
-    parse_regressor_factory, scalar_bool, so_err, usize_to_i32,
+    extract_opt_weights, mat_to_r_matrix, named_real_vec, opt_string_vec, parse_classifier_factory,
+    parse_hac_kernel, parse_regressor_factory, parse_weights, scalar_bool, so_err, usize_to_i32,
 };
 use crate::modules::bayes::BayesIdataHandle;
 use crate::modules::causal::{parse_irm_score, parse_plr_score};
 use crate::modules::survival::parse_tie_method;
 use crate::na_bridge::{
-    classify_real, extract_group_ids, is_r_na_int, is_r_na_logical, process_logical_slice,
-    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice, RealSentinel,
+    classify_real, extract_group_ids, extract_real_vec_for_policy, is_r_na_int, is_r_na_logical,
+    parse_missing_policy, process_logical_slice, real_matrix_as_mat_ref, validate_bool_event_sexp,
+    validate_finite_real_slice, RealSentinel,
 };
 
 const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 2^53
@@ -2092,6 +2093,25 @@ impl InferSampleHandle {
         Ok(InferEstimateHandle { inner: est })
     }
 
+    fn weighted_mean_values(
+        &self,
+        y: RealSexp,
+        missing: &str,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let policy = parse_missing_policy(missing)?;
+        reject_unsupported_s3_class(y.get_attrib("class")?, "y", false)?;
+        if let Some(ref w) = weights {
+            reject_unsupported_s3_class(w.get_attrib("class")?, "weights", false)?;
+        }
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let est =
+            weighted_mean_estimate(&self.rows, &y_vec, &typed_weights, policy).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
     fn from_contributions(
         &self,
         value: f64,
@@ -2436,6 +2456,7 @@ impl InferSampleHandle {
         tol: f64,
         strata: Option<Sexp>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<InferEstimateHandle> {
         let col_idx = parse_1based_index(target_col, "target_col")?;
         let ts = validate_unclassed_real_vec(&time, "time")?;
@@ -2451,12 +2472,13 @@ impl InferSampleHandle {
             Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
             None => None,
         };
+        let typed_weights = parse_weights(w_vec, weight_type)?;
         let max_iter_u = extract_strict_nonneg_usize_sexp(max_iter, "max_iter")?;
         let tol_val = validate_not_na_real(tol, "tol")?;
         let cfg = CoxConfig {
             tie_method,
             strata: strata_vec,
-            weights: w_vec,
+            weights: typed_weights,
             max_iter: max_iter_u,
             tol: tol_val,
             ..CoxConfig::default()
@@ -2485,6 +2507,7 @@ impl InferSampleHandle {
         where_mask: Option<Sexp>,
         strata: Option<Sexp>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<InferEstimateHandle> {
         let base_nrows = self.rows.len();
         let tie_method = parse_tie_method(ties)?;
@@ -2566,10 +2589,11 @@ impl InferSampleHandle {
             }
             (w, _) => w,
         };
+        let typed_weights = parse_weights(w_active, weight_type)?;
         let cfg = CoxConfig {
             tie_method,
             strata: strata_active,
-            weights: w_active,
+            weights: typed_weights,
             max_iter: max_iter_u,
             tol: tol_val,
             ..CoxConfig::default()
@@ -2605,6 +2629,7 @@ impl InferSampleHandle {
         tol: f64,
         strata: Option<Sexp>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<InferEstimateHandle> {
         let col_idx = parse_1based_index(target_col, "target_col")?;
         let ss = validate_unclassed_real_vec(&start, "start")?;
@@ -2622,12 +2647,13 @@ impl InferSampleHandle {
             Some(ref w) => Some(validate_unclassed_real_vec(w, "weights")?.to_vec()),
             None => None,
         };
+        let typed_weights = parse_weights(w_vec, weight_type)?;
         let max_iter_u = extract_strict_nonneg_usize_sexp(max_iter, "max_iter")?;
         let tol_val = validate_not_na_real(tol, "tol")?;
         let cfg = CoxConfig {
             tie_method,
             strata: strata_vec,
-            weights: w_vec,
+            weights: typed_weights,
             max_iter: max_iter_u,
             tol: tol_val,
             ..CoxConfig::default()

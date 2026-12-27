@@ -1011,12 +1011,18 @@ fn ols_prediction_to_r(
 // ============================================================================
 
 #[savvy]
-struct OlsHandle {
+pub(crate) struct OlsHandle {
     fit: LinearFit,
     x_design: Mat<f64>,
     encoding: Option<FormulaEncoding>,
     kept_rows: Option<Vec<usize>>,
     orig_nrows: usize,
+}
+
+impl OlsHandle {
+    pub(crate) fn fit_ref(&self) -> &LinearFit {
+        &self.fit
+    }
 }
 
 #[savvy]
@@ -1521,10 +1527,16 @@ impl OlsHandle {
 }
 
 #[savvy]
-struct GlmHandle {
+pub(crate) struct GlmHandle {
     fit: GlmFit,
     y_obs: Vec<f64>,
     encoding: Option<FormulaEncoding>,
+}
+
+impl GlmHandle {
+    pub(crate) fn fit_ref(&self) -> &GlmFit {
+        &self.fit
+    }
 }
 
 #[savvy]

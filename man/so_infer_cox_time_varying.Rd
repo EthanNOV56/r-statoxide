@@ -15,6 +15,7 @@ so_infer_cox_time_varying(
   ties = "efron",
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   max_iter = 100L,
   tol = 1e-09
 )
@@ -40,6 +41,9 @@ row to a known unit ID in \code{sample}.}
 \item{strata}{Optional episode stratification vector.}
 
 \item{weights}{Optional non-negative numeric episode weights vector.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"}.}
 
 \item{max_iter}{Positive integer maximum Newton iterations (default \code{100L}).}
 

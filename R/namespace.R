@@ -24,6 +24,7 @@ make_locked_env <- function(entries) {
 so <- make_locked_env(list(
   version = function() so_version(),
   info = function() so_info(),
+  etable = function(...) so_etable(...),
   ingest_table_summary = function(data, missing = c("omit", "raise", "propagate")) {
     so_ingest_table_summary(data, missing = match.arg(missing))
   },
@@ -679,91 +680,10 @@ so <- make_locked_env(list(
         hdfe_max_iter = hdfe_max_iter
       )
     },
-    cox_ph = function(
-      sample,
-      time,
-      event,
-      x,
-      target_col = 1L,
-      ties = "efron",
-      strata = NULL,
-      weights = NULL,
-      max_iter = 100L,
-      tol = 1e-9
-    ) {
-      so_infer_cox_ph(
-        sample,
-        time = time,
-        event = event,
-        x = x,
-        target_col = target_col,
-        ties = ties,
-        strata = strata,
-        weights = weights,
-        max_iter = max_iter,
-        tol = tol
-      )
-    },
-    cox_ph_formula = function(
-      sample,
-      formula,
-      duration_col,
-      event_col,
-      term,
-      data = NULL,
-      where = NULL,
-      unit = NULL,
-      ties = "efron",
-      strata = NULL,
-      weights = NULL,
-      max_iter = 100L,
-      tol = 1e-9
-    ) {
-      so_infer_cox_ph_formula(
-        sample,
-        formula = formula,
-        duration_col = duration_col,
-        event_col = event_col,
-        term = term,
-        data = data,
-        where = where,
-        unit = unit,
-        ties = ties,
-        strata = strata,
-        weights = weights,
-        max_iter = max_iter,
-        tol = tol
-      )
-    },
-    cox_time_varying = function(
-      sample,
-      start,
-      stop,
-      event,
-      x,
-      subject_ids,
-      target_col = 1L,
-      ties = "efron",
-      strata = NULL,
-      weights = NULL,
-      max_iter = 100L,
-      tol = 1e-9
-    ) {
-      so_infer_cox_time_varying(
-        sample,
-        start = start,
-        stop = stop,
-        event = event,
-        x = x,
-        subject_ids = subject_ids,
-        target_col = target_col,
-        ties = ties,
-        strata = strata,
-        weights = weights,
-        max_iter = max_iter,
-        tol = tol
-      )
-    },
+    cox_ph = function(...) so_infer_cox_ph(...),
+    cox_ph_formula = function(...) so_infer_cox_ph_formula(...),
+    cox_time_varying = function(...) so_infer_cox_time_varying(...),
+    weighted_mean_estimate = function(...) so_weighted_mean_estimate(...),
     posterior = function(idata, param) {
       so_infer_posterior(idata, param = param)
     },
@@ -823,6 +743,7 @@ so <- make_locked_env(list(
     variance = function(...) so_variance(...),
     std_dev = function(...) so_std_dev(...),
     weighted_variance = function(...) so_weighted_variance(...),
+    weighted_stats = function(...) so_weighted_stats(...),
     skewness = function(...) so_skewness(...),
     kurtosis = function(...) so_kurtosis(...),
     quantile = function(...) so_quantile(...),

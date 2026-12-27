@@ -37,15 +37,16 @@ use so_stats::{
     ConformalIntervals, CupedResult, DiffEntropyMethod, KappaResult, KappaWeights, Kde1d, KdeNd,
     KendallVariant, KernelKind, LeveneCenter, LillieforsDist, MetaMethod, MultipleTestingMethod,
     Ols1dResult, PermutationKind, PostHocComparison, PropCiMethod, QuantileMethod, TieMethod,
-    WilcoxonZeroMethod,
+    WeightedStatsConfig, WilcoxonZeroMethod,
 };
 
 use crate::convert::{
-    conf_int_to_r, hypothesis_test_to_r, mat_to_r_matrix, parse_alternative, scalar_bool, so_err,
-    usize_to_i32,
+    conf_int_to_r, extract_opt_weights, hypothesis_test_to_r, mat_to_r_matrix, parse_alternative,
+    scalar_bool, so_err, usize_to_i32, weight_kind_label,
 };
 use crate::na_bridge::{
-    extract_matrix_colnames, is_r_na_int, real_matrix_as_mat_ref, validate_bool_event_sexp,
+    extract_matrix_colnames, extract_matrix_for_policy, extract_real_vec_for_policy, is_r_na_int,
+    parse_missing_policy, real_matrix_as_mat_ref, validate_bool_event_sexp,
     validate_finite_real_slice, validate_nonneg_usize, validate_nonneg_usize_sexp,
     validate_positive_usize, validate_scalar_f64, validate_seed,
 };
@@ -855,6 +856,88 @@ fn rs_stats_weighted_variance(
     let ws = validate_finite_real_slice("weights", weights.as_slice())?;
     let val = weighted_variance(xs, ws, reliability_weights).map_err(so_err)?;
     Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_stats_weighted_summary(
+    x: RealSexp,
+    ddof: i32,
+    missing: &str,
+    weights: Option<RealSexp>,
+    weight_type: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let policy = parse_missing_policy(missing)?;
+    policy
+        .validate_for_estimation("so_weighted_stats")
+        .map_err(so_err)?;
+    let dd = validate_nonneg_usize(ddof, "ddof")?;
+    let xs = extract_real_vec_for_policy(&x, "x", policy)?;
+    let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+    let wk = weight_kind_label(typed_weights.kind());
+    let cfg = WeightedStatsConfig::new()
+        .with_weights(typed_weights)
+        .with_missing(policy)
+        .with_ddof(dd);
+    let mu = cfg.mean(&xs).map_err(so_err)?;
+    let var = cfg.variance(&xs).map_err(so_err)?;
+    let sd = cfg.std_dev(&xs).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(5, true)?;
+    out.set_name_and_value(0, "mean", OwnedRealSexp::try_from_scalar(mu)?)?;
+    out.set_name_and_value(1, "variance", OwnedRealSexp::try_from_scalar(var)?)?;
+    out.set_name_and_value(2, "std_dev", OwnedRealSexp::try_from_scalar(sd)?)?;
+    out.set_name_and_value(3, "weight_kind", OwnedStringSexp::try_from_scalar(wk)?)?;
+    out.set_name_and_value(
+        4,
+        "ddof",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(dd))?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_stats_weighted_cov_corr(
+    x: RealSexp,
+    ddof: i32,
+    missing: &str,
+    weights: Option<RealSexp>,
+    weight_type: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let policy = parse_missing_policy(missing)?;
+    policy
+        .validate_for_estimation("so_weighted_stats")
+        .map_err(so_err)?;
+    let dd = validate_nonneg_usize(ddof, "ddof")?;
+    let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+    let x_ref = x_mat.as_mat_ref();
+    let col_names = extract_matrix_colnames(&x, x_ref.ncols());
+    let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+    let wk = weight_kind_label(typed_weights.kind());
+    let cfg = WeightedStatsConfig::new()
+        .with_weights(typed_weights)
+        .with_missing(policy)
+        .with_ddof(dd);
+    let cov = cfg.cov_matrix(x_ref).map_err(so_err)?;
+    let corr = cfg.corr_matrix(x_ref).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(4, true)?;
+    out.set_name_and_value(
+        0,
+        "cov",
+        mat_to_r_matrix(cov.as_ref(), col_names.as_deref(), col_names.as_deref())?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "corr",
+        mat_to_r_matrix(corr.as_ref(), col_names.as_deref(), col_names.as_deref())?,
+    )?;
+    out.set_name_and_value(2, "weight_kind", OwnedStringSexp::try_from_scalar(wk)?)?;
+    out.set_name_and_value(
+        3,
+        "ddof",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(dd))?,
+    )?;
+    Ok(out.into())
 }
 
 #[savvy]

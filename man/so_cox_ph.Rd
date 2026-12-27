@@ -12,6 +12,7 @@ so_cox_ph(
   ties = c("efron", "breslow", "exact"),
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   cluster = NULL,
   robust = FALSE,
   penalizer = 0,
@@ -36,7 +37,13 @@ with explicit \code{time_col} and \code{event_col}.}
 
 \item{strata}{Optional stratification vector or column name in \code{data}.}
 
-\item{weights}{Optional positive case weights.}
+\item{weights}{Optional non-negative case weights (numeric vector or column
+name in \code{data}).}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"} (exact integer row replication), or
+\code{"sampling"} (survey inverse-probability weights; requires \code{robust = TRUE}
+or non-NULL \code{cluster}).}
 
 \item{cluster}{Optional cluster ID vector or column name in \code{data}.}
 

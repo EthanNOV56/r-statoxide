@@ -9,7 +9,10 @@ so_pca(
   n_components = NULL,
   standardize = FALSE,
   center = TRUE,
-  zero_pad_rank_deficient = FALSE
+  zero_pad_rank_deficient = FALSE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 )
 }
 \arguments{
@@ -27,6 +30,16 @@ before PCA? Default \code{FALSE}.}
 \item{zero_pad_rank_deficient}{Logical; allow \code{n_components <= ncol(x)} when
 \code{nrow(x) < ncol(x)} or \code{x} is rank-deficient by zero-padding trailing
 components? Default \code{FALSE}.}
+
+\item{weights}{Optional non-negative observation weights vector of length
+\code{nrow(x)}.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"} (exact integer row replication), or
+\code{"sampling"} (survey weights).}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"} (listwise
+row removal), or \code{"propagate"} (rejected at estimation).}
 }
 \value{
 An S3 object of class \code{c("so_pca", "so_multivar")}.

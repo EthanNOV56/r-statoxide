@@ -2113,8 +2113,18 @@ NULL
 }
 
 
+`rs_stats_weighted_cov_corr` <- function(`x`, `ddof`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+  .Call(savvy_rs_stats_weighted_cov_corr__impl, `x`, `ddof`, `missing`, `weights`, `weight_type`)
+}
+
+
 `rs_stats_weighted_mean` <- function(`x`, `weights`) {
   .Call(savvy_rs_stats_weighted_mean__impl, `x`, `weights`)
+}
+
+
+`rs_stats_weighted_summary` <- function(`x`, `ddof`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+  .Call(savvy_rs_stats_weighted_summary__impl, `x`, `ddof`, `missing`, `weights`, `weight_type`)
 }
 
 
@@ -2616,12 +2626,12 @@ class(`AalenJohansenHandle`) <- c("statoxide::AalenJohansenHandle__bundle", "sav
 
 ### associated functions for AftHandle
 
-`AftHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights` = NULL, `knots` = NULL) {
-  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `family`, `ridge`, `level`, `missing`, `weights`, `knots`))
+`AftHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `family`, `robust`, `ridge`, `level`, `missing`, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL, `knots` = NULL) {
+  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `family`, `robust`, `ridge`, `level`, `missing`, `weights`, `weight_type`, `cluster`, `knots`))
 }
 
-`AftHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights` = NULL, `col_names` = NULL, `knots` = NULL) {
-  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_matrix__impl, `x`, `time`, `event`, `family`, `fit_intercept`, `ridge`, `level`, `weights`, `col_names`, `knots`))
+`AftHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `family`, `fit_intercept`, `robust`, `ridge`, `level`, `missing`, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL, `col_names` = NULL, `knots` = NULL) {
+  .savvy_wrap_AftHandle(.Call(savvy_AftHandle_fit_matrix__impl, `x`, `time`, `event`, `family`, `fit_intercept`, `robust`, `ridge`, `level`, `missing`, `weights`, `weight_type`, `cluster`, `col_names`, `knots`))
 }
 
 
@@ -3965,12 +3975,12 @@ class(`CcaHandle`) <- c("statoxide::CcaHandle__bundle", "savvy_statoxide__sealed
 
 ### associated functions for CoxPhHandle
 
-`CoxPhHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata` = NULL, `weights` = NULL, `cluster` = NULL) {
-  .savvy_wrap_CoxPhHandle(.Call(savvy_CoxPhHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata`, `weights`, `cluster`))
+`CoxPhHandle`$`fit_formula` <- function(`formula`, `data`, `time_col`, `event_col`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata` = NULL, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL) {
+  .savvy_wrap_CoxPhHandle(.Call(savvy_CoxPhHandle_fit_formula__impl, `formula`, `data`, `time_col`, `event_col`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata`, `weights`, `weight_type`, `cluster`))
 }
 
-`CoxPhHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `strata` = NULL, `weights` = NULL, `cluster` = NULL, `col_names` = NULL) {
-  .savvy_wrap_CoxPhHandle(.Call(savvy_CoxPhHandle_fit_matrix__impl, `x`, `time`, `event`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `strata`, `weights`, `cluster`, `col_names`))
+`CoxPhHandle`$`fit_matrix` <- function(`x`, `time`, `event`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata` = NULL, `weights` = NULL, `weight_type` = NULL, `cluster` = NULL, `col_names` = NULL) {
+  .savvy_wrap_CoxPhHandle(.Call(savvy_CoxPhHandle_fit_matrix__impl, `x`, `time`, `event`, `ties`, `robust`, `penalizer`, `l1_ratio`, `level`, `missing`, `strata`, `weights`, `weight_type`, `cluster`, `col_names`))
 }
 
 
@@ -4421,8 +4431,8 @@ class(`FineGrayHandle`) <- c("statoxide::FineGrayHandle__bundle", "savvy_statoxi
 
 ### associated functions for FlemingHarringtonHandle
 
-`FlemingHarringtonHandle`$`fit` <- function(`time`, `event`, `level`, `weights` = NULL) {
-  .savvy_wrap_FlemingHarringtonHandle(.Call(savvy_FlemingHarringtonHandle_fit__impl, `time`, `event`, `level`, `weights`))
+`FlemingHarringtonHandle`$`fit` <- function(`time`, `event`, `level`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_FlemingHarringtonHandle(.Call(savvy_FlemingHarringtonHandle_fit__impl, `time`, `event`, `level`, `missing`, `weights`, `weight_type`))
 }
 
 
@@ -6410,20 +6420,20 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
 ### wrapper functions for InferSampleHandle
 
 `InferSampleHandle_cox_ph_formula` <- function(self) {
-  function(`data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col` = NULL, `where_mask` = NULL, `strata` = NULL, `weights` = NULL) {
-    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_formula__impl, `self`, `data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col`, `where_mask`, `strata`, `weights`))
+  function(`data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col` = NULL, `where_mask` = NULL, `strata` = NULL, `weights` = NULL, `weight_type` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_formula__impl, `self`, `data`, `unit_col`, `formula`, `duration_col`, `event_col`, `term`, `ties`, `max_iter`, `tol`, `where_col`, `where_mask`, `strata`, `weights`, `weight_type`))
   }
 }
 
 `InferSampleHandle_cox_ph_xy` <- function(self) {
-  function(`time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL) {
-    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_xy__impl, `self`, `time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`))
+  function(`time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL, `weight_type` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_ph_xy__impl, `self`, `time`, `event`, `x`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`, `weight_type`))
   }
 }
 
 `InferSampleHandle_cox_time_varying` <- function(self) {
-  function(`start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL) {
-    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_time_varying__impl, `self`, `start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`))
+  function(`start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata` = NULL, `weights` = NULL, `weight_type` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_cox_time_varying__impl, `self`, `start`, `stop`, `event`, `x`, `subject_ids`, `target_col`, `ties`, `max_iter`, `tol`, `strata`, `weights`, `weight_type`))
   }
 }
 
@@ -6579,6 +6589,12 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
   }
 }
 
+`InferSampleHandle_weighted_mean_values` <- function(self) {
+  function(`y`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+    .savvy_wrap_InferEstimateHandle(.Call(savvy_InferSampleHandle_weighted_mean_values__impl, `self`, `y`, `missing`, `weights`, `weight_type`))
+  }
+}
+
 `.savvy_wrap_InferSampleHandle` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
@@ -6610,6 +6626,7 @@ class(`InferResamplingPlanHandle`) <- c("statoxide::InferResamplingPlanHandle__b
   e$`residual_mean_column` <- `InferSampleHandle_residual_mean_column`(ptr)
   e$`select_ids` <- `InferSampleHandle_select_ids`(ptr)
   e$`verify_table_ids` <- `InferSampleHandle_verify_table_ids`(ptr)
+  e$`weighted_mean_values` <- `InferSampleHandle_weighted_mean_values`(ptr)
 
   class(e) <- c("statoxide::InferSampleHandle", "InferSampleHandle", "savvy_statoxide__sealed")
   e
@@ -6923,8 +6940,8 @@ class(`KdeNdHandle`) <- c("statoxide::KdeNdHandle__bundle", "savvy_statoxide__se
 
 ### associated functions for KmHandle
 
-`KmHandle`$`fit` <- function(`time`, `event`, `level`, `ci_method`, `weights` = NULL) {
-  .savvy_wrap_KmHandle(.Call(savvy_KmHandle_fit__impl, `time`, `event`, `level`, `ci_method`, `weights`))
+`KmHandle`$`fit` <- function(`time`, `event`, `level`, `ci_method`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_KmHandle(.Call(savvy_KmHandle_fit__impl, `time`, `event`, `level`, `ci_method`, `missing`, `weights`, `weight_type`))
 }
 
 
@@ -7061,6 +7078,89 @@ class(`LinearDmlHandle`) <- c("statoxide::LinearDmlHandle__bundle", "savvy_stato
   cat('statoxide::LinearDmlHandle\n')
 }
 
+### wrapper functions for ModelTableHandle
+
+`ModelTableHandle_push_aft` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::AftHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_aft__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_cox` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::CoxPhHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_cox__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_feols` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeolsHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_feols__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_glm` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::GlmHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_glm__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_iv` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::IvHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_iv__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_push_ols` <- function(self) {
+  function(`handle`) {
+    `handle` <- .savvy_extract_ptr(`handle`, "statoxide::OlsHandle")
+    invisible(.Call(savvy_ModelTableHandle_push_ols__impl, `self`, `handle`))
+  }
+}
+
+`ModelTableHandle_render` <- function(self) {
+  function(`fmt`, `stars`, `uncertainty`, `digits`, `intercept_pos`, `fe_display`, `names` = NULL, `title` = NULL, `keep` = NULL, `drop` = NULL, `rename_keys` = NULL, `rename_vals` = NULL, `notes` = NULL) {
+    .Call(savvy_ModelTableHandle_render__impl, `self`, `fmt`, `stars`, `uncertainty`, `digits`, `intercept_pos`, `fe_display`, `names`, `title`, `keep`, `drop`, `rename_keys`, `rename_vals`, `notes`)
+  }
+}
+
+`.savvy_wrap_ModelTableHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`push_aft` <- `ModelTableHandle_push_aft`(ptr)
+  e$`push_cox` <- `ModelTableHandle_push_cox`(ptr)
+  e$`push_feols` <- `ModelTableHandle_push_feols`(ptr)
+  e$`push_glm` <- `ModelTableHandle_push_glm`(ptr)
+  e$`push_iv` <- `ModelTableHandle_push_iv`(ptr)
+  e$`push_ols` <- `ModelTableHandle_push_ols`(ptr)
+  e$`render` <- `ModelTableHandle_render`(ptr)
+
+  class(e) <- c("statoxide::ModelTableHandle", "ModelTableHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`ModelTableHandle` <- new.env(parent = emptyenv())
+
+### associated functions for ModelTableHandle
+
+`ModelTableHandle`$`new` <- function() {
+  .savvy_wrap_ModelTableHandle(.Call(savvy_ModelTableHandle_new__impl))
+}
+
+
+class(`ModelTableHandle`) <- c("statoxide::ModelTableHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::ModelTableHandle__bundle` <- function(x, ...) {
+  cat('statoxide::ModelTableHandle\n')
+}
+
 ### wrapper functions for NaturalSplineBasisHandle
 
 `NaturalSplineBasisHandle_details` <- function(self) {
@@ -7140,8 +7240,8 @@ class(`NaturalSplineBasisHandle`) <- c("statoxide::NaturalSplineBasisHandle__bun
 
 ### associated functions for NelsonAalenHandle
 
-`NelsonAalenHandle`$`fit` <- function(`time`, `event`, `level`, `weights` = NULL) {
-  .savvy_wrap_NelsonAalenHandle(.Call(savvy_NelsonAalenHandle_fit__impl, `time`, `event`, `level`, `weights`))
+`NelsonAalenHandle`$`fit` <- function(`time`, `event`, `level`, `missing`, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_NelsonAalenHandle(.Call(savvy_NelsonAalenHandle_fit__impl, `time`, `event`, `level`, `missing`, `weights`, `weight_type`))
 }
 
 
@@ -7431,8 +7531,8 @@ class(`PanelPreparedFeolsHandle`) <- c("statoxide::PanelPreparedFeolsHandle__bun
 
 ### associated functions for PcaHandle
 
-`PcaHandle`$`fit` <- function(`x`, `center`, `standardize`, `zero_pad_rank_deficient`, `n_components` = NULL) {
-  .savvy_wrap_PcaHandle(.Call(savvy_PcaHandle_fit__impl, `x`, `center`, `standardize`, `zero_pad_rank_deficient`, `n_components`))
+`PcaHandle`$`fit` <- function(`x`, `center`, `standardize`, `zero_pad_rank_deficient`, `missing`, `n_components` = NULL, `weights` = NULL, `weight_type` = NULL) {
+  .savvy_wrap_PcaHandle(.Call(savvy_PcaHandle_fit__impl, `x`, `center`, `standardize`, `zero_pad_rank_deficient`, `missing`, `n_components`, `weights`, `weight_type`))
 }
 
 

@@ -8,8 +8,10 @@ so_kaplan_meier(
   time,
   event,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   level = 0.95,
-  ci_method = c("log_log", "log", "linear")
+  ci_method = c("log_log", "log", "linear"),
+  missing = c("raise", "omit", "propagate")
 )
 }
 \arguments{
@@ -17,12 +19,19 @@ so_kaplan_meier(
 
 \item{event}{Event indicator vector (\code{TRUE}/\code{FALSE} or \code{1}/\code{0}).}
 
-\item{weights}{Optional positive observation weights.}
+\item{weights}{Optional non-negative observation weights.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"} (Horvitz-Thompson
+infinitesimal-jackknife variance).}
 
 \item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
 
 \item{ci_method}{Confidence interval scale: \code{"log_log"} (default), \code{"log"},
 or \code{"linear"}.}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"} (rejected at estimation).}
 }
 \value{
 An S3 object of class \code{c("so_km", "so_survival")}.

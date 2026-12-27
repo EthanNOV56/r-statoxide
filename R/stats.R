@@ -292,6 +292,55 @@ so_weighted_variance <- function(x, weights, reliability_weights = FALSE) {
   )
 }
 
+#' Typed Weighted Summary, Covariance & Correlation Statistics via StatOxide
+#'
+#' Computes ADR-005 typed weighted statistics via `so_stats::WeightedStatsConfig`.
+#' For a numeric vector `x`, returns `mean`, `variance`, `std_dev`, `weight_kind`,
+#' and `ddof`. For a numeric matrix `x`, returns `cov`, `corr`, `weight_kind`,
+#' and `ddof`.
+#'
+#' @param x Numeric vector or 2D numeric matrix.
+#' @param weights Optional non-negative observation weights vector matching
+#'   `length(x)` (or `nrow(x)` for matrices).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"` (exact integer replication counts),
+#'   or `"sampling"` (survey weights matching `survey::svyvar`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"` (rejected at estimation).
+#' @param ddof Non-negative integer delta degrees of freedom (`0L` or `1L`,
+#'   default `1L`).
+#' @returns A named list of typed weighted descriptive or covariance/correlation
+#'   statistics.
+#' @export
+so_weighted_stats <- function(
+  x,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate"),
+  ddof = 1L
+) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
+  dd <- stats_as_int1(ddof, "ddof")
+  w_arg <- if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+  if (is.matrix(x)) {
+    return(rs_stats_weighted_cov_corr(
+      ensure_real_matrix(x, "x"),
+      dd,
+      missing,
+      w_arg,
+      wt
+    ))
+  }
+  rs_stats_weighted_summary(
+    ensure_real_vec(x, "x"),
+    dd,
+    missing,
+    w_arg,
+    wt
+  )
+}
+
 #' Sample Skewness via StatOxide
 #'
 #' Computes Fisher-Pearson skewness via `so_stats::skewness`.

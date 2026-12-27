@@ -14,4 +14,5 @@ pub(crate) mod reg;
 pub(crate) mod special;
 pub(crate) mod stats;
 pub(crate) mod survival;
+pub(crate) mod table;
 pub(crate) mod tsa;

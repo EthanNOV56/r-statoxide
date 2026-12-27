@@ -32,11 +32,14 @@ use so_multivar::{
     StudentTCopula, TailIndexEstimate, VineCopula, VineCriterion, VineStructure,
 };
 
-use crate::convert::{level_to_alpha, mat_to_r_matrix, scalar_bool, so_err, usize_to_i32};
+use crate::convert::{
+    extract_opt_weights, level_to_alpha, mat_to_r_matrix, scalar_bool, so_err, usize_to_i32,
+    weight_kind_label,
+};
 use crate::na_bridge::{
-    extract_group_ids, extract_matrix_colnames, process_real_slice, real_matrix_as_mat_ref,
-    validate_finite_real_slice, validate_nonneg_usize, validate_positive_usize,
-    validate_scalar_f64, validate_seed,
+    extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, parse_missing_policy,
+    process_real_slice, real_matrix_as_mat_ref, validate_finite_real_slice, validate_nonneg_usize,
+    validate_positive_usize, validate_scalar_f64, validate_seed,
 };
 
 fn parse_factor_method(name: &str) -> savvy::Result<FactorMethod> {
@@ -108,9 +111,16 @@ impl PcaHandle {
         center: bool,
         standardize: bool,
         zero_pad_rank_deficient: bool,
+        missing: &str,
         n_components: Option<i32>,
+        weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_pca").map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let k = match n_components {
             None => None,
             Some(v) => Some(validate_positive_usize(v, "n_components")?),
@@ -122,6 +132,8 @@ impl PcaHandle {
             center,
             standardize,
             zero_pad_rank_deficient,
+            weights: typed_weights,
+            missing: policy,
         };
         let model = Pca::fit_with_config(x_ref, &cfg).map_err(so_err)?;
         Ok(Self { model, col_names })
@@ -137,7 +149,7 @@ impl PcaHandle {
             .iter()
             .map(|&v| v.max(0.0).sqrt())
             .collect();
-        let mut out = OwnedListSexp::new(13, true)?;
+        let mut out = OwnedListSexp::new(18, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -199,6 +211,39 @@ impl PcaHandle {
         )?;
         out.set_name_and_value(11, "centered", scalar_bool(self.model.center)?)?;
         out.set_name_and_value(12, "standardized", scalar_bool(self.model.standardize)?)?;
+        out.set_name_and_value(
+            13,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.model.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.model.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.model.n_active))?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "n_eff",
+            OwnedRealSexp::try_from_scalar(self.model.n_eff)?,
+        )?;
+        match &self.model.kept_rows {
+            Some(rows) => {
+                let kept_1based: Vec<i32> = rows.iter().map(|&r| usize_to_i32(r + 1)).collect();
+                out.set_name_and_value(
+                    17,
+                    "kept_rows",
+                    OwnedIntegerSexp::try_from_slice(&kept_1based)?,
+                )?;
+            }
+            None => {
+                out.set_name_and_value(17, "kept_rows", NullSexp)?;
+            }
+        }
         Ok(out.into())
     }
 

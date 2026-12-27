@@ -11,12 +11,14 @@ so_cox_ph_fit(
   ties = c("efron", "breslow", "exact"),
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   cluster = NULL,
   robust = FALSE,
   penalizer = 0,
   l1_ratio = 0,
   level = 0.95,
-  col_names = NULL
+  col_names = NULL,
+  missing = c("raise", "omit", "propagate")
 )
 }
 \arguments{
@@ -31,7 +33,11 @@ so_cox_ph_fit(
 
 \item{strata}{Optional stratification vector.}
 
-\item{weights}{Optional positive case weights.}
+\item{weights}{Optional non-negative case weights.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"} (requires
+\code{robust = TRUE} or non-NULL \code{cluster}).}
 
 \item{cluster}{Optional cluster grouping vector.}
 
@@ -44,6 +50,9 @@ so_cox_ph_fit(
 \item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
 
 \item{col_names}{Optional character vector of covariate names.}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"}.}
 }
 \value{
 An S3 object of class \code{c("so_cox", "so_fit")}.

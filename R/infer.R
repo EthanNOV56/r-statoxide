@@ -505,6 +505,39 @@ so_infer_mean_values <- function(sample, y) {
   wrap_infer_estimate(sample$.handle$mean_values(y_vec))
 }
 
+#' Estimate a Composable Hájek Weighted Mean (`so-infer`)
+#'
+#' Constructs a composable `"so_infer_estimate"` for the Hájek weighted sample
+#' mean aligned to the active retained units of `sample`, delegating directly
+#' to `so_infer::weighted_mean_estimate`. Supports `"analytic"`, `"sampling"`,
+#' and `"uniform"` weights (refusing compressed `"frequency"` weights because
+#' each `Sample` row represents an independent unit in HC0/CR0 reductions).
+#'
+#' @param sample A `"so_infer_sample"` handle.
+#' @param y Numeric response vector aligned with `sample`.
+#' @param weights Optional non-negative numeric observation weights aligned with
+#'   `sample`.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"sampling"`, or `"frequency"` (refused loudly).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"` (refused loudly).
+#' @returns An S3 object of class `"so_infer_estimate"`.
+#' @export
+so_weighted_mean_estimate <- function(
+  sample,
+  y,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
+) {
+  require_infer_sample(sample)
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
+  y_vec <- ensure_strict_real_vec(y, "y")
+  wt_vec <- if (is.null(weights)) NULL else ensure_strict_real_vec(weights, "weights")
+  wrap_infer_estimate(sample$.handle$weighted_mean_values(y_vec, missing, wt_vec, wt))
+}
+
 #' Fit a First-Stage Full-Rank OLS Provider via Formula (`so-infer`)
 #'
 #' Fits an immutable first-stage OLS model in Rust (`MissingPolicy::Raise`)
@@ -1799,6 +1832,8 @@ so_infer_hac_mean_test <- function(
 #' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
 #' @param strata Optional stratification vector aligned with `sample`.
 #' @param weights Optional non-negative numeric observation weights vector.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"`.
 #' @param max_iter Positive integer maximum Newton iterations (default `100L`).
 #' @param tol Positive numeric convergence tolerance (default `1e-9`).
 #' @returns An S3 object of class `"so_infer_estimate"`.
@@ -1812,10 +1847,12 @@ so_infer_cox_ph <- function(
   ties = "efron",
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   max_iter = 100L,
   tol = 1e-9
 ) {
   require_infer_sample(sample)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   t_vec <- ensure_strict_real_vec(time, "time")
   x_mat <- ensure_strict_design_matrix(x, "x")
   idx_1 <- require_pos_1based_int(target_col, "target_col")
@@ -1831,7 +1868,8 @@ so_infer_cox_ph <- function(
     max_iter,
     tol_val,
     strata,
-    wt_vec
+    wt_vec,
+    wt
   )
   wrap_infer_estimate(handle)
 }
@@ -1854,6 +1892,8 @@ so_infer_cox_ph <- function(
 #' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
 #' @param strata Optional stratification vector aligned with `sample`.
 #' @param weights Optional non-negative numeric observation weights vector.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"`.
 #' @param max_iter Positive integer maximum Newton iterations (default `100L`).
 #' @param tol Positive numeric convergence tolerance (default `1e-9`).
 #' @returns An S3 object of class `"so_infer_estimate"`.
@@ -1870,10 +1910,12 @@ so_infer_cox_ph_formula <- function(
   ties = "efron",
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   max_iter = 100L,
   tol = 1e-9
 ) {
   require_infer_sample(sample)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   f_str <- canonicalize_formula(formula)
   dur_str <- require_scalar_string(duration_col, "duration_col")
   ev_str <- require_scalar_string(event_col, "event_col")
@@ -1896,7 +1938,8 @@ so_infer_cox_ph_formula <- function(
     w$col,
     w$mask,
     strata,
-    wt_vec
+    wt_vec,
+    wt
   )
   wrap_infer_estimate(handle)
 }
@@ -1919,6 +1962,8 @@ so_infer_cox_ph_formula <- function(
 #' @param ties Tie-handling method: `"efron"` (default) or `"breslow"`.
 #' @param strata Optional episode stratification vector.
 #' @param weights Optional non-negative numeric episode weights vector.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"`.
 #' @param max_iter Positive integer maximum Newton iterations (default `100L`).
 #' @param tol Positive numeric convergence tolerance (default `1e-9`).
 #' @returns An S3 object of class `"so_infer_estimate"`.
@@ -1934,10 +1979,12 @@ so_infer_cox_time_varying <- function(
   ties = "efron",
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   max_iter = 100L,
   tol = 1e-9
 ) {
   require_infer_sample(sample)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   s_vec <- ensure_strict_real_vec(start, "start")
   e_vec <- ensure_strict_real_vec(stop, "stop")
   x_mat <- ensure_strict_design_matrix(x, "x")
@@ -1956,7 +2003,8 @@ so_infer_cox_time_varying <- function(
     max_iter,
     tol_val,
     strata,
-    wt_vec
+    wt_vec,
+    wt
   )
   wrap_infer_estimate(handle)
 }

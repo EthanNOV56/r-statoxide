@@ -14,7 +14,6 @@ use savvy::{
     Sexp, StringSexp,
 };
 use so_core::MissingPolicy;
-use so_formula::Formula;
 use so_linalg::Mat;
 use so_special::norm_isf;
 use so_survival::{
@@ -27,14 +26,15 @@ use so_survival::{
 };
 
 use crate::convert::{
-    confint_matrix, hypothesis_test_to_r, level_to_alpha, mat_to_r_matrix, named_real_vec,
-    opt_real_vec, opt_string_vec, scalar_bool, so_err, usize_to_i32,
+    confint_matrix, extract_opt_weights, hypothesis_test_to_r, level_to_alpha, mat_to_r_matrix,
+    named_real_vec, opt_real_vec, opt_string_vec, scalar_bool, so_err, usize_to_i32,
+    weight_kind_label,
 };
 use crate::na_bridge::{
-    extract_group_ids, extract_matrix_colnames, extract_r_table, parse_missing_policy,
-    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice,
-    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
-    validate_scalar_f64,
+    extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, extract_r_table,
+    extract_real_vec_for_policy, parse_missing_policy, real_matrix_as_mat_ref,
+    validate_bool_event_sexp, validate_finite_real_slice, validate_nonneg_usize,
+    validate_nonneg_usize_sexp, validate_positive_usize, validate_scalar_f64,
 };
 
 fn parse_km_ci_method(name: &str) -> savvy::Result<KmCiMethod> {
@@ -120,20 +120,23 @@ impl KmHandle {
         event: Sexp,
         level: f64,
         ci_method: &str,
+        missing: &str,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        let t_s = extract_real_vec_for_policy(&time, "time", policy)?;
         let ev = validate_bool_event_sexp(event, "event")?;
-        let w = opt_real_vec(weights, "weights")?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let alpha = level_to_alpha(level)?;
         let method = parse_km_ci_method(ci_method)?;
-        let fit =
-            KaplanMeier::fit_with_ci(t_s, &ev, w.as_deref(), alpha, method).map_err(so_err)?;
+        let fit = KaplanMeier::fit_weighted(&t_s, &ev, &typed_weights, policy, alpha, method)
+            .map_err(so_err)?;
         Ok(Self { fit })
     }
 
     fn table(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(10, true)?;
+        let mut out = OwnedListSexp::new(14, true)?;
         out.set_name_and_value(
             0,
             "time",
@@ -184,6 +187,22 @@ impl KmHandle {
             "n_events",
             OwnedRealSexp::try_from_scalar(self.fit.total_events)?,
         )?;
+        out.set_name_and_value(
+            10,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_active))?,
+        )?;
+        out.set_name_and_value(13, "n_eff", OwnedRealSexp::try_from_scalar(self.fit.n_eff)?)?;
         Ok(out.into())
     }
 
@@ -282,18 +301,22 @@ impl FlemingHarringtonHandle {
         time: RealSexp,
         event: Sexp,
         level: f64,
+        missing: &str,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        let t_s = extract_real_vec_for_policy(&time, "time", policy)?;
         let ev = validate_bool_event_sexp(event, "event")?;
-        let w = opt_real_vec(weights, "weights")?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let alpha = level_to_alpha(level)?;
-        let fit = FlemingHarrington::fit(t_s, &ev, w.as_deref(), alpha).map_err(so_err)?;
+        let fit = FlemingHarrington::fit_weighted(&t_s, &ev, &typed_weights, policy, alpha)
+            .map_err(so_err)?;
         Ok(Self { fit })
     }
 
     fn table(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(9, true)?;
+        let mut out = OwnedListSexp::new(13, true)?;
         out.set_name_and_value(
             0,
             "time",
@@ -339,6 +362,22 @@ impl FlemingHarringtonHandle {
             "nobs",
             OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
         )?;
+        out.set_name_and_value(
+            9,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_active))?,
+        )?;
+        out.set_name_and_value(12, "n_eff", OwnedRealSexp::try_from_scalar(self.fit.n_eff)?)?;
         Ok(out.into())
     }
 
@@ -369,18 +408,22 @@ impl NelsonAalenHandle {
         time: RealSexp,
         event: Sexp,
         level: f64,
+        missing: &str,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
     ) -> savvy::Result<Self> {
-        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        let t_s = extract_real_vec_for_policy(&time, "time", policy)?;
         let ev = validate_bool_event_sexp(event, "event")?;
-        let w = opt_real_vec(weights, "weights")?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let alpha = level_to_alpha(level)?;
-        let fit = NelsonAalen::fit(t_s, &ev, w.as_deref(), alpha).map_err(so_err)?;
+        let fit =
+            NelsonAalen::fit_weighted(&t_s, &ev, &typed_weights, policy, alpha).map_err(so_err)?;
         Ok(Self { fit })
     }
 
     fn table(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(9, true)?;
+        let mut out = OwnedListSexp::new(13, true)?;
         out.set_name_and_value(
             0,
             "time",
@@ -426,6 +469,22 @@ impl NelsonAalenHandle {
             "nobs",
             OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
         )?;
+        out.set_name_and_value(
+            9,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_active))?,
+        )?;
+        out.set_name_and_value(12, "n_eff", OwnedRealSexp::try_from_scalar(self.fit.n_eff)?)?;
         Ok(out.into())
     }
 
@@ -496,8 +555,14 @@ fn rs_survival_logrank_trend_test(
 }
 
 #[savvy]
-struct CoxPhHandle {
+pub(crate) struct CoxPhHandle {
     fit: CoxPhFit,
+}
+
+impl CoxPhHandle {
+    pub(crate) fn fit_ref(&self) -> &CoxPhFit {
+        &self.fit
+    }
 }
 
 #[savvy]
@@ -515,13 +580,20 @@ impl CoxPhHandle {
         missing: &str,
         strata: Option<Sexp>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
         cluster: Option<Sexp>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_cox_ph")
+            .map_err(so_err)?;
         let table = extract_r_table(&data, policy)?;
         let view = table.as_view()?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let mut cfg = CoxConfig {
             tie_method: parse_tie_method(ties)?,
+            weights: typed_weights,
+            missing: policy,
             robust,
             alpha: level_to_alpha(level)?,
             ..CoxConfig::default()
@@ -530,9 +602,6 @@ impl CoxPhHandle {
             if !s.is_null() {
                 cfg.strata = Some(extract_group_ids(s, "strata")?);
             }
-        }
-        if let Some(w) = opt_real_vec(weights, "weights")? {
-            cfg.weights = Some(w);
         }
         if let Some(cl) = cluster {
             if !cl.is_null() {
@@ -558,18 +627,28 @@ impl CoxPhHandle {
         penalizer: f64,
         l1_ratio: f64,
         level: f64,
+        missing: &str,
         strata: Option<Sexp>,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
         cluster: Option<Sexp>,
         col_names: Option<StringSexp>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        policy
+            .validate_for_estimation("so_cox_ph_fit")
+            .map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let t_s = extract_real_vec_for_policy(&time, "time", policy)?;
         let ev = validate_bool_event_sexp(event, "event")?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let mut cfg = CoxConfig {
             tie_method: parse_tie_method(ties)?,
+            weights: typed_weights,
+            missing: policy,
             robust,
             alpha: level_to_alpha(level)?,
             col_names: names,
@@ -579,9 +658,6 @@ impl CoxPhHandle {
             if !s.is_null() {
                 cfg.strata = Some(extract_group_ids(s, "strata")?);
             }
-        }
-        if let Some(w) = opt_real_vec(weights, "weights")? {
-            cfg.weights = Some(w);
         }
         if let Some(cl) = cluster {
             if !cl.is_null() {
@@ -593,7 +669,7 @@ impl CoxPhHandle {
         if pen > 0.0 {
             cfg = cfg.with_penalizer(pen, l1);
         }
-        let fit = CoxPhModel::fit(x_ref, t_s, &ev, &cfg).map_err(so_err)?;
+        let fit = CoxPhModel::fit(x_ref, &t_s, &ev, &cfg).map_err(so_err)?;
         Ok(Self { fit })
     }
 
@@ -835,7 +911,7 @@ impl CoxPhHandle {
     }
 
     fn diagnostics(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(11, true)?;
+        let mut out = OwnedListSexp::new(15, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -887,6 +963,22 @@ impl CoxPhHandle {
             OwnedRealSexp::try_from_scalar(self.fit.score_test.statistic)?,
         )?;
         out.set_name_and_value(10, "converged", scalar_bool(self.fit.converged)?)?;
+        out.set_name_and_value(
+            11,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_active))?,
+        )?;
+        out.set_name_and_value(14, "n_eff", OwnedRealSexp::try_from_scalar(self.fit.n_eff)?)?;
         Ok(out.into())
     }
 
@@ -896,10 +988,14 @@ impl CoxPhHandle {
 }
 
 #[savvy]
-struct AftHandle {
+pub(crate) struct AftHandle {
     fit: AftFit,
-    encoding: Option<so_formula::FormulaEncoding>,
-    dropped_intercept: bool,
+}
+
+impl AftHandle {
+    pub(crate) fn fit_ref(&self) -> &AftFit {
+        &self.fit
+    }
 }
 
 #[savvy]
@@ -910,33 +1006,44 @@ impl AftHandle {
         event: Sexp,
         family: &str,
         fit_intercept: bool,
+        robust: bool,
         ridge: f64,
         level: f64,
+        missing: &str,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+        cluster: Option<Sexp>,
         col_names: Option<StringSexp>,
         knots: Option<RealSexp>,
     ) -> savvy::Result<Self> {
-        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
-        let t_s = validate_finite_real_slice("time", time.as_slice())?;
+        let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_aft").map_err(so_err)?;
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let t_s = extract_real_vec_for_policy(&time, "time", policy)?;
         let ev = validate_bool_event_sexp(event, "event")?;
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let clusters = match cluster {
+            Some(cl) if !cl.is_null() => Some(extract_group_ids(cl, "cluster")?),
+            _ => None,
+        };
         let knots_vec = opt_real_vec(knots, "knots")?;
         let fam = parse_aft_family(family, knots_vec)?;
         let names =
             opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let cfg = AftConfig {
             fit_intercept,
-            weights: opt_real_vec(weights, "weights")?,
+            weights: typed_weights,
+            missing: policy,
+            robust,
+            clusters,
             ridge: validate_scalar_f64(ridge, "ridge")?,
             alpha: level_to_alpha(level)?,
             col_names: names,
             ..AftConfig::default()
         };
-        let fit = AftModel::fit(x_ref, t_s, &ev, fam, &cfg).map_err(so_err)?;
-        Ok(Self {
-            fit,
-            encoding: None,
-            dropped_intercept: false,
-        })
+        let fit = AftModel::fit(x_ref, &t_s, &ev, fam, &cfg).map_err(so_err)?;
+        Ok(Self { fit })
     }
 
     fn fit_formula(
@@ -945,65 +1052,38 @@ impl AftHandle {
         time_col: &str,
         event_col: &str,
         family: &str,
+        robust: bool,
         ridge: f64,
         level: f64,
         missing: &str,
         weights: Option<RealSexp>,
+        weight_type: Option<&str>,
+        cluster: Option<Sexp>,
         knots: Option<RealSexp>,
     ) -> savvy::Result<Self> {
         let policy = parse_missing_policy(missing)?;
+        policy.validate_for_estimation("so_aft").map_err(so_err)?;
         let tbl = extract_r_table(&data, policy)?;
         let view = tbl.as_view()?;
-        let normalized = if formula.contains('~') {
-            formula.to_owned()
-        } else {
-            format!("~ {formula}")
+        let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
+        let clusters = match cluster {
+            Some(cl) if !cl.is_null() => Some(extract_group_ids(cl, "cluster")?),
+            _ => None,
         };
-        let parsed = Formula::parse(&normalized).map_err(so_err)?;
-        let dm = parsed.materialize(&view, policy).map_err(so_err)?;
-
-        let t_all = view.f64_column(time_col).map_err(so_err)?;
-        let ev_col = view.column(event_col).map_err(so_err)?;
-        let ev_all: Vec<bool> = match ev_col {
-            so_core::ColumnView::Bool(b) => b.to_vec(),
-            so_core::ColumnView::I64(iv) => iv.iter().map(|&v| v != 0).collect(),
-            so_core::ColumnView::F64(fv) => fv.iter().map(|&v| v != 0.0).collect(),
-            _ => {
-                return Err(savvy::Error::new(format!(
-                    "event column `{event_col}` must be logical, integer, or numeric"
-                )));
-            }
-        };
-        let durations: Vec<f64> = dm.kept_rows.iter().map(|&r| t_all[r]).collect();
-        let events: Vec<bool> = dm.kept_rows.iter().map(|&r| ev_all[r]).collect();
-        let w_all = opt_real_vec(weights, "weights")?;
-        let w_sub = w_all.map(|w| dm.kept_rows.iter().map(|&r| w[r]).collect::<Vec<f64>>());
-
-        let has_intercept = dm.col_names.first().is_some_and(|n| n == "(Intercept)");
-        let (x_mat, col_names) = if has_intercept {
-            let p = dm.x.ncols().saturating_sub(1);
-            let mat = Mat::from_fn(dm.x.nrows(), p, |i, j| dm.x[(i, j + 1)]);
-            (mat, dm.col_names[1..].to_vec())
-        } else {
-            (dm.x, dm.col_names)
-        };
-
         let knots_vec = opt_real_vec(knots, "knots")?;
         let fam = parse_aft_family(family, knots_vec)?;
         let cfg = AftConfig {
-            fit_intercept: has_intercept,
-            weights: w_sub,
+            weights: typed_weights,
+            missing: policy,
+            robust,
+            clusters,
             ridge: validate_scalar_f64(ridge, "ridge")?,
             alpha: level_to_alpha(level)?,
-            col_names: Some(col_names),
             ..AftConfig::default()
         };
-        let fit = AftModel::fit(x_mat.as_ref(), &durations, &events, fam, &cfg).map_err(so_err)?;
-        Ok(Self {
-            fit,
-            encoding: Some(dm.encoding),
-            dropped_intercept: has_intercept,
-        })
+        let fit = AftModel::fit_formula(formula, &view, time_col, event_col, fam, &cfg)
+            .map_err(so_err)?;
+        Ok(Self { fit })
     }
 
     fn coef(&self) -> savvy::Result<Sexp> {
@@ -1063,7 +1143,11 @@ impl AftHandle {
         )?;
         out.set_name_and_value(5, "conf_low", OwnedRealSexp::try_from_slice(&lower)?)?;
         out.set_name_and_value(6, "conf_high", OwnedRealSexp::try_from_slice(&upper)?)?;
-        out.set_name_and_value(7, "vcov_kind", OwnedStringSexp::try_from_scalar("MLE")?)?;
+        out.set_name_and_value(
+            7,
+            "vcov_kind",
+            OwnedStringSexp::try_from_scalar(if self.fit.robust { "robust" } else { "MLE" })?,
+        )?;
         Ok(out.into())
     }
 
@@ -1103,7 +1187,7 @@ impl AftHandle {
         pred_type: &str,
         times: Option<RealSexp>,
     ) -> savvy::Result<Sexp> {
-        let enc = self.encoding.as_ref().ok_or_else(|| {
+        let enc = self.fit.encoding.as_ref().ok_or_else(|| {
             savvy::Error::new(
                 "this AFT model was fitted from a matrix; pass a numeric matrix to `newdata`",
             )
@@ -1111,7 +1195,8 @@ impl AftHandle {
         let tbl = extract_r_table(&data, MissingPolicy::Raise)?;
         let view = tbl.as_view()?;
         let dm = enc.transform(&view).map_err(so_err)?;
-        let x_mat = if self.dropped_intercept && dm.x.ncols() == self.fit.coefficients.len() + 1 {
+        let has_int = dm.col_names.first().is_some_and(|n| n == "(Intercept)");
+        let x_mat = if has_int && dm.x.ncols() == self.fit.coefficients.len() + 1 {
             Mat::from_fn(dm.x.nrows(), self.fit.coefficients.len(), |i, j| {
                 dm.x[(i, j + 1)]
             })
@@ -1122,7 +1207,7 @@ impl AftHandle {
     }
 
     fn diagnostics(&self) -> savvy::Result<Sexp> {
-        let mut out = OwnedListSexp::new(10, true)?;
+        let mut out = OwnedListSexp::new(15, true)?;
         out.set_name_and_value(
             0,
             "nobs",
@@ -1157,6 +1242,23 @@ impl AftHandle {
             "family",
             OwnedStringSexp::try_from_scalar(format!("{:?}", self.fit.family))?,
         )?;
+        out.set_name_and_value(10, "robust", scalar_bool(self.fit.robust)?)?;
+        out.set_name_and_value(
+            11,
+            "weight_kind",
+            OwnedStringSexp::try_from_scalar(weight_kind_label(self.fit.weight_kind))?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "n_obs_raw",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs_raw))?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "n_active",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_active))?,
+        )?;
+        out.set_name_and_value(14, "n_eff", OwnedRealSexp::try_from_scalar(self.fit.n_eff)?)?;
         Ok(out.into())
     }
 

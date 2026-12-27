@@ -1860,8 +1860,14 @@ fn honest_did_result_to_r(res: HonestDidResult, level: f64) -> savvy::Result<Sex
 // ============================================================================
 
 #[savvy]
-struct FeolsHandle {
+pub(crate) struct FeolsHandle {
     fit: FeOlsFit,
+}
+
+impl FeolsHandle {
+    pub(crate) fn fit_ref(&self) -> &FeOlsFit {
+        &self.fit
+    }
 }
 
 #[savvy]
@@ -2452,11 +2458,17 @@ impl PanelPreparedFeolsHandle {
 // ============================================================================
 
 #[savvy]
-struct IvHandle {
+pub(crate) struct IvHandle {
     fit: IvFit,
     fitted_vals: Vec<f64>,
     encoding: Option<FormulaEncoding>,
     small_sample: bool,
+}
+
+impl IvHandle {
+    pub(crate) fn fit_ref(&self) -> &IvFit {
+        &self.fit
+    }
 }
 
 #[savvy]

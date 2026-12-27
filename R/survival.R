@@ -38,26 +38,37 @@ parse_surv_formula <- function(formula, time_col = NULL, event_col = NULL) {
 #'
 #' @param time Numeric vector of observed survival/censoring times.
 #' @param event Event indicator vector (`TRUE`/`FALSE` or `1`/`0`).
-#' @param weights Optional positive observation weights.
+#' @param weights Optional non-negative observation weights.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"` (Horvitz-Thompson
+#'   infinitesimal-jackknife variance).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
 #' @param ci_method Confidence interval scale: `"log_log"` (default), `"log"`,
 #'   or `"linear"`.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"` (rejected at estimation).
 #' @returns An S3 object of class `c("so_km", "so_survival")`.
 #' @export
 so_kaplan_meier <- function(
   time,
   event,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   level = 0.95,
-  ci_method = c("log_log", "log", "linear")
+  ci_method = c("log_log", "log", "linear"),
+  missing = c("raise", "omit", "propagate")
 ) {
   ci_method <- match.arg(ci_method)
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- KmHandle$fit(
     ensure_real_vec(time, "time"),
     event,
     as.double(level)[1L],
     ci_method,
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    missing,
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   tbl <- handle$table()
   med <- handle$median_survival()
@@ -75,6 +86,10 @@ so_kaplan_meier <- function(
       upper = tbl$upper,
       nobs = tbl$nobs,
       n.events = tbl$n_events,
+      weight_kind = tbl$weight_kind,
+      n_obs_raw = tbl$n_obs_raw,
+      n_active = tbl$n_active,
+      n_eff = tbl$n_eff,
       median = med$median,
       median_ci = c(lower = med$lower, upper = med$upper)
     ),
@@ -115,16 +130,32 @@ so_km_life_table <- function(object) {
 #'
 #' @param time Numeric vector of observed survival/censoring times.
 #' @param event Event indicator vector (`TRUE`/`FALSE` or `1`/`0`).
-#' @param weights Optional positive observation weights.
+#' @param weights Optional non-negative observation weights.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"` (Horvitz-Thompson
+#'   infinitesimal-jackknife variance).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"` (rejected at estimation).
 #' @returns An S3 object of class `c("so_fh", "so_survival")`.
 #' @export
-so_fleming_harrington <- function(time, event, weights = NULL, level = 0.95) {
+so_fleming_harrington <- function(
+  time,
+  event,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  level = 0.95,
+  missing = c("raise", "omit", "propagate")
+) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- FlemingHarringtonHandle$fit(
     ensure_real_vec(time, "time"),
     event,
     as.double(level)[1L],
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    missing,
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   tbl <- handle$table()
   structure(
@@ -139,7 +170,11 @@ so_fleming_harrington <- function(time, event, weights = NULL, level = 0.95) {
       lower = tbl$lower,
       upper = tbl$upper,
       surv = tbl$surv,
-      nobs = tbl$nobs
+      nobs = tbl$nobs,
+      weight_kind = tbl$weight_kind,
+      n_obs_raw = tbl$n_obs_raw,
+      n_active = tbl$n_active,
+      n_eff = tbl$n_eff
     ),
     class = c("so_fh", "so_survival")
   )
@@ -152,16 +187,32 @@ so_fleming_harrington <- function(time, event, weights = NULL, level = 0.95) {
 #'
 #' @param time Numeric vector of observed survival/censoring times.
 #' @param event Event indicator vector (`TRUE`/`FALSE` or `1`/`0`).
-#' @param weights Optional positive observation weights.
+#' @param weights Optional non-negative observation weights.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"` (Horvitz-Thompson
+#'   infinitesimal-jackknife variance).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"` (rejected at estimation).
 #' @returns An S3 object of class `c("so_na", "so_survival")`.
 #' @export
-so_nelson_aalen <- function(time, event, weights = NULL, level = 0.95) {
+so_nelson_aalen <- function(
+  time,
+  event,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  level = 0.95,
+  missing = c("raise", "omit", "propagate")
+) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- NelsonAalenHandle$fit(
     ensure_real_vec(time, "time"),
     event,
     as.double(level)[1L],
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    missing,
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   tbl <- handle$table()
   structure(
@@ -176,7 +227,11 @@ so_nelson_aalen <- function(time, event, weights = NULL, level = 0.95) {
       lower = tbl$lower,
       upper = tbl$upper,
       surv = tbl$surv,
-      nobs = tbl$nobs
+      nobs = tbl$nobs,
+      weight_kind = tbl$weight_kind,
+      n_obs_raw = tbl$n_obs_raw,
+      n_active = tbl$n_active,
+      n_eff = tbl$n_eff
     ),
     class = c("so_na", "so_survival")
   )
@@ -319,7 +374,12 @@ so_logrank_trend_test <- function(
 #' @param ties Tie-handling method: `"efron"` (default), `"breslow"`, or
 #'   `"exact"`.
 #' @param strata Optional stratification vector or column name in `data`.
-#' @param weights Optional positive case weights.
+#' @param weights Optional non-negative case weights (numeric vector or column
+#'   name in `data`).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"` (exact integer row replication), or
+#'   `"sampling"` (survey inverse-probability weights; requires `robust = TRUE`
+#'   or non-NULL `cluster`).
 #' @param cluster Optional cluster ID vector or column name in `data`.
 #' @param robust Logical; use Lin-Wei robust sandwich SEs? Default `FALSE`.
 #' @param penalizer Non-negative elastic-net penalty (default `0.0`).
@@ -338,6 +398,7 @@ so_cox_ph <- function(
   ties = c("efron", "breslow", "exact"),
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   cluster = NULL,
   robust = FALSE,
   penalizer = 0.0,
@@ -347,10 +408,14 @@ so_cox_ph <- function(
 ) {
   ties <- match.arg(ties)
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   spec <- parse_surv_formula(formula, time_col = time_col, event_col = event_col)
   tbl <- as_so_table(data)
   if (is.character(strata) && length(strata) == 1L && strata %in% names(tbl)) {
     strata <- tbl[[strata]]
+  }
+  if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
+    weights <- tbl[[weights]]
   }
   if (is.character(cluster) && length(cluster) == 1L && cluster %in% names(tbl)) {
     cluster <- tbl[[cluster]]
@@ -368,6 +433,7 @@ so_cox_ph <- function(
     missing,
     strata,
     if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt,
     cluster
   )
   structure(
@@ -386,13 +452,18 @@ so_cox_ph <- function(
 #' @param ties Tie-handling method: `"efron"` (default), `"breslow"`, or
 #'   `"exact"`.
 #' @param strata Optional stratification vector.
-#' @param weights Optional positive case weights.
+#' @param weights Optional non-negative case weights.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"` (requires
+#'   `robust = TRUE` or non-NULL `cluster`).
 #' @param cluster Optional cluster grouping vector.
 #' @param robust Logical; compute Lin-Wei robust sandwich SEs? Default `FALSE`.
 #' @param penalizer Non-negative penalty strength (default `0.0`).
 #' @param l1_ratio L1 mixing ratio in `[0, 1]` (default `0.0`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
 #' @param col_names Optional character vector of covariate names.
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"`, or
+#'   `"propagate"`.
 #' @returns An S3 object of class `c("so_cox", "so_fit")`.
 #' @export
 so_cox_ph_fit <- function(
@@ -402,14 +473,18 @@ so_cox_ph_fit <- function(
   ties = c("efron", "breslow", "exact"),
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   cluster = NULL,
   robust = FALSE,
   penalizer = 0.0,
   l1_ratio = 0.0,
   level = 0.95,
-  col_names = NULL
+  col_names = NULL,
+  missing = c("raise", "omit", "propagate")
 ) {
   ties <- match.arg(ties)
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- CoxPhHandle$fit_matrix(
     ensure_real_matrix(x, "x"),
     ensure_real_vec(time, "time"),
@@ -419,8 +494,10 @@ so_cox_ph_fit <- function(
     as.double(penalizer)[1L],
     as.double(l1_ratio)[1L],
     as.double(level)[1L],
+    missing,
     strata,
     if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt,
     cluster,
     col_names
   )
@@ -472,14 +549,22 @@ so_cox_zph <- function(object, transform = c("km", "rank", "identity", "log")) {
 #' @param family Parametric AFT family: `"weibull"` (default), `"exponential"`,
 #'   `"lognormal"`, `"loglogistic"`, `"gengamma"`, or `"piecewise_exponential"`.
 #' @param fit_intercept Logical; fit an intercept? Default `TRUE` (matrix mode).
-#' @param weights Optional positive observation weights.
+#' @param weights Optional non-negative observation weights (numeric vector, or
+#'   column name in `data` in formula mode).
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"`, or `"sampling"` (requires
+#'   `robust = TRUE` or non-NULL `cluster`).
+#' @param robust Logical; compute Huber-White / cluster-robust sandwich SEs?
+#'   Default `FALSE` (automatically enabled when `cluster` is provided).
+#' @param cluster Optional cluster ID vector (or column name in `data` in
+#'   formula mode) for cluster-robust sandwich SEs.
 #' @param ridge Non-negative L2 ridge penalty (default `0.0`).
 #' @param level Confidence level in `(0, 1)` (default `0.95`).
 #' @param col_names Optional character vector of covariate names (matrix mode).
 #' @param time_col Optional duration column name (formula mode).
 #' @param event_col Optional event column name (formula mode).
-#' @param missing Missing-value policy (formula mode): `"omit"` (default),
-#'   `"raise"`, or `"propagate"`.
+#' @param missing Missing-value policy: `"omit"` (default), `"raise"`, or
+#'   `"propagate"` (rejected at estimation).
 #' @param knots Optional strictly increasing positive knot boundaries required
 #'   when `family = "piecewise_exponential"`.
 #' @returns An S3 object of class `c("so_aft", "so_fit")`.
@@ -498,6 +583,9 @@ so_aft <- function(
   ),
   fit_intercept = TRUE,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  robust = FALSE,
+  cluster = NULL,
   ridge = 0.0,
   level = 0.95,
   col_names = NULL,
@@ -508,20 +596,30 @@ so_aft <- function(
 ) {
   family <- match.arg(family)
   missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   knots_arg <- if (is.null(knots)) NULL else ensure_real_vec(knots, "knots")
   if (inherits(x, "formula") || (is.character(x) && length(x) == 1L)) {
     spec <- parse_surv_formula(x, time_col = time_col, event_col = event_col)
     tbl <- as_so_table(time)
+    if (is.character(weights) && length(weights) == 1L && weights %in% names(tbl)) {
+      weights <- tbl[[weights]]
+    }
+    if (is.character(cluster) && length(cluster) == 1L && cluster %in% names(tbl)) {
+      cluster <- tbl[[cluster]]
+    }
     handle <- AftHandle$fit_formula(
       spec$formula,
       tbl,
       spec$time_col,
       spec$event_col,
       family,
+      isTRUE(robust),
       as.double(ridge)[1L],
       as.double(level)[1L],
       missing,
       if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+      wt,
+      cluster,
       knots_arg
     )
     return(structure(
@@ -535,9 +633,13 @@ so_aft <- function(
     event,
     family,
     isTRUE(fit_intercept),
+    isTRUE(robust),
     as.double(ridge)[1L],
     as.double(level)[1L],
+    missing,
     if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt,
+    cluster,
     col_names,
     knots_arg
   )

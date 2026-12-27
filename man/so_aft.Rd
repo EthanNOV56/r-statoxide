@@ -12,6 +12,9 @@ so_aft(
     "piecewise_exponential"),
   fit_intercept = TRUE,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  robust = FALSE,
+  cluster = NULL,
   ridge = 0,
   level = 0.95,
   col_names = NULL,
@@ -36,7 +39,18 @@ OR \code{NULL} (formula mode).}
 
 \item{fit_intercept}{Logical; fit an intercept? Default \code{TRUE} (matrix mode).}
 
-\item{weights}{Optional positive observation weights.}
+\item{weights}{Optional non-negative observation weights (numeric vector, or
+column name in \code{data} in formula mode).}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"} (requires
+\code{robust = TRUE} or non-NULL \code{cluster}).}
+
+\item{robust}{Logical; compute Huber-White / cluster-robust sandwich SEs?
+Default \code{FALSE} (automatically enabled when \code{cluster} is provided).}
+
+\item{cluster}{Optional cluster ID vector (or column name in \code{data} in
+formula mode) for cluster-robust sandwich SEs.}
 
 \item{ridge}{Non-negative L2 ridge penalty (default \code{0.0}).}
 
@@ -48,8 +62,8 @@ OR \code{NULL} (formula mode).}
 
 \item{event_col}{Optional event column name (formula mode).}
 
-\item{missing}{Missing-value policy (formula mode): \code{"omit"} (default),
-\code{"raise"}, or \code{"propagate"}.}
+\item{missing}{Missing-value policy: \code{"omit"} (default), \code{"raise"}, or
+\code{"propagate"} (rejected at estimation).}
 
 \item{knots}{Optional strictly increasing positive knot boundaries required
 when \code{family = "piecewise_exponential"}.}

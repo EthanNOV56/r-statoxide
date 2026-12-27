@@ -16,6 +16,13 @@
 #' @param zero_pad_rank_deficient Logical; allow `n_components <= ncol(x)` when
 #'   `nrow(x) < ncol(x)` or `x` is rank-deficient by zero-padding trailing
 #'   components? Default `FALSE`.
+#' @param weights Optional non-negative observation weights vector of length
+#'   `nrow(x)`.
+#' @param weight_type Observation weight semantics when `weights` is provided:
+#'   `"analytic"` (default), `"frequency"` (exact integer row replication), or
+#'   `"sampling"` (survey weights).
+#' @param missing Missing-value policy: `"raise"` (default), `"omit"` (listwise
+#'   row removal), or `"propagate"` (rejected at estimation).
 #' @returns An S3 object of class `c("so_pca", "so_multivar")`.
 #' @export
 so_pca <- function(
@@ -23,14 +30,22 @@ so_pca <- function(
   n_components = NULL,
   standardize = FALSE,
   center = TRUE,
-  zero_pad_rank_deficient = FALSE
+  zero_pad_rank_deficient = FALSE,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  missing = c("raise", "omit", "propagate")
 ) {
+  missing <- match.arg(missing)
+  wt <- resolve_weight_type(weights, weight_type, missing(weight_type))
   handle <- PcaHandle$fit(
     ensure_real_matrix(x, "x"),
     isTRUE(center),
     isTRUE(standardize),
     isTRUE(zero_pad_rank_deficient),
-    as_opt_int(n_components, "n_components")
+    missing,
+    as_opt_int(n_components, "n_components"),
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    wt
   )
   d <- handle$details()
   structure(

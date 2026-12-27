@@ -4,16 +4,30 @@
 \alias{so_fleming_harrington}
 \title{Fleming-Harrington Tie-Adjusted Cumulative Hazard & Survival Estimator}
 \usage{
-so_fleming_harrington(time, event, weights = NULL, level = 0.95)
+so_fleming_harrington(
+  time,
+  event,
+  weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
+  level = 0.95,
+  missing = c("raise", "omit", "propagate")
+)
 }
 \arguments{
 \item{time}{Numeric vector of observed survival/censoring times.}
 
 \item{event}{Event indicator vector (\code{TRUE}/\code{FALSE} or \code{1}/\code{0}).}
 
-\item{weights}{Optional positive observation weights.}
+\item{weights}{Optional non-negative observation weights.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"} (Horvitz-Thompson
+infinitesimal-jackknife variance).}
 
 \item{level}{Confidence level in \verb{(0, 1)} (default \code{0.95}).}
+
+\item{missing}{Missing-value policy: \code{"raise"} (default), \code{"omit"}, or
+\code{"propagate"} (rejected at estimation).}
 }
 \value{
 An S3 object of class \code{c("so_fh", "so_survival")}.

@@ -16,6 +16,7 @@ so_infer_cox_ph_formula(
   ties = "efron",
   strata = NULL,
   weights = NULL,
+  weight_type = c("analytic", "frequency", "sampling"),
   max_iter = 100L,
   tol = 1e-09
 )
@@ -42,6 +43,9 @@ so_infer_cox_ph_formula(
 \item{strata}{Optional stratification vector aligned with \code{sample}.}
 
 \item{weights}{Optional non-negative numeric observation weights vector.}
+
+\item{weight_type}{Observation weight semantics when \code{weights} is provided:
+\code{"analytic"} (default), \code{"frequency"}, or \code{"sampling"}.}
 
 \item{max_iter}{Positive integer maximum Newton iterations (default \code{100L}).}
 

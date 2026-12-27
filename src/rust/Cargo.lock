@@ -365,6 +365,7 @@ version = "0.7.0"
 dependencies = [
  "indexmap",
  "serde",
+ "so-autodiff",
  "so-core",
  "so-linalg",
 ]
