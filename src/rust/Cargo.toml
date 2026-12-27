@@ -12,6 +12,7 @@ name = "statoxide_r"
 crate-type = ["staticlib", "lib"]
 
 [dependencies]
+indexmap = "2"
 savvy = "0.11"
 serde_json = "1.0"
 so-core = "0.7.0"

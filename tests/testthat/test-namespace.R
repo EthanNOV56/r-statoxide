@@ -18,13 +18,13 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
     "so-causal", "so-survival", "so-multivar", "so-bayes"
   ) %in% info$crates))
 
-  # ALL 15/15 domains must be active, locked environments with zero planned stubs
-  all_15_mods <- c(
-    "special", "dist", "linalg", "formula", "optim", "infer",
+  # ALL 16/16 domains must be active, locked environments with zero planned stubs
+  all_16_mods <- c(
+    "special", "dist", "linalg", "formula", "optim", "infer", "post",
     "stats", "reg", "panel", "tsa",
     "learners", "causal", "survival", "multivar", "bayes"
   )
-  for (m in all_15_mods) {
+  for (m in all_16_mods) {
     expect_true(exists(m, envir = so, inherits = FALSE), info = m)
     expect_true(is.environment(so[[m]]), info = m)
     expect_true(environmentIsLocked(so[[m]]), info = m)
@@ -51,6 +51,7 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_identical(length(ls(so$optim, all.names = TRUE)), 26L)
   expect_identical(length(ls(so$infer, all.names = TRUE)), 63L)
   expect_true(exists("weighted_mean_estimate", envir = so$infer, inherits = FALSE))
+  expect_identical(length(ls(so$post, all.names = TRUE)), 8L)
   expect_identical(length(ls(so$stats, all.names = TRUE)), 123L)
   expect_true(exists("weighted_stats", envir = so$stats, inherits = FALSE))
   expect_true(exists("etable", envir = so, inherits = FALSE))
@@ -80,6 +81,11 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   km1 <- so_kaplan_meier(c(1, 2, 3, 4), c(1, 0, 1, 1))
   km2 <- so$survival$kaplan_meier(c(1, 2, 3, 4), c(1, 0, 1, 1))
   expect_equal(km1$surv, km2$surv, tolerance = 1e-14)
+
+  ap1 <- so_avg_predictions(f1, newdata = mtcars)
+  ap2 <- so$post$avg_predictions(f1, newdata = mtcars)
+  expect_equal(ap1$estimates, ap2$estimates, tolerance = 1e-14)
+  expect_equal(ap1$std_errors, ap2$std_errors, tolerance = 1e-14)
 })
 
 test_that("as_so_table S3 generic handles data.frame, tibble, matrix, list, and nanoarrow S3 hooks", {

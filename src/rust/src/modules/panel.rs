@@ -1868,6 +1868,32 @@ impl FeolsHandle {
     pub(crate) fn fit_ref(&self) -> &FeOlsFit {
         &self.fit
     }
+
+    pub(crate) fn fit_with_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<FeOlsFit> {
+        let tids = match time_ids {
+            Some(s) => Some(extract_group_ids(s, "time_ids")?),
+            None => None,
+        };
+        let spec = build_panel_vcov(
+            vcov,
+            cluster,
+            tids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+        )?;
+        self.fit.with_vcov(&spec).map_err(so_err)
+    }
 }
 
 #[savvy]

@@ -8,7 +8,7 @@ so_tidy(x, conf.int = FALSE, conf.level = 0.95, ...)
 }
 \arguments{
 \item{x}{A StatOxide model (\code{so_fit}, \code{so_htest}, \code{so_survival},
-\code{so_multivar}, or \code{so_bayes_idata}).}
+\code{so_multivar}, \code{so_bayes_idata}, \code{so_post_result}, or \code{so_hypothesis_result}).}
 
 \item{conf.int}{Logical; include confidence interval columns (\code{conf.low},
 \code{conf.high}) for \code{so_fit} models? Defaults to \code{FALSE}.}

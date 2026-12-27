@@ -894,6 +894,11 @@ SEXP savvy_rs_panel_three_sls__impl(SEXP c_arg__equations, SEXP c_arg__instrumen
     return handle_result(res);
 }
 
+SEXP savvy_rs_post_datagrid__impl(SEXP c_arg__data, SEXP c_arg__mode, SEXP c_arg__missing, SEXP c_arg__return_weights, SEXP c_arg__overrides, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__categorical_columns) {
+    SEXP res = savvy_rs_post_datagrid__ffi(c_arg__data, c_arg__mode, c_arg__missing, c_arg__return_weights, c_arg__overrides, c_arg__weights, c_arg__weight_type, c_arg__categorical_columns);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_reg_anova_lm_nested__impl(SEXP c_arg__x_models, SEXP c_arg__y) {
     SEXP res = savvy_rs_reg_anova_lm_nested__ffi(c_arg__x_models, c_arg__y);
     return handle_result(res);
@@ -3909,6 +3914,81 @@ SEXP savvy_HistGbdtRegHandle_predict__impl(SEXP self__, SEXP c_arg__x) {
     return handle_result(res);
 }
 
+SEXP savvy_HypothesisResultHandle_conf_high__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_conf_high__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_conf_low__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_conf_low__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_confint__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_confint__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_estimates__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_estimates__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_expressions__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_expressions__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_jacobian__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_jacobian__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_joint__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_joint__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_metadata__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_metadata__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_n_rows__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_n_rows__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_p_values__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_p_values__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_statistics__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_statistics__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_std_errors__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_std_errors__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_summary_text__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_summary_text__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_tidy_list__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_tidy_list__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_HypothesisResultHandle_vcov_matrix__impl(SEXP self__) {
+    SEXP res = savvy_HypothesisResultHandle_vcov_matrix__ffi(self__);
+    return handle_result(res);
+}
+
 SEXP savvy_InferBootstrapEstimateHandle_add__impl(SEXP self__, SEXP c_arg__rhs) {
     SEXP res = savvy_InferBootstrapEstimateHandle_add__ffi(self__, c_arg__rhs);
     return handle_result(res);
@@ -5369,6 +5449,146 @@ SEXP savvy_PolyStateHandle_fit__impl(SEXP c_arg__x, SEXP c_arg__degree, SEXP c_a
     return handle_result(res);
 }
 
+SEXP savvy_PostResultHandle_conf_high__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_conf_high__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_conf_low__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_conf_low__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_confint__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_confint__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_estimates__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_estimates__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_metadata__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_metadata__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_n_rows__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_n_rows__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_p_values__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_p_values__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_row_names__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_row_names__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_statistics__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_statistics__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_std_errors__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_std_errors__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_summary_text__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_summary_text__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_tidy_list__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_tidy_list__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostResultHandle_vcov_matrix__impl(SEXP self__) {
+    SEXP res = savvy_PostResultHandle_vcov_matrix__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_avg_comparisons__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__variable, SEXP c_arg__contrast, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__shift, SEXP c_arg__by, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset) {
+    SEXP res = savvy_PostTargetHandle_avg_comparisons__ffi(self__, c_arg__newdata, c_arg__variable, c_arg__contrast, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__shift, c_arg__by, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_avg_predictions__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__by, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset) {
+    SEXP res = savvy_PostTargetHandle_avg_predictions__ffi(self__, c_arg__newdata, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__by, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_avg_slopes__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__variable, SEXP c_arg__kind, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__by, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset) {
+    SEXP res = savvy_PostTargetHandle_avg_slopes__ffi(self__, c_arg__newdata, c_arg__variable, c_arg__kind, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__by, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_comparisons__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__variable, SEXP c_arg__contrast, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__shift, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset, SEXP c_arg__compute_vcov) {
+    SEXP res = savvy_PostTargetHandle_comparisons__ffi(self__, c_arg__newdata, c_arg__variable, c_arg__contrast, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__shift, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset, c_arg__compute_vcov);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_datagrid__impl(SEXP self__, SEXP c_arg__data, SEXP c_arg__mode, SEXP c_arg__missing, SEXP c_arg__return_weights, SEXP c_arg__overrides, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__categorical_columns) {
+    SEXP res = savvy_PostTargetHandle_datagrid__ffi(self__, c_arg__data, c_arg__mode, c_arg__missing, c_arg__return_weights, c_arg__overrides, c_arg__weights, c_arg__weight_type, c_arg__categorical_columns);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_aft__impl(SEXP c_arg__handle) {
+    SEXP res = savvy_PostTargetHandle_from_aft__ffi(c_arg__handle);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_cox__impl(SEXP c_arg__handle) {
+    SEXP res = savvy_PostTargetHandle_from_cox__ffi(c_arg__handle);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_feols__impl(SEXP c_arg__handle, SEXP c_arg__vcov, SEXP c_arg__hac_kernel, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__cluster, SEXP c_arg__time_ids, SEXP c_arg__lags) {
+    SEXP res = savvy_PostTargetHandle_from_feols__ffi(c_arg__handle, c_arg__vcov, c_arg__hac_kernel, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__cluster, c_arg__time_ids, c_arg__lags);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_glm__impl(SEXP c_arg__handle) {
+    SEXP res = savvy_PostTargetHandle_from_glm__ffi(c_arg__handle);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_iv__impl(SEXP c_arg__handle) {
+    SEXP res = savvy_PostTargetHandle_from_iv__ffi(c_arg__handle);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_ols__impl(SEXP c_arg__handle, SEXP c_arg__vcov, SEXP c_arg__hac_kernel, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__time_ids, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd) {
+    SEXP res = savvy_PostTargetHandle_from_ols__ffi(c_arg__handle, c_arg__vcov, c_arg__hac_kernel, c_arg__lags, c_arg__cluster, c_arg__time_ids, c_arg__small_sample_correction, c_arg__clip_psd);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_from_post__impl(SEXP c_arg__handle) {
+    SEXP res = savvy_PostTargetHandle_from_post__ffi(c_arg__handle);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_hypotheses__impl(SEXP self__, SEXP c_arg__expressions, SEXP c_arg__conf_level, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence) {
+    SEXP res = savvy_PostTargetHandle_hypotheses__ffi(self__, c_arg__expressions, c_arg__conf_level, c_arg__dist, c_arg__df, c_arg__equivalence);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_predictions__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset, SEXP c_arg__compute_vcov) {
+    SEXP res = savvy_PostTargetHandle_predictions__ffi(self__, c_arg__newdata, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset, c_arg__compute_vcov);
+    return handle_result(res);
+}
+
+SEXP savvy_PostTargetHandle_slopes__impl(SEXP self__, SEXP c_arg__newdata, SEXP c_arg__variable, SEXP c_arg__kind, SEXP c_arg__scale, SEXP c_arg__missing, SEXP c_arg__conf_level, SEXP c_arg__null_value, SEXP c_arg__weights, SEXP c_arg__weight_type, SEXP c_arg__dist, SEXP c_arg__df, SEXP c_arg__equivalence, SEXP c_arg__offset, SEXP c_arg__compute_vcov) {
+    SEXP res = savvy_PostTargetHandle_slopes__ffi(self__, c_arg__newdata, c_arg__variable, c_arg__kind, c_arg__scale, c_arg__missing, c_arg__conf_level, c_arg__null_value, c_arg__weights, c_arg__weight_type, c_arg__dist, c_arg__df, c_arg__equivalence, c_arg__offset, c_arg__compute_vcov);
+    return handle_result(res);
+}
+
 SEXP savvy_ProbabilisticPcaHandle_covariance__impl(SEXP self__) {
     SEXP res = savvy_ProbabilisticPcaHandle_covariance__ffi(self__);
     return handle_result(res);
@@ -5922,6 +6142,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_panel_sur__impl", (DL_FUNC) &savvy_rs_panel_sur__impl, 6},
     {"savvy_rs_panel_synthetic_did__impl", (DL_FUNC) &savvy_rs_panel_synthetic_did__impl, 10},
     {"savvy_rs_panel_three_sls__impl", (DL_FUNC) &savvy_rs_panel_three_sls__impl, 7},
+    {"savvy_rs_post_datagrid__impl", (DL_FUNC) &savvy_rs_post_datagrid__impl, 8},
     {"savvy_rs_reg_anova_lm_nested__impl", (DL_FUNC) &savvy_rs_reg_anova_lm_nested__impl, 2},
     {"savvy_rs_reg_breusch_godfrey_test__impl", (DL_FUNC) &savvy_rs_reg_breusch_godfrey_test__impl, 3},
     {"savvy_rs_reg_breusch_pagan_test__impl", (DL_FUNC) &savvy_rs_reg_breusch_pagan_test__impl, 2},
@@ -6525,6 +6746,21 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_HistGbdtRegHandle_fit__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_fit__impl, 14},
     {"savvy_HistGbdtRegHandle_info__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_info__impl, 1},
     {"savvy_HistGbdtRegHandle_predict__impl", (DL_FUNC) &savvy_HistGbdtRegHandle_predict__impl, 2},
+    {"savvy_HypothesisResultHandle_conf_high__impl", (DL_FUNC) &savvy_HypothesisResultHandle_conf_high__impl, 1},
+    {"savvy_HypothesisResultHandle_conf_low__impl", (DL_FUNC) &savvy_HypothesisResultHandle_conf_low__impl, 1},
+    {"savvy_HypothesisResultHandle_confint__impl", (DL_FUNC) &savvy_HypothesisResultHandle_confint__impl, 1},
+    {"savvy_HypothesisResultHandle_estimates__impl", (DL_FUNC) &savvy_HypothesisResultHandle_estimates__impl, 1},
+    {"savvy_HypothesisResultHandle_expressions__impl", (DL_FUNC) &savvy_HypothesisResultHandle_expressions__impl, 1},
+    {"savvy_HypothesisResultHandle_jacobian__impl", (DL_FUNC) &savvy_HypothesisResultHandle_jacobian__impl, 1},
+    {"savvy_HypothesisResultHandle_joint__impl", (DL_FUNC) &savvy_HypothesisResultHandle_joint__impl, 1},
+    {"savvy_HypothesisResultHandle_metadata__impl", (DL_FUNC) &savvy_HypothesisResultHandle_metadata__impl, 1},
+    {"savvy_HypothesisResultHandle_n_rows__impl", (DL_FUNC) &savvy_HypothesisResultHandle_n_rows__impl, 1},
+    {"savvy_HypothesisResultHandle_p_values__impl", (DL_FUNC) &savvy_HypothesisResultHandle_p_values__impl, 1},
+    {"savvy_HypothesisResultHandle_statistics__impl", (DL_FUNC) &savvy_HypothesisResultHandle_statistics__impl, 1},
+    {"savvy_HypothesisResultHandle_std_errors__impl", (DL_FUNC) &savvy_HypothesisResultHandle_std_errors__impl, 1},
+    {"savvy_HypothesisResultHandle_summary_text__impl", (DL_FUNC) &savvy_HypothesisResultHandle_summary_text__impl, 1},
+    {"savvy_HypothesisResultHandle_tidy_list__impl", (DL_FUNC) &savvy_HypothesisResultHandle_tidy_list__impl, 1},
+    {"savvy_HypothesisResultHandle_vcov_matrix__impl", (DL_FUNC) &savvy_HypothesisResultHandle_vcov_matrix__impl, 1},
     {"savvy_InferBootstrapEstimateHandle_add__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_add__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_add_const__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_add_const__impl, 2},
     {"savvy_InferBootstrapEstimateHandle_bias__impl", (DL_FUNC) &savvy_InferBootstrapEstimateHandle_bias__impl, 1},
@@ -6817,6 +7053,34 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_PolyStateHandle_details__impl", (DL_FUNC) &savvy_PolyStateHandle_details__impl, 1},
     {"savvy_PolyStateHandle_eval__impl", (DL_FUNC) &savvy_PolyStateHandle_eval__impl, 2},
     {"savvy_PolyStateHandle_fit__impl", (DL_FUNC) &savvy_PolyStateHandle_fit__impl, 3},
+    {"savvy_PostResultHandle_conf_high__impl", (DL_FUNC) &savvy_PostResultHandle_conf_high__impl, 1},
+    {"savvy_PostResultHandle_conf_low__impl", (DL_FUNC) &savvy_PostResultHandle_conf_low__impl, 1},
+    {"savvy_PostResultHandle_confint__impl", (DL_FUNC) &savvy_PostResultHandle_confint__impl, 1},
+    {"savvy_PostResultHandle_estimates__impl", (DL_FUNC) &savvy_PostResultHandle_estimates__impl, 1},
+    {"savvy_PostResultHandle_metadata__impl", (DL_FUNC) &savvy_PostResultHandle_metadata__impl, 1},
+    {"savvy_PostResultHandle_n_rows__impl", (DL_FUNC) &savvy_PostResultHandle_n_rows__impl, 1},
+    {"savvy_PostResultHandle_p_values__impl", (DL_FUNC) &savvy_PostResultHandle_p_values__impl, 1},
+    {"savvy_PostResultHandle_row_names__impl", (DL_FUNC) &savvy_PostResultHandle_row_names__impl, 1},
+    {"savvy_PostResultHandle_statistics__impl", (DL_FUNC) &savvy_PostResultHandle_statistics__impl, 1},
+    {"savvy_PostResultHandle_std_errors__impl", (DL_FUNC) &savvy_PostResultHandle_std_errors__impl, 1},
+    {"savvy_PostResultHandle_summary_text__impl", (DL_FUNC) &savvy_PostResultHandle_summary_text__impl, 1},
+    {"savvy_PostResultHandle_tidy_list__impl", (DL_FUNC) &savvy_PostResultHandle_tidy_list__impl, 1},
+    {"savvy_PostResultHandle_vcov_matrix__impl", (DL_FUNC) &savvy_PostResultHandle_vcov_matrix__impl, 1},
+    {"savvy_PostTargetHandle_avg_comparisons__impl", (DL_FUNC) &savvy_PostTargetHandle_avg_comparisons__impl, 16},
+    {"savvy_PostTargetHandle_avg_predictions__impl", (DL_FUNC) &savvy_PostTargetHandle_avg_predictions__impl, 13},
+    {"savvy_PostTargetHandle_avg_slopes__impl", (DL_FUNC) &savvy_PostTargetHandle_avg_slopes__impl, 15},
+    {"savvy_PostTargetHandle_comparisons__impl", (DL_FUNC) &savvy_PostTargetHandle_comparisons__impl, 16},
+    {"savvy_PostTargetHandle_datagrid__impl", (DL_FUNC) &savvy_PostTargetHandle_datagrid__impl, 9},
+    {"savvy_PostTargetHandle_from_aft__impl", (DL_FUNC) &savvy_PostTargetHandle_from_aft__impl, 1},
+    {"savvy_PostTargetHandle_from_cox__impl", (DL_FUNC) &savvy_PostTargetHandle_from_cox__impl, 1},
+    {"savvy_PostTargetHandle_from_feols__impl", (DL_FUNC) &savvy_PostTargetHandle_from_feols__impl, 8},
+    {"savvy_PostTargetHandle_from_glm__impl", (DL_FUNC) &savvy_PostTargetHandle_from_glm__impl, 1},
+    {"savvy_PostTargetHandle_from_iv__impl", (DL_FUNC) &savvy_PostTargetHandle_from_iv__impl, 1},
+    {"savvy_PostTargetHandle_from_ols__impl", (DL_FUNC) &savvy_PostTargetHandle_from_ols__impl, 8},
+    {"savvy_PostTargetHandle_from_post__impl", (DL_FUNC) &savvy_PostTargetHandle_from_post__impl, 1},
+    {"savvy_PostTargetHandle_hypotheses__impl", (DL_FUNC) &savvy_PostTargetHandle_hypotheses__impl, 6},
+    {"savvy_PostTargetHandle_predictions__impl", (DL_FUNC) &savvy_PostTargetHandle_predictions__impl, 13},
+    {"savvy_PostTargetHandle_slopes__impl", (DL_FUNC) &savvy_PostTargetHandle_slopes__impl, 15},
     {"savvy_ProbabilisticPcaHandle_covariance__impl", (DL_FUNC) &savvy_ProbabilisticPcaHandle_covariance__impl, 1},
     {"savvy_ProbabilisticPcaHandle_details__impl", (DL_FUNC) &savvy_ProbabilisticPcaHandle_details__impl, 1},
     {"savvy_ProbabilisticPcaHandle_fit__impl", (DL_FUNC) &savvy_ProbabilisticPcaHandle_fit__impl, 2},

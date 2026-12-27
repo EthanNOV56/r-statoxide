@@ -374,8 +374,12 @@ dependencies = [
 name = "so-infer"
 version = "0.7.0"
 dependencies = [
+ "indexmap",
  "serde",
+ "so-autodiff",
  "so-core",
+ "so-dist",
+ "so-formula",
  "so-linalg",
  "so-special",
 ]
@@ -435,6 +439,7 @@ version = "0.7.0"
 dependencies = [
  "rayon",
  "serde",
+ "so-autodiff",
  "so-core",
  "so-dist",
  "so-formula",
@@ -450,6 +455,7 @@ version = "0.7.0"
 dependencies = [
  "rayon",
  "serde",
+ "so-autodiff",
  "so-core",
  "so-dist",
  "so-formula",
@@ -485,6 +491,7 @@ name = "so-survival"
 version = "0.7.0"
 dependencies = [
  "serde",
+ "so-autodiff",
  "so-core",
  "so-dist",
  "so-formula",
@@ -513,6 +520,7 @@ dependencies = [
 name = "statoxide_r"
 version = "0.7.0"
 dependencies = [
+ "indexmap",
  "savvy",
  "serde_json",
  "so-autodiff",

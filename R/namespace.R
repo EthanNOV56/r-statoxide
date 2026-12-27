@@ -1,6 +1,6 @@
-# Layer 2 API: Locked `so` environment mirroring ALL 15 StatOxide domains
-# (`special`, `dist`, `linalg`, `formula`, `optim`, `infer`, `stats`, `reg`,
-# `panel`, `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
+# Layer 2 API: Locked `so` environment mirroring ALL 16 StatOxide domains
+# (`special`, `dist`, `linalg`, `formula`, `optim`, `infer`, `post`, `stats`,
+# `reg`, `panel`, `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
 
 make_locked_env <- function(entries) {
   env <- list2env(entries, parent = emptyenv())
@@ -10,14 +10,14 @@ make_locked_env <- function(entries) {
 
 #' Structured StatOxide Module Namespace (`so$<module>$<fn>()`)
 #'
-#' A locked environment providing structured access to all 15 StatOxide kernel
+#' A locked environment providing structured access to all 16 StatOxide kernel
 #' and modeling domains with 1:1 naming parity across Rust (`statoxide`),
 #' Python (`so-py`), and R (`statoxide`):
 #'
-#' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`, `so$infer`
+#' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`, `so$infer`, `so$post`
 #' - **Domains:** `so$stats`, `so$reg`, `so$panel`, `so$tsa`, `so$learners`,
 #'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`
-#' - **Core helpers:** `so$version()`, `so$info()`, `so$ingest_table_summary()`
+#' - **Core helpers:** `so$version()`, `so$info()`, `so$etable()`, `so$ingest_table_summary()`
 #'
 #' @format A locked R environment.
 #' @export
@@ -710,6 +710,17 @@ so <- make_locked_env(list(
     bootstrap_joint_contrast = function(...) so_infer_bootstrap_joint_contrast(...),
     ess_basic_matrix = function(...) so_infer_ess_basic_matrix(...),
     hac_mean_test = function(...) so_infer_hac_mean_test(...)
+  )),
+
+  post = make_locked_env(list(
+    predictions = function(...) so_predictions(...),
+    avg_predictions = function(...) so_avg_predictions(...),
+    comparisons = function(...) so_comparisons(...),
+    avg_comparisons = function(...) so_avg_comparisons(...),
+    slopes = function(...) so_slopes(...),
+    avg_slopes = function(...) so_avg_slopes(...),
+    hypotheses = function(...) so_hypotheses(...),
+    datagrid = function(...) so_datagrid(...)
   )),
 
   stats = make_locked_env(list(

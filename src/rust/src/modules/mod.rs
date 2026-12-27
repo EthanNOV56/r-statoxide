@@ -10,6 +10,7 @@ pub(crate) mod linalg;
 pub(crate) mod multivar;
 pub(crate) mod optim;
 pub(crate) mod panel;
+pub(crate) mod post;
 pub(crate) mod reg;
 pub(crate) mod special;
 pub(crate) mod stats;

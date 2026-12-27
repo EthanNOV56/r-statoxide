@@ -893,6 +893,11 @@ NULL
 }
 
 
+`rs_post_datagrid` <- function(`data`, `mode`, `missing`, `return_weights`, `overrides` = NULL, `weights` = NULL, `weight_type` = NULL, `categorical_columns` = NULL) {
+  .Call(savvy_rs_post_datagrid__impl, `data`, `mode`, `missing`, `return_weights`, `overrides`, `weights`, `weight_type`, `categorical_columns`)
+}
+
+
 `rs_reg_anova_lm_nested` <- function(`x_models`, `y`) {
   .Call(savvy_rs_reg_anova_lm_nested__impl, `x_models`, `y`)
 }
@@ -5074,6 +5079,136 @@ class(`HistGbdtRegHandle`) <- c("statoxide::HistGbdtRegHandle__bundle", "savvy_s
   cat('statoxide::HistGbdtRegHandle\n')
 }
 
+### wrapper functions for HypothesisResultHandle
+
+`HypothesisResultHandle_conf_high` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_conf_high__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_conf_low` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_conf_low__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_confint` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_confint__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_estimates` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_estimates__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_expressions` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_expressions__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_jacobian` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_jacobian__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_joint` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_joint__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_metadata` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_metadata__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_n_rows` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_n_rows__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_p_values` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_p_values__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_statistics` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_statistics__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_std_errors` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_std_errors__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_summary_text__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_tidy_list` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_tidy_list__impl, `self`)
+  }
+}
+
+`HypothesisResultHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_HypothesisResultHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`.savvy_wrap_HypothesisResultHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`conf_high` <- `HypothesisResultHandle_conf_high`(ptr)
+  e$`conf_low` <- `HypothesisResultHandle_conf_low`(ptr)
+  e$`confint` <- `HypothesisResultHandle_confint`(ptr)
+  e$`estimates` <- `HypothesisResultHandle_estimates`(ptr)
+  e$`expressions` <- `HypothesisResultHandle_expressions`(ptr)
+  e$`jacobian` <- `HypothesisResultHandle_jacobian`(ptr)
+  e$`joint` <- `HypothesisResultHandle_joint`(ptr)
+  e$`metadata` <- `HypothesisResultHandle_metadata`(ptr)
+  e$`n_rows` <- `HypothesisResultHandle_n_rows`(ptr)
+  e$`p_values` <- `HypothesisResultHandle_p_values`(ptr)
+  e$`statistics` <- `HypothesisResultHandle_statistics`(ptr)
+  e$`std_errors` <- `HypothesisResultHandle_std_errors`(ptr)
+  e$`summary_text` <- `HypothesisResultHandle_summary_text`(ptr)
+  e$`tidy_list` <- `HypothesisResultHandle_tidy_list`(ptr)
+  e$`vcov_matrix` <- `HypothesisResultHandle_vcov_matrix`(ptr)
+
+  class(e) <- c("statoxide::HypothesisResultHandle", "HypothesisResultHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`HypothesisResultHandle` <- new.env(parent = emptyenv())
+
+### associated functions for HypothesisResultHandle
+
+
+
+class(`HypothesisResultHandle`) <- c("statoxide::HypothesisResultHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::HypothesisResultHandle__bundle` <- function(x, ...) {
+  cat('statoxide::HypothesisResultHandle\n')
+}
+
 ### wrapper functions for InferBootstrapEstimateHandle
 
 `InferBootstrapEstimateHandle_add` <- function(self) {
@@ -7846,6 +7981,237 @@ class(`PolyStateHandle`) <- c("statoxide::PolyStateHandle__bundle", "savvy_stato
 #' @export
 `print.statoxide::PolyStateHandle__bundle` <- function(x, ...) {
   cat('statoxide::PolyStateHandle\n')
+}
+
+### wrapper functions for PostResultHandle
+
+`PostResultHandle_conf_high` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_conf_high__impl, `self`)
+  }
+}
+
+`PostResultHandle_conf_low` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_conf_low__impl, `self`)
+  }
+}
+
+`PostResultHandle_confint` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_confint__impl, `self`)
+  }
+}
+
+`PostResultHandle_estimates` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_estimates__impl, `self`)
+  }
+}
+
+`PostResultHandle_metadata` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_metadata__impl, `self`)
+  }
+}
+
+`PostResultHandle_n_rows` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_n_rows__impl, `self`)
+  }
+}
+
+`PostResultHandle_p_values` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_p_values__impl, `self`)
+  }
+}
+
+`PostResultHandle_row_names` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_row_names__impl, `self`)
+  }
+}
+
+`PostResultHandle_statistics` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_statistics__impl, `self`)
+  }
+}
+
+`PostResultHandle_std_errors` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_std_errors__impl, `self`)
+  }
+}
+
+`PostResultHandle_summary_text` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_summary_text__impl, `self`)
+  }
+}
+
+`PostResultHandle_tidy_list` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_tidy_list__impl, `self`)
+  }
+}
+
+`PostResultHandle_vcov_matrix` <- function(self) {
+  function() {
+    .Call(savvy_PostResultHandle_vcov_matrix__impl, `self`)
+  }
+}
+
+`.savvy_wrap_PostResultHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`conf_high` <- `PostResultHandle_conf_high`(ptr)
+  e$`conf_low` <- `PostResultHandle_conf_low`(ptr)
+  e$`confint` <- `PostResultHandle_confint`(ptr)
+  e$`estimates` <- `PostResultHandle_estimates`(ptr)
+  e$`metadata` <- `PostResultHandle_metadata`(ptr)
+  e$`n_rows` <- `PostResultHandle_n_rows`(ptr)
+  e$`p_values` <- `PostResultHandle_p_values`(ptr)
+  e$`row_names` <- `PostResultHandle_row_names`(ptr)
+  e$`statistics` <- `PostResultHandle_statistics`(ptr)
+  e$`std_errors` <- `PostResultHandle_std_errors`(ptr)
+  e$`summary_text` <- `PostResultHandle_summary_text`(ptr)
+  e$`tidy_list` <- `PostResultHandle_tidy_list`(ptr)
+  e$`vcov_matrix` <- `PostResultHandle_vcov_matrix`(ptr)
+
+  class(e) <- c("statoxide::PostResultHandle", "PostResultHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`PostResultHandle` <- new.env(parent = emptyenv())
+
+### associated functions for PostResultHandle
+
+
+
+class(`PostResultHandle`) <- c("statoxide::PostResultHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::PostResultHandle__bundle` <- function(x, ...) {
+  cat('statoxide::PostResultHandle\n')
+}
+
+### wrapper functions for PostTargetHandle
+
+`PostTargetHandle_avg_comparisons` <- function(self) {
+  function(`newdata`, `variable`, `contrast`, `scale`, `missing`, `conf_level`, `null_value`, `shift` = NULL, `by` = NULL, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_avg_comparisons__impl, `self`, `newdata`, `variable`, `contrast`, `scale`, `missing`, `conf_level`, `null_value`, `shift`, `by`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`))
+  }
+}
+
+`PostTargetHandle_avg_predictions` <- function(self) {
+  function(`newdata`, `scale`, `missing`, `conf_level`, `null_value`, `by` = NULL, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_avg_predictions__impl, `self`, `newdata`, `scale`, `missing`, `conf_level`, `null_value`, `by`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`))
+  }
+}
+
+`PostTargetHandle_avg_slopes` <- function(self) {
+  function(`newdata`, `variable`, `kind`, `scale`, `missing`, `conf_level`, `null_value`, `by` = NULL, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_avg_slopes__impl, `self`, `newdata`, `variable`, `kind`, `scale`, `missing`, `conf_level`, `null_value`, `by`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`))
+  }
+}
+
+`PostTargetHandle_comparisons` <- function(self) {
+  function(`newdata`, `variable`, `contrast`, `scale`, `missing`, `conf_level`, `null_value`, `shift` = NULL, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL, `compute_vcov` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_comparisons__impl, `self`, `newdata`, `variable`, `contrast`, `scale`, `missing`, `conf_level`, `null_value`, `shift`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`, `compute_vcov`))
+  }
+}
+
+`PostTargetHandle_datagrid` <- function(self) {
+  function(`data`, `mode`, `missing`, `return_weights`, `overrides` = NULL, `weights` = NULL, `weight_type` = NULL, `categorical_columns` = NULL) {
+    .Call(savvy_PostTargetHandle_datagrid__impl, `self`, `data`, `mode`, `missing`, `return_weights`, `overrides`, `weights`, `weight_type`, `categorical_columns`)
+  }
+}
+
+`PostTargetHandle_hypotheses` <- function(self) {
+  function(`expressions`, `conf_level`, `dist` = NULL, `df` = NULL, `equivalence` = NULL) {
+    .savvy_wrap_HypothesisResultHandle(.Call(savvy_PostTargetHandle_hypotheses__impl, `self`, `expressions`, `conf_level`, `dist`, `df`, `equivalence`))
+  }
+}
+
+`PostTargetHandle_predictions` <- function(self) {
+  function(`newdata`, `scale`, `missing`, `conf_level`, `null_value`, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL, `compute_vcov` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_predictions__impl, `self`, `newdata`, `scale`, `missing`, `conf_level`, `null_value`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`, `compute_vcov`))
+  }
+}
+
+`PostTargetHandle_slopes` <- function(self) {
+  function(`newdata`, `variable`, `kind`, `scale`, `missing`, `conf_level`, `null_value`, `weights` = NULL, `weight_type` = NULL, `dist` = NULL, `df` = NULL, `equivalence` = NULL, `offset` = NULL, `compute_vcov` = NULL) {
+    .savvy_wrap_PostResultHandle(.Call(savvy_PostTargetHandle_slopes__impl, `self`, `newdata`, `variable`, `kind`, `scale`, `missing`, `conf_level`, `null_value`, `weights`, `weight_type`, `dist`, `df`, `equivalence`, `offset`, `compute_vcov`))
+  }
+}
+
+`.savvy_wrap_PostTargetHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`avg_comparisons` <- `PostTargetHandle_avg_comparisons`(ptr)
+  e$`avg_predictions` <- `PostTargetHandle_avg_predictions`(ptr)
+  e$`avg_slopes` <- `PostTargetHandle_avg_slopes`(ptr)
+  e$`comparisons` <- `PostTargetHandle_comparisons`(ptr)
+  e$`datagrid` <- `PostTargetHandle_datagrid`(ptr)
+  e$`hypotheses` <- `PostTargetHandle_hypotheses`(ptr)
+  e$`predictions` <- `PostTargetHandle_predictions`(ptr)
+  e$`slopes` <- `PostTargetHandle_slopes`(ptr)
+
+  class(e) <- c("statoxide::PostTargetHandle", "PostTargetHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`PostTargetHandle` <- new.env(parent = emptyenv())
+
+### associated functions for PostTargetHandle
+
+`PostTargetHandle`$`from_aft` <- function(`handle`) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::AftHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_aft__impl, `handle`))
+}
+
+`PostTargetHandle`$`from_cox` <- function(`handle`) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::CoxPhHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_cox__impl, `handle`))
+}
+
+`PostTargetHandle`$`from_feols` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::FeolsHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_feols__impl, `handle`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`))
+}
+
+`PostTargetHandle`$`from_glm` <- function(`handle`) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::GlmHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_glm__impl, `handle`))
+}
+
+`PostTargetHandle`$`from_iv` <- function(`handle`) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::IvHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_iv__impl, `handle`))
+}
+
+`PostTargetHandle`$`from_ols` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `lags` = NULL, `cluster` = NULL, `time_ids` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::OlsHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_ols__impl, `handle`, `vcov`, `hac_kernel`, `lags`, `cluster`, `time_ids`, `small_sample_correction`, `clip_psd`))
+}
+
+`PostTargetHandle`$`from_post` <- function(`handle`) {
+  `handle` <- .savvy_extract_ptr(`handle`, "statoxide::PostResultHandle")
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_post__impl, `handle`))
+}
+
+
+class(`PostTargetHandle`) <- c("statoxide::PostTargetHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::PostTargetHandle__bundle` <- function(x, ...) {
+  cat('statoxide::PostTargetHandle\n')
 }
 
 ### wrapper functions for ProbabilisticPcaHandle

@@ -245,7 +245,7 @@ tidy.so_bayes_idata <- function(x, hdi_prob = 0.94, ...) {
 #' dispatches to this implementation via lazy S3 registration.
 #'
 #' @param x A StatOxide model (`so_fit`, `so_htest`, `so_survival`,
-#'   `so_multivar`, or `so_bayes_idata`).
+#'   `so_multivar`, `so_bayes_idata`, `so_post_result`, or `so_hypothesis_result`).
 #' @param conf.int Logical; include confidence interval columns (`conf.low`,
 #'   `conf.high`) for `so_fit` models? Defaults to `FALSE`.
 #' @param conf.level Confidence level for intervals (default `0.95`).
@@ -268,8 +268,24 @@ so_tidy <- function(x, conf.int = FALSE, conf.level = 0.95, ...) {
   if (inherits(x, "so_bayes_idata")) {
     return(tidy.so_bayes_idata(x, ...))
   }
+  if (inherits(x, "so_post_result")) {
+    return(tidy.so_post_result(
+      x,
+      conf.int = if (missing(conf.int)) TRUE else conf.int,
+      conf.level = if (missing(conf.level)) NULL else conf.level,
+      ...
+    ))
+  }
+  if (inherits(x, "so_hypothesis_result")) {
+    return(tidy.so_hypothesis_result(
+      x,
+      conf.int = if (missing(conf.int)) TRUE else conf.int,
+      conf.level = if (missing(conf.level)) NULL else conf.level,
+      ...
+    ))
+  }
   stop(
-    "`x` must inherit from `so_fit`, `so_htest`, `so_survival`, `so_multivar`, or `so_bayes_idata`.",
+    "`x` must inherit from `so_fit`, `so_htest`, `so_survival`, `so_multivar`, `so_bayes_idata`, `so_post_result`, or `so_hypothesis_result`.",
     call. = FALSE
   )
 }

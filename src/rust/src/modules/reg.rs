@@ -276,27 +276,39 @@ fn apply_linear_vcov(
     base_fit.with_vcov(x_ref, &req).map_err(so_err)
 }
 
-fn apply_ols_vcov(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper forwarding full VCOV options for OLS post-fit recomputation"
+)]
+fn apply_ols_vcov_ext(
     base_fit: &LinearFit,
     x_design: &Mat<f64>,
     vcov_type: &str,
+    hac_kernel: Option<&str>,
     lags: Option<i32>,
     cluster_ways: Option<&[Vec<usize>]>,
+    time_ids_ways: Option<&[Vec<usize>]>,
     small_sample_correction: Option<bool>,
+    clip_psd: bool,
 ) -> savvy::Result<LinearFit> {
     let lags_u = opt_nonneg_usize(lags, "lags")?;
     let n_groups = count_first_way_groups(cluster_ways);
+    let kernel = match hac_kernel {
+        Some(k) => parse_hac_kernel(k)?,
+        None => HacKernel::Bartlett,
+    };
     let kind = parse_vcov_kind_ext(
         vcov_type,
-        HacKernel::Bartlett,
+        kernel,
         lags_u,
         n_groups,
         small_sample_correction,
         500,
         42,
     )?;
-    let time_ids = cluster_ways
+    let time_ids = time_ids_ways
         .and_then(<[Vec<usize>]>::first)
+        .or_else(|| cluster_ways.and_then(<[Vec<usize>]>::first))
         .map(Vec::as_slice);
     apply_linear_vcov(
         base_fit.clone(),
@@ -305,6 +317,27 @@ fn apply_ols_vcov(
         cluster_ways,
         time_ids,
         lags_u,
+        clip_psd,
+    )
+}
+
+fn apply_ols_vcov(
+    base_fit: &LinearFit,
+    x_design: &Mat<f64>,
+    vcov_type: &str,
+    lags: Option<i32>,
+    cluster_ways: Option<&[Vec<usize>]>,
+    small_sample_correction: Option<bool>,
+) -> savvy::Result<LinearFit> {
+    apply_ols_vcov_ext(
+        base_fit,
+        x_design,
+        vcov_type,
+        None,
+        lags,
+        cluster_ways,
+        None,
+        small_sample_correction,
         true,
     )
 }
@@ -1023,6 +1056,45 @@ impl OlsHandle {
     pub(crate) fn fit_ref(&self) -> &LinearFit {
         &self.fit
     }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "forwards full VCOV recomputation options from post-estimation bindings"
+    )]
+    pub(crate) fn fit_with_vcov(
+        &self,
+        vcov_type: &str,
+        hac_kernel: Option<&str>,
+        lags: Option<i32>,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        small_sample_correction: Option<bool>,
+        clip_psd: Option<bool>,
+    ) -> savvy::Result<LinearFit> {
+        let cluster_ways = subset_cluster_ways(
+            cluster,
+            self.kept_rows.as_deref(),
+            self.orig_nrows,
+            self.fit.n_obs,
+        )?;
+        let time_ways = subset_cluster_ways(
+            time_ids,
+            self.kept_rows.as_deref(),
+            self.orig_nrows,
+            self.fit.n_obs,
+        )?;
+        apply_ols_vcov_ext(
+            &self.fit,
+            &self.x_design,
+            vcov_type,
+            hac_kernel,
+            lags,
+            cluster_ways.as_deref(),
+            time_ways.as_deref(),
+            small_sample_correction,
+            clip_psd.unwrap_or(true),
+        )
+    }
 }
 
 #[savvy]
@@ -1109,6 +1181,7 @@ impl OlsHandle {
         .map_err(so_err)?;
         fit.n_obs_raw = orig_nrows;
         fit.has_interior_omission = has_interior;
+        fit.encoding = Some(dm.encoding.clone());
 
         Ok(Self {
             fit,
