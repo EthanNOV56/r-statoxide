@@ -1995,6 +1995,37 @@ impl FeolsHandle {
         )
     }
 
+    fn recompute_vcov(
+        &self,
+        vcov: &str,
+        hac_kernel: &str,
+        small_sample_correction: bool,
+        clip_psd: bool,
+        cluster: Option<Sexp>,
+        time_ids: Option<Sexp>,
+        lags: Option<i32>,
+    ) -> savvy::Result<Sexp> {
+        let tids = match time_ids {
+            Some(s) => Some(extract_group_ids(s, "time_ids")?),
+            None => None,
+        };
+        let spec = build_panel_vcov(
+            vcov,
+            cluster,
+            tids,
+            lags,
+            hac_kernel,
+            small_sample_correction,
+            clip_psd,
+        )?;
+        let (mat, _) = self.fit.recompute_vcov(&spec).map_err(so_err)?;
+        mat_to_r_matrix(
+            mat.as_ref(),
+            Some(&self.fit.col_names),
+            Some(&self.fit.col_names),
+        )
+    }
+
     fn coef_table(&self, level: f64) -> savvy::Result<Sexp> {
         let alpha = level_to_alpha(level)?;
         let crit = if self.fit.df_t.is_finite() && self.fit.df_t > 0.0 {

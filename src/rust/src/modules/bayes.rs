@@ -16,20 +16,21 @@
 use std::collections::BTreeMap;
 
 use savvy::{
-    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp,
-    OwnedStringSexp, RealSexp, Sexp, TypedSexp,
+    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, TypedSexp,
 };
 use so_autodiff::Var;
 use so_bayes::{
     bayes_factor, bayesian_linear_regression, bayesian_logistic_regression, bfmi_per_chain,
     compare_models, ess_bulk, ess_tail, eti, fit_advi, fit_hierarchical_normal, fit_laplace,
     fit_pathfinder, hdi, hierarchical_normal_model, hierarchical_normal_model_configured,
-    mcse_mean, mcse_sd, psis_loo, psis_smooth_log_weights, r_hat, sample_hmc, sample_metropolis,
-    sample_nuts, sample_slice, sample_smc, savage_dickey_bf, summarize, waic, AdviConfig, AdviMode,
-    BayesLinearConfig, BayesLogisticConfig, CompiledBayesModel, HierarchicalNormalConfig,
-    HmcConfig, InferenceData, LaplaceConfig, LogDensity, MassMatrixKind, MetropolisConfig,
-    ModelBuilder, NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult,
-    SliceConfig, SmcConfig, SmcKernel, WaicResult, WeightMethod,
+    mcse_mean, mcse_sd, psis_loo, psis_smooth_log_weights, r_hat, sample_hmc, sample_mclmc,
+    sample_metropolis, sample_nuts, sample_slice, sample_smc, sample_walnuts, savage_dickey_bf,
+    summarize, waic, AdviConfig, AdviMode, BayesLinearConfig, BayesLogisticConfig,
+    CompiledBayesModel, HierarchicalNormalConfig, HmcConfig, InferenceData, LaplaceConfig,
+    LogDensity, MassMatrixKind, MclmcConfig, MclmcDiagnostics, MetropolisConfig, ModelBuilder,
+    NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult, SliceConfig, SmcConfig,
+    SmcKernel, WaicResult, WalnutsConfig, WeightMethod,
 };
 
 use crate::convert::{mat_to_r_matrix, rows_to_r_matrix, so_err, usize_to_i32, vec3_to_r_array};
@@ -39,15 +40,42 @@ use crate::na_bridge::{
     validate_scalar_f64, validate_seed,
 };
 
-fn parse_mass_matrix(name: &str) -> savvy::Result<MassMatrixKind> {
+fn parse_mass_matrix(name: &str, max_rank: Option<i32>) -> savvy::Result<MassMatrixKind> {
+    let rank = match max_rank {
+        Some(r) => validate_positive_usize(r, "max_rank")?,
+        None => 20,
+    };
     match name.to_ascii_lowercase().as_str() {
-        "unit" | "identity" => Ok(MassMatrixKind::Unit),
+        "fisher_diag" | "fisher-diag" | "fisherdiag" => Ok(MassMatrixKind::FisherDiag),
+        "low_rank" | "low-rank" | "lowrank" => Ok(MassMatrixKind::LowRank { max_rank: rank }),
         "diag" | "diagonal" => Ok(MassMatrixKind::Diagonal),
         "dense" | "full" => Ok(MassMatrixKind::Dense),
+        "unit" | "identity" => Ok(MassMatrixKind::Unit),
         other => Err(savvy::Error::new(format!(
-            "invalid mass_matrix `{other}` (expected 'unit', 'diagonal', or 'dense')"
+            "invalid mass_matrix `{other}` (expected 'fisher_diag', 'low_rank', 'diag'/'diagonal', 'dense', or 'unit')"
         ))),
     }
+}
+
+fn mclmc_diagnostics_to_r(diag: &MclmcDiagnostics) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(4, true)?;
+    out.set_name_and_value(
+        0,
+        "unadjusted",
+        OwnedLogicalSexp::try_from_scalar(diag.unadjusted)?,
+    )?;
+    out.set_name_and_value(1, "eevpd", OwnedRealSexp::try_from_slice(&diag.eevpd)?)?;
+    out.set_name_and_value(
+        2,
+        "l_adapted",
+        OwnedRealSexp::try_from_slice(&diag.l_adapted)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "step_size",
+        OwnedRealSexp::try_from_slice(&diag.step_size)?,
+    )?;
+    Ok(out.into())
 }
 
 fn parse_advi_mode(name: &str) -> savvy::Result<AdviMode> {
@@ -269,6 +297,7 @@ fn sample_compiled_nuts(
     target_accept: f64,
     max_treedepth: i32,
     mass_matrix: &str,
+    max_rank: Option<i32>,
     compute_log_lik: bool,
     seed: i32,
 ) -> savvy::Result<BayesIdataHandle> {
@@ -278,7 +307,7 @@ fn sample_compiled_nuts(
         n_draws: validate_positive_usize(n_draws, "n_draws")?,
         target_accept: validate_scalar_f64(target_accept, "target_accept")?,
         max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
-        mass_matrix: parse_mass_matrix(mass_matrix)?,
+        mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
         compute_log_lik,
         seed: validate_seed(seed)?,
         ..NutsConfig::default()
@@ -300,6 +329,7 @@ fn sample_compiled_hmc(
     n_leapfrog: i32,
     target_accept: f64,
     mass_matrix: &str,
+    max_rank: Option<i32>,
     compute_log_lik: bool,
     seed: i32,
 ) -> savvy::Result<BayesIdataHandle> {
@@ -309,7 +339,7 @@ fn sample_compiled_hmc(
         n_draws: validate_positive_usize(n_draws, "n_draws")?,
         n_leapfrog: validate_positive_usize(n_leapfrog, "n_leapfrog")?,
         target_accept: validate_scalar_f64(target_accept, "target_accept")?,
-        mass_matrix: parse_mass_matrix(mass_matrix)?,
+        mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
         compute_log_lik,
         seed: validate_seed(seed)?,
         ..HmcConfig::default()
@@ -322,6 +352,120 @@ fn sample_compiled_hmc(
     Ok(BayesIdataHandle {
         idata,
         method: "hmc".to_owned(),
+        extras_num,
+    })
+}
+
+fn sample_compiled_walnuts(
+    compiled: &CompiledBayesModel,
+    n_chains: i32,
+    n_warmup: i32,
+    n_draws: i32,
+    target_accept: f64,
+    max_treedepth: i32,
+    max_delta_h: f64,
+    max_halving_level: i32,
+    micro_energy_tol: f64,
+    max_stop_prob: f64,
+    mass_matrix: &str,
+    max_rank: Option<i32>,
+    init_step_size: Option<f64>,
+    init: Option<RealSexp>,
+    init_radius: f64,
+    compute_log_lik: bool,
+    seed: i32,
+) -> savvy::Result<BayesIdataHandle> {
+    let init_step = match init_step_size {
+        Some(v) => Some(validate_scalar_f64(v, "init_step_size")?),
+        None => None,
+    };
+    let init_vec = match init {
+        Some(r) => Some(validate_finite_real_slice("init", r.as_slice())?.to_vec()),
+        None => None,
+    };
+    let cfg = WalnutsConfig {
+        n_chains: validate_positive_usize(n_chains, "n_chains")?,
+        n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+        n_draws: validate_positive_usize(n_draws, "n_draws")?,
+        target_accept: validate_scalar_f64(target_accept, "target_accept")?,
+        max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
+        max_delta_h: validate_scalar_f64(max_delta_h, "max_delta_h")?,
+        max_halving_level: validate_nonneg_usize(max_halving_level, "max_halving_level")?,
+        micro_energy_tol: validate_scalar_f64(micro_energy_tol, "micro_energy_tol")?,
+        max_stop_prob: validate_scalar_f64(max_stop_prob, "max_stop_prob")?,
+        mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
+        init_step_size: init_step,
+        init: init_vec,
+        init_radius: validate_scalar_f64(init_radius, "init_radius")?,
+        compute_log_lik,
+        seed: validate_seed(seed)?,
+    };
+    let idata = sample_walnuts(compiled, &cfg).map_err(so_err)?;
+    let extras_num = vec![
+        ("target_accept".to_owned(), vec![cfg.target_accept]),
+        (
+            "max_halving_level".to_owned(),
+            vec![cfg.max_halving_level as f64],
+        ),
+        ("micro_energy_tol".to_owned(), vec![cfg.micro_energy_tol]),
+        ("max_stop_prob".to_owned(), vec![cfg.max_stop_prob]),
+    ];
+    Ok(BayesIdataHandle {
+        idata,
+        method: "walnuts".to_owned(),
+        extras_num,
+    })
+}
+
+fn sample_compiled_mclmc(
+    compiled: &CompiledBayesModel,
+    n_chains: i32,
+    n_warmup: i32,
+    n_draws: i32,
+    target_eevpd: f64,
+    max_eevpd: f64,
+    init_step_size: Option<f64>,
+    init_l: Option<f64>,
+    adapt_mass_matrix: bool,
+    init: Option<RealSexp>,
+    init_radius: f64,
+    compute_log_lik: bool,
+    seed: i32,
+) -> savvy::Result<BayesIdataHandle> {
+    let init_step = match init_step_size {
+        Some(v) => Some(validate_scalar_f64(v, "init_step_size")?),
+        None => None,
+    };
+    let init_l_val = match init_l {
+        Some(v) => Some(validate_scalar_f64(v, "init_l")?),
+        None => None,
+    };
+    let init_vec = match init {
+        Some(r) => Some(validate_finite_real_slice("init", r.as_slice())?.to_vec()),
+        None => None,
+    };
+    let cfg = MclmcConfig {
+        n_chains: validate_positive_usize(n_chains, "n_chains")?,
+        n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+        n_draws: validate_positive_usize(n_draws, "n_draws")?,
+        target_eevpd: validate_scalar_f64(target_eevpd, "target_eevpd")?,
+        max_eevpd: validate_scalar_f64(max_eevpd, "max_eevpd")?,
+        init_step_size: init_step,
+        init_l: init_l_val,
+        adapt_mass_matrix,
+        init: init_vec,
+        init_radius: validate_scalar_f64(init_radius, "init_radius")?,
+        compute_log_lik,
+        seed: validate_seed(seed)?,
+    };
+    let idata = sample_mclmc(compiled, &cfg).map_err(so_err)?;
+    let extras_num = vec![
+        ("target_eevpd".to_owned(), vec![cfg.target_eevpd]),
+        ("max_eevpd".to_owned(), vec![cfg.max_eevpd]),
+    ];
+    Ok(BayesIdataHandle {
+        idata,
+        method: "mclmc".to_owned(),
         extras_num,
     })
 }
@@ -643,6 +787,13 @@ impl BayesIdataHandle {
         }
     }
 
+    fn mclmc_diagnostics(&self) -> savvy::Result<Sexp> {
+        match self.idata.mclmc_diagnostics() {
+            Some(diag) => mclmc_diagnostics_to_r(diag),
+            None => Ok(NullSexp.into()),
+        }
+    }
+
     fn diagnostics(&self) -> savvy::Result<Sexp> {
         let mut extras = OwnedListSexp::new(self.extras_num.len(), true)?;
         for (idx, (k, vals)) in self.extras_num.iter().enumerate() {
@@ -759,6 +910,7 @@ impl BayesCompiledModelHandle {
         mass_matrix: &str,
         compute_log_lik: bool,
         seed: i32,
+        max_rank: Option<i32>,
     ) -> savvy::Result<BayesIdataHandle> {
         sample_compiled_nuts(
             &self.model,
@@ -768,6 +920,7 @@ impl BayesCompiledModelHandle {
             target_accept,
             max_treedepth,
             mass_matrix,
+            max_rank,
             compute_log_lik,
             seed,
         )
@@ -783,6 +936,7 @@ impl BayesCompiledModelHandle {
         mass_matrix: &str,
         compute_log_lik: bool,
         seed: i32,
+        max_rank: Option<i32>,
     ) -> savvy::Result<BayesIdataHandle> {
         sample_compiled_hmc(
             &self.model,
@@ -792,6 +946,79 @@ impl BayesCompiledModelHandle {
             n_leapfrog,
             target_accept,
             mass_matrix,
+            max_rank,
+            compute_log_lik,
+            seed,
+        )
+    }
+
+    fn sample_walnuts(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_accept: f64,
+        max_treedepth: i32,
+        max_delta_h: f64,
+        max_halving_level: i32,
+        micro_energy_tol: f64,
+        max_stop_prob: f64,
+        mass_matrix: &str,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        max_rank: Option<i32>,
+        init_step_size: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        sample_compiled_walnuts(
+            &self.model,
+            n_chains,
+            n_warmup,
+            n_draws,
+            target_accept,
+            max_treedepth,
+            max_delta_h,
+            max_halving_level,
+            micro_energy_tol,
+            max_stop_prob,
+            mass_matrix,
+            max_rank,
+            init_step_size,
+            init,
+            init_radius,
+            compute_log_lik,
+            seed,
+        )
+    }
+
+    fn sample_mclmc(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_eevpd: f64,
+        max_eevpd: f64,
+        adapt_mass_matrix: bool,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        init_step_size: Option<f64>,
+        init_l: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        sample_compiled_mclmc(
+            &self.model,
+            n_chains,
+            n_warmup,
+            n_draws,
+            target_eevpd,
+            max_eevpd,
+            init_step_size,
+            init_l,
+            adapt_mass_matrix,
+            init,
+            init_radius,
             compute_log_lik,
             seed,
         )
@@ -1685,6 +1912,7 @@ impl BayesModelHandle {
         mass_matrix: &str,
         compute_log_lik: bool,
         seed: i32,
+        max_rank: Option<i32>,
     ) -> savvy::Result<BayesIdataHandle> {
         let compiled = self.builder.compile().map_err(so_err)?;
         sample_compiled_nuts(
@@ -1695,6 +1923,7 @@ impl BayesModelHandle {
             target_accept,
             max_treedepth,
             mass_matrix,
+            max_rank,
             compute_log_lik,
             seed,
         )
@@ -1710,6 +1939,7 @@ impl BayesModelHandle {
         mass_matrix: &str,
         compute_log_lik: bool,
         seed: i32,
+        max_rank: Option<i32>,
     ) -> savvy::Result<BayesIdataHandle> {
         let compiled = self.builder.compile().map_err(so_err)?;
         sample_compiled_hmc(
@@ -1720,6 +1950,81 @@ impl BayesModelHandle {
             n_leapfrog,
             target_accept,
             mass_matrix,
+            max_rank,
+            compute_log_lik,
+            seed,
+        )
+    }
+
+    fn sample_walnuts(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_accept: f64,
+        max_treedepth: i32,
+        max_delta_h: f64,
+        max_halving_level: i32,
+        micro_energy_tol: f64,
+        max_stop_prob: f64,
+        mass_matrix: &str,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        max_rank: Option<i32>,
+        init_step_size: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let compiled = self.builder.compile().map_err(so_err)?;
+        sample_compiled_walnuts(
+            &compiled,
+            n_chains,
+            n_warmup,
+            n_draws,
+            target_accept,
+            max_treedepth,
+            max_delta_h,
+            max_halving_level,
+            micro_energy_tol,
+            max_stop_prob,
+            mass_matrix,
+            max_rank,
+            init_step_size,
+            init,
+            init_radius,
+            compute_log_lik,
+            seed,
+        )
+    }
+
+    fn sample_mclmc(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_eevpd: f64,
+        max_eevpd: f64,
+        adapt_mass_matrix: bool,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        init_step_size: Option<f64>,
+        init_l: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let compiled = self.builder.compile().map_err(so_err)?;
+        sample_compiled_mclmc(
+            &compiled,
+            n_chains,
+            n_warmup,
+            n_draws,
+            target_eevpd,
+            max_eevpd,
+            init_step_size,
+            init_l,
+            adapt_mass_matrix,
+            init,
+            init_radius,
             compute_log_lik,
             seed,
         )
@@ -2194,6 +2499,7 @@ fn rs_bayes_fit_hierarchical_normal(
     mass_matrix: &str,
     hdi_prob: f64,
     seed: i32,
+    max_rank: Option<i32>,
 ) -> savvy::Result<BayesIdataHandle> {
     let y_s = validate_finite_real_slice("y", y.as_slice())?;
     let sig_s = validate_finite_real_slice("sigma", sigma.as_slice())?;
@@ -2209,7 +2515,7 @@ fn rs_bayes_fit_hierarchical_normal(
             n_draws: validate_positive_usize(n_draws, "n_draws")?,
             target_accept: validate_scalar_f64(target_accept, "target_accept")?,
             max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
-            mass_matrix: parse_mass_matrix(mass_matrix)?,
+            mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
             compute_log_lik: true,
             seed: validate_seed(seed)?,
             ..NutsConfig::default()

@@ -31,8 +31,9 @@ so_feols(
 \code{{nanoarrow}} array/stream.}
 
 \item{vcov}{Covariance estimator: \code{"OLS"} (default), \code{"HC0"}, \code{"HC1"},
-\code{"HC2"}, \code{"HC3"}, \code{"HC4"}, \code{"HAC"}, \code{"Cluster"}, \code{"MultiWayCluster"}, or
-\code{"DriscollKraay"}.}
+\code{"HC2"}, \code{"HC3"}, \code{"HC4"} (note: \code{"HC2"}–\code{"HC4"} are only supported when no
+fixed effects are absorbed, \code{absorbed_dof == 0}), \code{"HAC"}, \code{"Cluster"},
+\code{"MultiWayCluster"}, or \code{"DriscollKraay"}.}
 
 \item{cluster}{Optional cluster grouping vector, list of grouping vectors
 (for multi-way clustering), or column name(s) in \code{data}.}

@@ -128,10 +128,38 @@ as_opt_int <- function(x, name) {
   if (is.null(x)) {
     return(NULL)
   }
-  if (!is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+  if (
+    !is.numeric(x) ||
+      length(x) != 1L ||
+      is.na(x) ||
+      !is.finite(x) ||
+      x != trunc(x) ||
+      abs(x) > .Machine$integer.max
+  ) {
     stop(sprintf("`%s` must be a single finite integer or NULL.", name), call. = FALSE)
   }
   as.integer(x)
+}
+
+ensure_scalar_int <- function(x, name) {
+  if (
+    !is.numeric(x) ||
+      length(x) != 1L ||
+      is.na(x) ||
+      !is.finite(x) ||
+      x != trunc(x) ||
+      abs(x) > .Machine$integer.max
+  ) {
+    stop(sprintf("`%s` must be a single finite integer.", name), call. = FALSE)
+  }
+  as.integer(x)
+}
+
+ensure_scalar_bool <- function(x, name) {
+  if (!is.logical(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be TRUE or FALSE (not NA).", name), call. = FALSE)
+  }
+  x
 }
 
 as_opt_bool <- function(x, name) {

@@ -11,7 +11,8 @@ so_sample_nuts(
   n_draws = 500L,
   target_accept = 0.8,
   max_treedepth = 10L,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   compute_log_lik = FALSE,
   seed = 42L
 )
@@ -29,8 +30,11 @@ so_sample_nuts(
 
 \item{max_treedepth}{Maximum NUTS binary tree depth (default \code{10L}).}
 
-\item{mass_matrix}{Adaptation metric: \code{"diagonal"} (default), \code{"dense"}, or
-\code{"unit"}.}
+\item{mass_matrix}{Adaptation metric: \code{"fisher_diag"} (default), \code{"low_rank"},
+\code{"diag"} / \code{"diagonal"}, \code{"dense"}, or \code{"unit"}.}
+
+\item{max_rank}{Maximum low-rank eigen-directions retained when
+\code{mass_matrix = "low_rank"} (default \code{20L}).}
 
 \item{compute_log_lik}{Logical; compute pointwise log-likelihoods for
 PSIS-LOO and WAIC? Default \code{FALSE}.}

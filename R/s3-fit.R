@@ -142,7 +142,41 @@ vcov.so_fit <- function(
       as_opt_bool(small_sample_correction, "small_sample_correction")
     ))
   }
-  if (inherits(object, c("so_glm", "so_feols", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
+  if (inherits(object, "so_feols")) {
+    if (is.null(type)) {
+      return(object$.handle$vcov_matrix())
+    }
+    dots <- list(...)
+    hac_kernel <- if (is.null(dots$hac_kernel)) "bartlett" else as.character(dots$hac_kernel)[1L]
+    ssc_opt <- as_opt_bool(small_sample_correction, "small_sample_correction")
+    ssc <- if (is.null(ssc_opt)) TRUE else ssc_opt
+    clip_opt <- as_opt_bool(dots$clip_psd, "clip_psd")
+    clip_psd <- if (is.null(clip_opt)) TRUE else clip_opt
+    if (
+      !is.null(cluster) &&
+        is.character(cluster) &&
+        length(cluster) >= 1L &&
+        length(cluster) < nobs(object)
+    ) {
+      stop(
+        sprintf(
+          "Post-fit `vcov(fit, cluster = ...)` requires the cluster grouping vector (or list of vectors) directly (e.g., `cluster = data$%s`), not column-name string(s).",
+          cluster[1L]
+        ),
+        call. = FALSE
+      )
+    }
+    return(object$.handle$recompute_vcov(
+      as.character(type)[1L],
+      hac_kernel,
+      ssc,
+      clip_psd,
+      cluster,
+      dots$time_ids,
+      as_opt_int(lags, "lags")
+    ))
+  }
+  if (inherits(object, c("so_glm", "so_iv", "so_arima", "so_causal", "so_cox", "so_aft", "so_fine_gray"))) {
     return(object$.handle$vcov_matrix())
   }
   stop("`vcov()` is not defined for penalized regression models.", call. = FALSE)

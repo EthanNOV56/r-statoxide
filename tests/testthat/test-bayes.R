@@ -32,8 +32,8 @@ test_that("Normal-Normal conjugate posterior matches exact closed form across NU
   expect_identical(so_bayes_draws(nuts1), so_bayes_draws(nuts2))
 
   sum_nuts <- summary(nuts1)
-  expect_equal(sum_nuts$mean[1L], mu_post, tolerance = 0.06)
-  expect_equal(sum_nuts$sd[1L], sd_post, tolerance = 0.06)
+  expect_lt(abs(sum_nuts$mean[1L] - mu_post), 0.06)
+  expect_lt(abs(sum_nuts$sd[1L] - sd_post), 0.06)
   expect_lt(sum_nuts$r_hat[1L], 1.05)
   expect_gt(sum_nuts$ess_bulk[1L], 100)
   expect_output(print(nuts1), "NUTS")

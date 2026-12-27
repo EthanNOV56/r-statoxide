@@ -544,6 +544,10 @@ so_sparse_csc_solve_spd_cholesky <- function(nrows, ncols, col_ptr, row_idx, val
 #' @param drop_singletons Logical; iteratively drop singleton groups? Default `TRUE`.
 #' @param tol Positive convergence tolerance (default `1e-10`).
 #' @param max_iter Positive integer iteration budget (default `10000L`).
+#' @param slopes Optional list of varying-slope specifications (`HdfeSlopeSpec`),
+#'   where each element is a list containing 1-based `dim`, continuous `slopes`
+#'   (numeric vector, matrix, or list of vectors of length `n`), and optional
+#'   logical `include_intercept` (default `TRUE`).
 #' @returns A named list with `demeaned` matrix, `active_mask`, `n_obs`,
 #'   `n_active`, `n_singletons_dropped`, `absorbed_dof`, `connected_components`,
 #'   `redundant_fe`, `group_counts`, `iterations`, and `max_residual`.
@@ -554,7 +558,8 @@ so_hdfe_demean <- function(
   weights = NULL,
   drop_singletons = TRUE,
   tol = 1e-10,
-  max_iter = 10000L
+  max_iter = 10000L,
+  slopes = NULL
 ) {
   cols_mat <- if (is.matrix(cols)) {
     ensure_real_matrix(cols, "cols")
@@ -564,12 +569,55 @@ so_hdfe_demean <- function(
   if (!is.list(fe_groups)) {
     fe_groups <- list(fe_groups)
   }
+  drop_singletons <- ensure_scalar_bool(drop_singletons, "drop_singletons")
+  slopes_norm <- if (is.null(slopes)) {
+    NULL
+  } else {
+    if (!is.list(slopes)) {
+      stop("`slopes` must be NULL or a list of varying-slope specifications.", call. = FALSE)
+    }
+    lapply(seq_along(slopes), function(i) {
+      entry <- slopes[[i]]
+      if (!is.list(entry) || is.null(entry$dim) || is.null(entry$slopes)) {
+        stop(
+          sprintf("`slopes[[%d]]` must be a list with `dim` and `slopes`.", i),
+          call. = FALSE
+        )
+      }
+      dim_val <- ensure_scalar_int(entry$dim, sprintf("slopes[[%d]]$dim", i))
+      sv <- entry$slopes
+      sv_norm <- if (is.matrix(sv)) {
+        m <- ensure_real_matrix(sv, sprintf("slopes[[%d]]$slopes", i))
+        if (ncol(m) == 0L) {
+          stop(sprintf("`slopes[[%d]]$slopes` must not be empty.", i), call. = FALSE)
+        }
+        m
+      } else if (is.list(sv)) {
+        if (length(sv) == 0L) {
+          stop(sprintf("`slopes[[%d]]$slopes` must not be empty.", i), call. = FALSE)
+        }
+        lapply(seq_along(sv), function(j) {
+          ensure_real_vec(sv[[j]], sprintf("slopes[[%d]]$slopes[[%d]]", i, j))
+        })
+      } else {
+        ensure_real_vec(sv, sprintf("slopes[[%d]]$slopes", i))
+      }
+      inc_opt <- as_opt_bool(entry$include_intercept, sprintf("slopes[[%d]]$include_intercept", i))
+      inc <- if (is.null(inc_opt)) TRUE else inc_opt
+      list(
+        dim = dim_val,
+        include_intercept = inc,
+        slopes = sv_norm
+      )
+    })
+  }
   rs_linalg_hdfe_demean(
     cols_mat,
     fe_groups,
-    isTRUE(drop_singletons),
+    drop_singletons,
     as.double(tol)[1L],
     as.integer(max_iter)[1L],
-    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights")
+    if (is.null(weights)) NULL else ensure_real_vec(weights, "weights"),
+    slopes_norm
   )
 }

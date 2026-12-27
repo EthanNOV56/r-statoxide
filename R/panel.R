@@ -140,8 +140,9 @@ panel_wrap_fit <- function(raw, subclass, call) {
 #' @param data A `data.frame`, `tibble`, `data.table`, named `list`, or
 #'   `{nanoarrow}` array/stream.
 #' @param vcov Covariance estimator: `"OLS"` (default), `"HC0"`, `"HC1"`,
-#'   `"HC2"`, `"HC3"`, `"HC4"`, `"HAC"`, `"Cluster"`, `"MultiWayCluster"`, or
-#'   `"DriscollKraay"`.
+#'   `"HC2"`, `"HC3"`, `"HC4"` (note: `"HC2"`–`"HC4"` are only supported when no
+#'   fixed effects are absorbed, `absorbed_dof == 0`), `"HAC"`, `"Cluster"`,
+#'   `"MultiWayCluster"`, or `"DriscollKraay"`.
 #' @param cluster Optional cluster grouping vector, list of grouping vectors
 #'   (for multi-way clustering), or column name(s) in `data`.
 #' @param lags Optional non-negative integer lag truncation when `vcov = "HAC"`

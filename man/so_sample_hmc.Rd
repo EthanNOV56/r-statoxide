@@ -11,7 +11,8 @@ so_sample_hmc(
   n_draws = 500L,
   n_leapfrog = 10L,
   target_accept = 0.65,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   compute_log_lik = FALSE,
   seed = 42L
 )
@@ -29,7 +30,11 @@ so_sample_hmc(
 
 \item{target_accept}{Target acceptance rate (default \code{0.65}).}
 
-\item{mass_matrix}{\code{"diagonal"} (default), \code{"dense"}, or \code{"unit"}.}
+\item{mass_matrix}{Adaptation metric: \code{"fisher_diag"} (default), \code{"low_rank"},
+\code{"diag"} / \code{"diagonal"}, \code{"dense"}, or \code{"unit"}.}
+
+\item{max_rank}{Maximum low-rank eigen-directions retained when
+\code{mass_matrix = "low_rank"} (default \code{20L}).}
 
 \item{compute_log_lik}{Logical; compute pointwise log-likelihoods? Default
 \code{FALSE}.}

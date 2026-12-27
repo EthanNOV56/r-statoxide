@@ -10,7 +10,8 @@ so_hdfe_demean(
   weights = NULL,
   drop_singletons = TRUE,
   tol = 1e-10,
-  max_iter = 10000L
+  max_iter = 10000L,
+  slopes = NULL
 )
 }
 \arguments{
@@ -26,6 +27,11 @@ factor), each of length \code{n}.}
 \item{tol}{Positive convergence tolerance (default \code{1e-10}).}
 
 \item{max_iter}{Positive integer iteration budget (default \code{10000L}).}
+
+\item{slopes}{Optional list of varying-slope specifications (\code{HdfeSlopeSpec}),
+where each element is a list containing 1-based \code{dim}, continuous \code{slopes}
+(numeric vector, matrix, or list of vectors of length \code{n}), and optional
+logical \code{include_intercept} (default \code{TRUE}).}
 }
 \value{
 A named list with \code{demeaned} matrix, \code{active_mask}, \code{n_obs},

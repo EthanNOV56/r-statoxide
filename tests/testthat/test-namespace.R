@@ -63,8 +63,10 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_identical(length(ls(so$causal, all.names = TRUE)), 45L)
   expect_identical(length(ls(so$survival, all.names = TRUE)), 18L)
   expect_identical(length(ls(so$multivar, all.names = TRUE)), 38L)
-  expect_identical(length(ls(so$bayes, all.names = TRUE)), 30L)
+  expect_identical(length(ls(so$bayes, all.names = TRUE)), 32L)
   expect_true(exists("posterior_estimate", envir = so$bayes, inherits = FALSE))
+  expect_true(exists("sample_walnuts", envir = so$bayes, inherits = FALSE))
+  expect_true(exists("sample_mclmc", envir = so$bayes, inherits = FALSE))
 
   # Layer 1 and Layer 2 parity checks
   f1 <- so_ols(mpg ~ wt + hp, data = mtcars)

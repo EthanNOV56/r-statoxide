@@ -12,12 +12,23 @@ wrap_bayes_idata <- function(handle, call) {
         n_draws = diag$n_draws,
         n_warmup = diag$n_warmup,
         n_divergences = diag$n_divergences,
-        param_names = handle$param_names()
+        param_names = handle$param_names(),
+        mclmc_diagnostics = handle$mclmc_diagnostics()
       ),
       diag$extras
     ),
     class = "so_bayes_idata"
   )
+}
+
+bayes_opt_dbl <- function(v, nm) {
+  if (is.null(v)) {
+    return(NULL)
+  }
+  if (!is.numeric(v) || length(v) != 1L) {
+    stop(sprintf("`%s` must be a scalar numeric or NULL.", nm), call. = FALSE)
+  }
+  as.double(v)[1L]
 }
 
 wrap_bayes_compiled_model <- function(handle) {
@@ -422,8 +433,10 @@ print.so_bayes_compiled_model <- function(x, ...) {
 #' @param n_draws Post-warmup draws per chain (default `500L`).
 #' @param target_accept Target Metropolis acceptance rate (default `0.8`).
 #' @param max_treedepth Maximum NUTS binary tree depth (default `10L`).
-#' @param mass_matrix Adaptation metric: `"diagonal"` (default), `"dense"`, or
-#'   `"unit"`.
+#' @param mass_matrix Adaptation metric: `"fisher_diag"` (default), `"low_rank"`,
+#'   `"diag"` / `"diagonal"`, `"dense"`, or `"unit"`.
+#' @param max_rank Maximum low-rank eigen-directions retained when
+#'   `mass_matrix = "low_rank"` (default `20L`).
 #' @param compute_log_lik Logical; compute pointwise log-likelihoods for
 #'   PSIS-LOO and WAIC? Default `FALSE`.
 #' @param seed Deterministic RNG seed (default `42L`).
@@ -436,7 +449,8 @@ so_sample_nuts <- function(
   n_draws = 500L,
   target_accept = 0.8,
   max_treedepth = 10L,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   compute_log_lik = FALSE,
   seed = 42L
 ) {
@@ -449,8 +463,9 @@ so_sample_nuts <- function(
     as.double(target_accept)[1L],
     as.integer(max_treedepth)[1L],
     mass_matrix,
-    isTRUE(compute_log_lik),
-    as.integer(seed)[1L]
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    as.integer(seed)[1L],
+    as_opt_int(max_rank, "max_rank")
   )
   wrap_bayes_idata(h, match.call())
 }
@@ -463,7 +478,10 @@ so_sample_nuts <- function(
 #' @param n_draws Post-warmup draws per chain (default `500L`).
 #' @param n_leapfrog Leapfrog steps per HMC transition (default `10L`).
 #' @param target_accept Target acceptance rate (default `0.65`).
-#' @param mass_matrix `"diagonal"` (default), `"dense"`, or `"unit"`.
+#' @param mass_matrix Adaptation metric: `"fisher_diag"` (default), `"low_rank"`,
+#'   `"diag"` / `"diagonal"`, `"dense"`, or `"unit"`.
+#' @param max_rank Maximum low-rank eigen-directions retained when
+#'   `mass_matrix = "low_rank"` (default `20L`).
 #' @param compute_log_lik Logical; compute pointwise log-likelihoods? Default
 #'   `FALSE`.
 #' @param seed Deterministic RNG seed (default `42L`).
@@ -476,7 +494,8 @@ so_sample_hmc <- function(
   n_draws = 500L,
   n_leapfrog = 10L,
   target_accept = 0.65,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   compute_log_lik = FALSE,
   seed = 42L
 ) {
@@ -489,8 +508,147 @@ so_sample_hmc <- function(
     as.integer(n_leapfrog)[1L],
     as.double(target_accept)[1L],
     mass_matrix,
-    isTRUE(compute_log_lik),
-    as.integer(seed)[1L]
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    as.integer(seed)[1L],
+    as_opt_int(max_rank, "max_rank")
+  )
+  wrap_bayes_idata(h, match.call())
+}
+
+#' Sample a Bayesian Model with Within-Orbit Adaptive Leapfrog NUTS (WALNUTS)
+#'
+#' Runs StatOxide's WALNUTS sampler (Bou-Rabee, Carpenter, Kleppe & Liu 2024)
+#' with smooth randomized dyadic micro-step halving and telescoping multinomial
+#' trajectory weighting (`so-bayes`).
+#'
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model`.
+#' @param n_chains Number of parallel chains (default `4L`).
+#' @param n_warmup Warmup adaptation iterations per chain (default `500L`).
+#' @param n_draws Post-warmup draws per chain (default `500L`).
+#' @param target_accept Target macro-step acceptance rate in `[0.05, 0.999]`
+#'   (default `0.8`).
+#' @param max_treedepth Maximum binary tree depth in `1..14` (default `10L`).
+#' @param max_delta_h Maximum Hamiltonian energy error before flagging a
+#'   divergence (default `1000.0`).
+#' @param max_halving_level Maximum dyadic micro-step halving level in `0..12`
+#'   (default `8L`).
+#' @param micro_energy_tol Smooth stopping energy tolerance `> 0` (default
+#'   `0.25`).
+#' @param max_stop_prob Maximum smooth stopping probability in `(0, 1)`
+#'   (default `0.85`).
+#' @param mass_matrix Adaptation metric: `"fisher_diag"` (default), `"low_rank"`,
+#'   `"diag"` / `"diagonal"`, `"dense"`, or `"unit"`.
+#' @param max_rank Maximum low-rank eigen-directions retained when
+#'   `mass_matrix = "low_rank"` (default `20L`).
+#' @param init_step_size Optional fixed positive initial macro step size.
+#' @param init Optional numeric unconstrained starting vector shared across
+#'   chains.
+#' @param init_radius Half-width of random initialization box (default `1.0`).
+#' @param compute_log_lik Logical; compute pointwise log-likelihoods? Default
+#'   `FALSE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bayes_idata"`.
+#' @export
+so_sample_walnuts <- function(
+  model,
+  n_chains = 4L,
+  n_warmup = 500L,
+  n_draws = 500L,
+  target_accept = 0.8,
+  max_treedepth = 10L,
+  max_delta_h = 1000.0,
+  max_halving_level = 8L,
+  micro_energy_tol = 0.25,
+  max_stop_prob = 0.85,
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
+  init_step_size = NULL,
+  init = NULL,
+  init_radius = 1.0,
+  compute_log_lik = FALSE,
+  seed = 42L
+) {
+  check_bayes_model(model)
+  mass_matrix <- match.arg(mass_matrix)
+  h <- model$.handle$sample_walnuts(
+    as.integer(n_chains)[1L],
+    as.integer(n_warmup)[1L],
+    as.integer(n_draws)[1L],
+    as.double(target_accept)[1L],
+    as.integer(max_treedepth)[1L],
+    as.double(max_delta_h)[1L],
+    as.integer(max_halving_level)[1L],
+    as.double(micro_energy_tol)[1L],
+    as.double(max_stop_prob)[1L],
+    mass_matrix,
+    as.double(init_radius)[1L],
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    as.integer(seed)[1L],
+    as_opt_int(max_rank, "max_rank"),
+    bayes_opt_dbl(init_step_size, "init_step_size"),
+    if (is.null(init)) NULL else ensure_real_vec(init, "init")
+  )
+  wrap_bayes_idata(h, match.call())
+}
+
+#' Sample a Bayesian Model with Unadjusted Microcanonical Langevin Monte Carlo (MCLMC)
+#'
+#' Runs StatOxide's unadjusted isokinetic MCLMC sampler (Robnik et al. 2023)
+#' with exact `c = d - 1` Sundman measure, warmup tuning of `(D, eps, L)`, and
+#' explicit post-warmup `mclmc_diagnostics` (`unadjusted`, `eevpd`,
+#' `l_adapted`, `step_size`). Requires target unconstrained dimension `dim >= 2`.
+#'
+#' @param model A `so_bayes_model` or `so_bayes_compiled_model` with
+#'   `unconstrained_dim >= 2`.
+#' @param n_chains Number of parallel chains (default `4L`).
+#' @param n_warmup Warmup adaptation steps per chain (default `1000L`).
+#' @param n_draws Post-warmup draws per chain (default `1000L`).
+#' @param target_eevpd Target energy error variance per dimension (default
+#'   `5e-4`).
+#' @param max_eevpd Maximum allowable post-warmup `eevpd` before refusing draws
+#'   (default `0.05`).
+#' @param init_step_size Optional fixed positive initial step size.
+#' @param init_l Optional fixed positive momentum decoherence length `L`.
+#' @param adapt_mass_matrix Logical; adapt diagonal Fisher preconditioner during
+#'   warmup? Default `TRUE`.
+#' @param init Optional numeric unconstrained starting vector shared across
+#'   chains.
+#' @param init_radius Half-width of random initialization box (default `1.0`).
+#' @param compute_log_lik Logical; compute pointwise log-likelihoods? Default
+#'   `FALSE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bayes_idata"` with populated
+#'   `mclmc_diagnostics` list (`unadjusted`, `eevpd`, `l_adapted`, `step_size`).
+#' @export
+so_sample_mclmc <- function(
+  model,
+  n_chains = 4L,
+  n_warmup = 1000L,
+  n_draws = 1000L,
+  target_eevpd = 5e-4,
+  max_eevpd = 0.05,
+  init_step_size = NULL,
+  init_l = NULL,
+  adapt_mass_matrix = TRUE,
+  init = NULL,
+  init_radius = 1.0,
+  compute_log_lik = FALSE,
+  seed = 42L
+) {
+  check_bayes_model(model)
+  h <- model$.handle$sample_mclmc(
+    as.integer(n_chains)[1L],
+    as.integer(n_warmup)[1L],
+    as.integer(n_draws)[1L],
+    as.double(target_eevpd)[1L],
+    as.double(max_eevpd)[1L],
+    ensure_scalar_bool(adapt_mass_matrix, "adapt_mass_matrix"),
+    as.double(init_radius)[1L],
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    as.integer(seed)[1L],
+    bayes_opt_dbl(init_step_size, "init_step_size"),
+    bayes_opt_dbl(init_l, "init_l"),
+    if (is.null(init)) NULL else ensure_real_vec(init, "init")
   )
   wrap_bayes_idata(h, match.call())
 }
@@ -1089,8 +1247,10 @@ so_hierarchical_normal_model <- function(
 #' @param n_draws Post-warmup draws per chain (default `500L`).
 #' @param target_accept Target Metropolis acceptance rate (default `0.90`).
 #' @param max_treedepth Maximum NUTS tree depth (default `10L`).
-#' @param mass_matrix Adaptation metric: `"diagonal"` (default), `"dense"`, or
-#'   `"unit"`.
+#' @param mass_matrix Adaptation metric: `"fisher_diag"` (default), `"low_rank"`,
+#'   `"diag"` / `"diagonal"`, `"dense"`, or `"unit"`.
+#' @param max_rank Maximum low-rank eigen-directions retained when
+#'   `mass_matrix = "low_rank"` (default `20L`).
 #' @param hdi_prob Credible interval mass for summary diagnostics (default
 #'   `0.94`).
 #' @param seed Deterministic RNG seed (default `42L`).
@@ -1108,7 +1268,8 @@ so_fit_hierarchical_normal <- function(
   n_draws = 500L,
   target_accept = 0.90,
   max_treedepth = 10L,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   hdi_prob = 0.94,
   seed = 42L
 ) {
@@ -1116,7 +1277,7 @@ so_fit_hierarchical_normal <- function(
   h <- rs_bayes_fit_hierarchical_normal(
     ensure_real_vec(y, "y"),
     ensure_real_vec(sigma, "sigma"),
-    isTRUE(centered),
+    ensure_scalar_bool(centered, "centered"),
     as.double(mu_prior_loc)[1L],
     as.double(mu_prior_scale)[1L],
     as.double(tau_prior_scale)[1L],
@@ -1127,7 +1288,8 @@ so_fit_hierarchical_normal <- function(
     as.integer(max_treedepth)[1L],
     mass_matrix,
     as.double(hdi_prob)[1L],
-    as.integer(seed)[1L]
+    as.integer(seed)[1L],
+    as_opt_int(max_rank, "max_rank")
   )
   wrap_bayes_idata(h, match.call())
 }

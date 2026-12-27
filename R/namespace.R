@@ -1255,6 +1255,8 @@ so <- make_locked_env(list(
     model = function() so_bayes_model(),
     sample_nuts = function(...) so_sample_nuts(...),
     sample_hmc = function(...) so_sample_hmc(...),
+    sample_walnuts = function(...) so_sample_walnuts(...),
+    sample_mclmc = function(...) so_sample_mclmc(...),
     fit_advi = function(...) so_fit_advi(...),
     fit_laplace = function(...) so_fit_laplace(...),
     fit_pathfinder = function(...) so_fit_pathfinder(...),

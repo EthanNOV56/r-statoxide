@@ -16,7 +16,8 @@ so_fit_hierarchical_normal(
   n_draws = 500L,
   target_accept = 0.9,
   max_treedepth = 10L,
-  mass_matrix = c("diagonal", "dense", "unit"),
+  mass_matrix = c("fisher_diag", "low_rank", "diag", "diagonal", "dense", "unit"),
+  max_rank = 20L,
   hdi_prob = 0.94,
   seed = 42L
 )
@@ -45,8 +46,11 @@ default) parameterization?}
 
 \item{max_treedepth}{Maximum NUTS tree depth (default \code{10L}).}
 
-\item{mass_matrix}{Adaptation metric: \code{"diagonal"} (default), \code{"dense"}, or
-\code{"unit"}.}
+\item{mass_matrix}{Adaptation metric: \code{"fisher_diag"} (default), \code{"low_rank"},
+\code{"diag"} / \code{"diagonal"}, \code{"dense"}, or \code{"unit"}.}
+
+\item{max_rank}{Maximum low-rank eigen-directions retained when
+\code{mass_matrix = "low_rank"} (default \code{20L}).}
 
 \item{hdi_prob}{Credible interval mass for summary diagnostics (default
 \code{0.94}).}

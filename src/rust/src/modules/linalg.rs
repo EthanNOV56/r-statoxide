@@ -8,7 +8,7 @@
 
 use savvy::{
     savvy, IntegerSexp, ListSexp, OwnedIntegerSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp,
-    RealSexp, Sexp,
+    RealSexp, Sexp, TypedSexp,
 };
 use so_linalg::{
     banded_spd_trace_ainv_b, cholesky_with_jitter, col_ref_from_slice, col_to_vec,
@@ -16,14 +16,14 @@ use so_linalg::{
     kronecker, mat_ref_col_major, real_eigenvalues, shrink_off_diagonal_in_place, solve_banded_spd,
     solve_discrete_lyapunov, solve_discrete_sylvester, solve_symmetric_toeplitz_into,
     symmetric_inverse_or_pinv, woodbury_update, CholeskyJitterPolicy, CholeskySolver,
-    ColPivQrSolver, EquilibratedCholesky, EquilibratedLu, GenSymEig, HdfeSpec, LowRankPlusDiag,
-    LuSolver, Mat, SparseCsc, SvdSolver, SymEigSolver, Workspace,
+    ColPivQrSolver, EquilibratedCholesky, EquilibratedLu, GenSymEig, HdfeSlopeSpec, HdfeSpec,
+    LowRankPlusDiag, LuSolver, Mat, SparseCsc, SvdSolver, SymEigSolver, Workspace,
 };
 
 use crate::convert::{mat_to_r_matrix, opt_real_vec, so_err, usize_to_i32};
 use crate::na_bridge::{
-    extract_group_ids, is_r_na_int, real_matrix_as_mat_ref, validate_finite_real_slice,
-    validate_positive_usize, validate_scalar_f64,
+    extract_group_ids, is_r_na_int, is_r_na_logical, real_matrix_as_mat_ref,
+    validate_finite_real_slice, validate_positive_usize, validate_scalar_f64,
 };
 
 fn extract_lower_bands_mat(x: &RealSexp, name: &str) -> savvy::Result<Vec<Vec<f64>>> {
@@ -744,6 +744,119 @@ fn rs_linalg_sparse_csc_solve_spd_cholesky(
     Ok(OwnedRealSexp::try_from_slice(&sol)?.into())
 }
 
+fn parse_hdfe_slope_spec(item: &ListSexp, idx: usize) -> savvy::Result<HdfeSlopeSpec> {
+    let label = format!("slopes[[{}]]", idx + 1);
+    let mut dim_opt: Option<usize> = None;
+    let mut include_intercept = true;
+    let mut slope_vecs: Option<Vec<Vec<f64>>> = None;
+
+    for (k, v) in item.iter() {
+        match k {
+            "dim" => {
+                let d1 = match v.into_typed() {
+                    TypedSexp::Integer(iv) if iv.len() == 1 => {
+                        validate_positive_usize(iv.as_slice()[0], &format!("{label}$dim"))?
+                    }
+                    TypedSexp::Real(rv) if rv.len() == 1 => {
+                        let f = validate_scalar_f64(rv.as_slice()[0], &format!("{label}$dim"))?;
+                        if f < 1.0 || f.fract() != 0.0 || f > (i32::MAX as f64) {
+                            return Err(savvy::Error::new(format!(
+                                "`{label}$dim` must be a positive 1-based integer"
+                            )));
+                        }
+                        f as usize
+                    }
+                    _ => {
+                        return Err(savvy::Error::new(format!(
+                            "`{label}$dim` must be a positive 1-based integer"
+                        )));
+                    }
+                };
+                dim_opt = Some(d1 - 1);
+            }
+            "include_intercept" => {
+                include_intercept = match v.into_typed() {
+                    TypedSexp::Logical(lv) if lv.len() == 1 => {
+                        let raw = lv.as_slice_raw()[0];
+                        if is_r_na_logical(raw) {
+                            return Err(savvy::Error::new(format!(
+                                "`{label}$include_intercept` must not be NA"
+                            )));
+                        }
+                        raw != 0
+                    }
+                    _ => {
+                        return Err(savvy::Error::new(format!(
+                            "`{label}$include_intercept` must be a scalar logical"
+                        )));
+                    }
+                };
+            }
+            "slopes" => {
+                let vecs = match v.into_typed() {
+                    TypedSexp::Real(rv) => {
+                        if rv.get_dim().is_some() {
+                            let m = real_matrix_as_mat_ref(&rv, &format!("{label}$slopes"))?;
+                            if m.ncols() == 0 {
+                                return Err(savvy::Error::new(format!(
+                                    "`{label}$slopes` must contain at least one numeric slope column"
+                                )));
+                            }
+                            (0..m.ncols())
+                                .map(|j| (0..m.nrows()).map(|i| m[(i, j)]).collect())
+                                .collect()
+                        } else {
+                            let s = validate_finite_real_slice(
+                                &format!("{label}$slopes"),
+                                rv.as_slice(),
+                            )?;
+                            vec![s.to_vec()]
+                        }
+                    }
+                    TypedSexp::List(ls) => {
+                        if ls.is_empty() {
+                            return Err(savvy::Error::new(format!(
+                                "`{label}$slopes` must contain at least one numeric slope vector"
+                            )));
+                        }
+                        let mut out = Vec::with_capacity(ls.len());
+                        for (j, (_, sv)) in ls.iter().enumerate() {
+                            let s_real = RealSexp::try_from(sv).map_err(|_| {
+                                savvy::Error::new(format!(
+                                    "`{label}$slopes[[{}]]` must be a numeric vector",
+                                    j + 1
+                                ))
+                            })?;
+                            let sl = validate_finite_real_slice(
+                                &format!("{label}$slopes[[{}]]", j + 1),
+                                s_real.as_slice(),
+                            )?;
+                            out.push(sl.to_vec());
+                        }
+                        out
+                    }
+                    _ => {
+                        return Err(savvy::Error::new(format!(
+                            "`{label}$slopes` must be a numeric vector, matrix, or list of numeric vectors"
+                        )));
+                    }
+                };
+                slope_vecs = Some(vecs);
+            }
+            _ => {}
+        }
+    }
+
+    let dim = dim_opt.ok_or_else(|| {
+        savvy::Error::new(format!("`{label}` is missing required 1-based field `dim`"))
+    })?;
+    let vecs = slope_vecs.ok_or_else(|| {
+        savvy::Error::new(format!("`{label}` is missing required field `slopes`"))
+    })?;
+    let refs: Vec<&[f64]> = vecs.iter().map(Vec::as_slice).collect();
+    HdfeSlopeSpec::new(dim, include_intercept, &refs).map_err(so_err)
+}
+
 #[savvy]
 fn rs_linalg_hdfe_demean(
     cols: RealSexp,
@@ -752,6 +865,7 @@ fn rs_linalg_hdfe_demean(
     tol: f64,
     max_iter: i32,
     weights: Option<RealSexp>,
+    slopes: Option<ListSexp>,
 ) -> savvy::Result<Sexp> {
     let m = real_matrix_as_mat_ref(&cols, "cols")?;
     let col_vecs: Vec<Vec<f64>> = (0..m.ncols())
@@ -781,6 +895,18 @@ fn rs_linalg_hdfe_demean(
         .with_drop_singletons(drop_singletons);
     if let Some(ref w) = w_opt {
         spec = spec.with_weights(w).map_err(so_err)?;
+    }
+    if let Some(slope_list) = slopes {
+        for (idx, (_, entry)) in slope_list.iter().enumerate() {
+            let entry_list = ListSexp::try_from(entry).map_err(|_| {
+                savvy::Error::new(format!(
+                    "`slopes[[{}]]` must be a list with `dim`, `slopes`, and optional `include_intercept`",
+                    idx + 1
+                ))
+            })?;
+            let slope_spec = parse_hdfe_slope_spec(&entry_list, idx)?;
+            spec = spec.with_slope(slope_spec).map_err(so_err)?;
+        }
     }
     let col_refs: Vec<&[f64]> = col_vecs.iter().map(Vec::as_slice).collect();
     let res = spec.demean_columns(&col_refs).map_err(so_err)?;

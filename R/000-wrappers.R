@@ -68,8 +68,8 @@ NULL
 }
 
 
-`rs_bayes_fit_hierarchical_normal` <- function(`y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`) {
-  .savvy_wrap_BayesIdataHandle(.Call(savvy_rs_bayes_fit_hierarchical_normal__impl, `y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`))
+`rs_bayes_fit_hierarchical_normal` <- function(`y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`, `max_rank` = NULL) {
+  .savvy_wrap_BayesIdataHandle(.Call(savvy_rs_bayes_fit_hierarchical_normal__impl, `y`, `sigma`, `centered`, `mu_prior_loc`, `mu_prior_scale`, `tau_prior_scale`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `hdi_prob`, `seed`, `max_rank`))
 }
 
 
@@ -408,8 +408,8 @@ NULL
 }
 
 
-`rs_linalg_hdfe_demean` <- function(`cols`, `fe_groups`, `drop_singletons`, `tol`, `max_iter`, `weights` = NULL) {
-  .Call(savvy_rs_linalg_hdfe_demean__impl, `cols`, `fe_groups`, `drop_singletons`, `tol`, `max_iter`, `weights`)
+`rs_linalg_hdfe_demean` <- function(`cols`, `fe_groups`, `drop_singletons`, `tol`, `max_iter`, `weights` = NULL, `slopes` = NULL) {
+  .Call(savvy_rs_linalg_hdfe_demean__impl, `cols`, `fe_groups`, `drop_singletons`, `tol`, `max_iter`, `weights`, `slopes`)
 }
 
 
@@ -2843,8 +2843,14 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
 }
 
 `BayesCompiledModelHandle_sample_hmc` <- function(self) {
-  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`) {
-    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`))
+  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
+  }
+}
+
+`BayesCompiledModelHandle_sample_mclmc` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size` = NULL, `init_l` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_mclmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size`, `init_l`, `init`))
   }
 }
 
@@ -2855,8 +2861,8 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
 }
 
 `BayesCompiledModelHandle_sample_nuts` <- function(self) {
-  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`) {
-    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`))
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
   }
 }
 
@@ -2885,6 +2891,12 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
   }
 }
 
+`BayesCompiledModelHandle_sample_walnuts` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank` = NULL, `init_step_size` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_sample_walnuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank`, `init_step_size`, `init`))
+  }
+}
+
 `BayesCompiledModelHandle_unconstrained_dim` <- function(self) {
   function() {
     .Call(savvy_BayesCompiledModelHandle_unconstrained_dim__impl, `self`)
@@ -2910,12 +2922,14 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
   e$`obs_names` <- `BayesCompiledModelHandle_obs_names`(ptr)
   e$`param_names` <- `BayesCompiledModelHandle_param_names`(ptr)
   e$`sample_hmc` <- `BayesCompiledModelHandle_sample_hmc`(ptr)
+  e$`sample_mclmc` <- `BayesCompiledModelHandle_sample_mclmc`(ptr)
   e$`sample_metropolis` <- `BayesCompiledModelHandle_sample_metropolis`(ptr)
   e$`sample_nuts` <- `BayesCompiledModelHandle_sample_nuts`(ptr)
   e$`sample_posterior_predictive` <- `BayesCompiledModelHandle_sample_posterior_predictive`(ptr)
   e$`sample_prior_predictive` <- `BayesCompiledModelHandle_sample_prior_predictive`(ptr)
   e$`sample_slice` <- `BayesCompiledModelHandle_sample_slice`(ptr)
   e$`sample_smc` <- `BayesCompiledModelHandle_sample_smc`(ptr)
+  e$`sample_walnuts` <- `BayesCompiledModelHandle_sample_walnuts`(ptr)
   e$`unconstrained_dim` <- `BayesCompiledModelHandle_unconstrained_dim`(ptr)
   e$`unconstrained_names` <- `BayesCompiledModelHandle_unconstrained_names`(ptr)
 
@@ -2964,6 +2978,12 @@ class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bun
   }
 }
 
+`BayesIdataHandle_mclmc_diagnostics` <- function(self) {
+  function() {
+    .Call(savvy_BayesIdataHandle_mclmc_diagnostics__impl, `self`)
+  }
+}
+
 `BayesIdataHandle_param_names` <- function(self) {
   function() {
     .Call(savvy_BayesIdataHandle_param_names__impl, `self`)
@@ -2995,6 +3015,7 @@ class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bun
   e$`diagnostics` <- `BayesIdataHandle_diagnostics`(ptr)
   e$`draws_matrix` <- `BayesIdataHandle_draws_matrix`(ptr)
   e$`log_likelihood` <- `BayesIdataHandle_log_likelihood`(ptr)
+  e$`mclmc_diagnostics` <- `BayesIdataHandle_mclmc_diagnostics`(ptr)
   e$`param_names` <- `BayesIdataHandle_param_names`(ptr)
   e$`psis_loo` <- `BayesIdataHandle_psis_loo`(ptr)
   e$`summary` <- `BayesIdataHandle_summary`(ptr)
@@ -3298,8 +3319,14 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 }
 
 `BayesModelHandle_sample_hmc` <- function(self) {
-  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`) {
-    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`))
+  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
+  }
+}
+
+`BayesModelHandle_sample_mclmc` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size` = NULL, `init_l` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_mclmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size`, `init_l`, `init`))
   }
 }
 
@@ -3310,8 +3337,8 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 }
 
 `BayesModelHandle_sample_nuts` <- function(self) {
-  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`) {
-    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`))
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
   }
 }
 
@@ -3324,6 +3351,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 `BayesModelHandle_sample_smc` <- function(self) {
   function(`n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`) {
     .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_smc__impl, `self`, `n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesModelHandle_sample_walnuts` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank` = NULL, `init_step_size` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_sample_walnuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank`, `init_step_size`, `init`))
   }
 }
 
@@ -3401,10 +3434,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   e$`ordered_normal` <- `BayesModelHandle_ordered_normal`(ptr)
   e$`param_names` <- `BayesModelHandle_param_names`(ptr)
   e$`sample_hmc` <- `BayesModelHandle_sample_hmc`(ptr)
+  e$`sample_mclmc` <- `BayesModelHandle_sample_mclmc`(ptr)
   e$`sample_metropolis` <- `BayesModelHandle_sample_metropolis`(ptr)
   e$`sample_nuts` <- `BayesModelHandle_sample_nuts`(ptr)
   e$`sample_slice` <- `BayesModelHandle_sample_slice`(ptr)
   e$`sample_smc` <- `BayesModelHandle_sample_smc`(ptr)
+  e$`sample_walnuts` <- `BayesModelHandle_sample_walnuts`(ptr)
   e$`student_t` <- `BayesModelHandle_student_t`(ptr)
   e$`student_t_vec` <- `BayesModelHandle_student_t_vec`(ptr)
   e$`sum` <- `BayesModelHandle_sum`(ptr)
@@ -4261,6 +4296,12 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
   }
 }
 
+`FeolsHandle_recompute_vcov` <- function(self) {
+  function(`vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster` = NULL, `time_ids` = NULL, `lags` = NULL) {
+    .Call(savvy_FeolsHandle_recompute_vcov__impl, `self`, `vcov`, `hac_kernel`, `small_sample_correction`, `clip_psd`, `cluster`, `time_ids`, `lags`)
+  }
+}
+
 `FeolsHandle_residuals` <- function(self) {
   function() {
     .Call(savvy_FeolsHandle_residuals__impl, `self`)
@@ -4287,6 +4328,7 @@ class(`FaHandle`) <- c("statoxide::FaHandle__bundle", "savvy_statoxide__sealed")
   e$`col_names` <- `FeolsHandle_col_names`(ptr)
   e$`confint` <- `FeolsHandle_confint`(ptr)
   e$`diagnostics` <- `FeolsHandle_diagnostics`(ptr)
+  e$`recompute_vcov` <- `FeolsHandle_recompute_vcov`(ptr)
   e$`residuals` <- `FeolsHandle_residuals`(ptr)
   e$`summary_text` <- `FeolsHandle_summary_text`(ptr)
   e$`vcov_matrix` <- `FeolsHandle_vcov_matrix`(ptr)
