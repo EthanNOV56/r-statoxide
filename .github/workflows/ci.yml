@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -67,6 +68,11 @@ jobs:
         with:
           targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
 
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/rust -> target
+
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.config.r }}
@@ -93,3 +99,41 @@ jobs:
               cat "$f"
             fi
           done
+
+          if [ -f "statoxide.Rcheck/tests/testthat.Rout.fail" ]; then
+            echo "=== Per-file testthat diagnostic (stopping on first non-zero exit) ==="
+            if [ "${RUNNER_OS:-}" = "Windows" ]; then
+              CHECK_LIB="$(cygpath -m "${PWD}/statoxide.Rcheck")"
+              export R_LIBS="${CHECK_LIB}${R_LIBS:+;${R_LIBS}}"
+            else
+              CHECK_LIB="${PWD}/statoxide.Rcheck"
+              export R_LIBS="${CHECK_LIB}${R_LIBS:+:${R_LIBS}}"
+            fi
+
+            for tf in tests/testthat/test-*.R; do
+              [ -f "$tf" ] || continue
+              echo "--- Running: ${tf} ---"
+              if [ "${RUNNER_OS:-}" = "Windows" ]; then
+                rc_file="$(mktemp)"
+                DIAG_TEST_FILE="${tf}" DIAG_RC_FILE="$(cygpath -w "${rc_file}")" \
+                  powershell.exe -NoProfile -NonInteractive -Command '
+                    $tf = $env:DIAG_TEST_FILE
+                    $arg = "--vanilla -e `"options(testthat.output_file = stderr()); library(testthat); library(statoxide); flush.console(); test_file('\''$tf'\'', reporter = '\''location'\''); flush.console()`""
+                    $p = Start-Process -FilePath "Rscript.exe" -ArgumentList $arg -NoNewWindow -Wait -PassThru
+                    [System.IO.File]::WriteAllText($env:DIAG_RC_FILE, "$($p.ExitCode)")
+                  ' || true
+                rc="$(tr -d '\r\n' < "${rc_file}")"
+                rm -f "${rc_file}"
+                rc="${rc:-1}"
+              else
+                rc=0
+                Rscript --vanilla -e "options(testthat.output_file = stderr()); library(testthat); library(statoxide); flush.console(); test_file('${tf}', reporter = 'location'); flush.console()" || rc=$?
+              fi
+              hex_rc="$(printf '0x%08X' "$(( rc & 0xFFFFFFFF ))")"
+              echo "--- Exit (${tf}): dec=${rc} hex=${hex_rc} ---"
+              if [ "${rc}" -ne 0 ]; then
+                echo "=== Stopped on first failing/crashing test file: ${tf} (dec=${rc}, hex=${hex_rc}) ==="
+                break
+              fi
+            done
+          fi
