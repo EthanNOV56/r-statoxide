@@ -53,9 +53,14 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
+      # Rust >= 1.101 emits native Windows TLS on x86_64-pc-windows-gnu (rust-lang/rust#159021),
+      # which crashes when linked by Rtools45's GNU ld 2.43.1 (sourceware bug 31092).
+      # Prebuilt staticlibs must remain linkable by users without Rust/rust-lld installed,
+      # so pin x86_64-pc-windows-gnu prebuilt archives to Rust 1.100.1 until Rtools ships ld >= 2.44.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ matrix.target == 'x86_64-pc-windows-gnu' && '1.100.1' || 'stable' }}
           targets: ${{ matrix.target }}
 
       - name: Setup R (for R headers and Windows Rtools)

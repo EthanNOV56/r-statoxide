@@ -131,6 +131,9 @@ elif [ "${NOT_CRAN}" = "true" ] || [ -n "${MY_UNIVERSE}" ]; then
   fi
 fi
 
+CARGO_LINKER="x86_64-w64-mingw32.static.posix-gcc.exe"
+LINK_FLAGS=""
+
 if [ "${USE_PREBUILT}" = "true" ]; then
   LIBDIR_REL="rust/target/prebuilt"
   STATLIB_BUILD_MODE="prebuilt"
@@ -149,7 +152,50 @@ else
   echo "using Rust compiler: '${RUSTC_VERSION}'"
   LIBDIR_REL="rust/target/${TARGET}/$(echo "${PROFILE}" | sed 's/^dev$/debug/')"
   STATLIB_BUILD_MODE="source"
+
+  # Rust >= 1.101 enables native Windows TLS on *-windows-gnu (rust-lang/rust#159021),
+  # which requires GNU Binutils >= 2.44 (sourceware bug 31092). Rtools45 ships GNU ld 2.43.1,
+  # causing 0xC0000005 on first Rust thread_local! access. Use Rust's bundled ld.lld then.
+  RUSTC_MAJOR="$(echo "${RUSTC_VERSION}" | sed -n 's/^rustc \([0-9]*\)\.\([0-9]*\).*/\1/p')"
+  RUSTC_MINOR="$(echo "${RUSTC_VERSION}" | sed -n 's/^rustc \([0-9]*\)\.\([0-9]*\).*/\2/p')"
+  LD_VERSION="$($CC -Wl,--version 2>/dev/null | sed -n '1s/^GNU ld .* \([0-9]*\.[0-9]*\).*/\1/p')"
+  LD_MAJOR="${LD_VERSION%%.*}"
+  LD_MINOR="${LD_VERSION#*.}"
+  if [ "${TARGET}" = "x86_64-pc-windows-gnu" ] &&
+    [ $(( ${RUSTC_MAJOR:-0} * 1000 + ${RUSTC_MINOR:-0} )) -ge 1101 ] &&
+    [ -n "${LD_VERSION}" ] &&
+    [ $(( ${LD_MAJOR:-0} * 1000 + ${LD_MINOR:-0} )) -lt 2044 ]; then
+    RUST_HOST="$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')"
+    RUST_SYSROOT="$(rustc --print sysroot | tr -d '\r' | tr '\\' '/')"
+    RUST_BIN="${RUST_SYSROOT}/lib/rustlib/${RUST_HOST}/bin"
+    RUST_GCC="${RUST_BIN}/self-contained/x86_64-w64-mingw32-gcc.exe"
+
+    if [ -f "${RUST_BIN}/gcc-ld/ld.lld.exe" ]; then
+      echo "using Rust's bundled ld.lld, as GNU ld ${LD_VERSION} is older than 2.44"
+      LINK_FLAGS="-fuse-ld=lld \"-B${RUST_BIN}/gcc-ld\""
+    elif command -v ld.lld >/dev/null 2>&1; then
+      echo "using system ld.lld, as GNU ld ${LD_VERSION} is older than 2.44"
+      LINK_FLAGS="-fuse-ld=lld"
+    else
+      echo "-------------- ERROR: CONFIGURATION FAILED --------------------" >&2
+      echo "" >&2
+      echo "${RUSTC_VERSION} requires GNU ld >= 2.44 for native TLS on x86_64-pc-windows-gnu," >&2
+      echo "but Rtools provides GNU ld ${LD_VERSION} and Rust's bundled ld.lld.exe was not found" >&2
+      echo "at '${RUST_BIN}/gcc-ld'." >&2
+      echo "Install Rust via rustup (which bundles rust-lld) or use Rust 1.100.1." >&2
+      echo "---------------------------------------------------------------" >&2
+      exit 1
+    fi
+
+    if [ "${RUST_HOST}" = "${TARGET}" ] && [ -f "${RUST_GCC}" ]; then
+      CARGO_LINKER="${RUST_GCC}"
+    fi
+  fi
 fi
+
+escape_sed() {
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
 
 sed \
   -e "s|@TARGET@|${TARGET}|g" \
@@ -158,4 +204,6 @@ sed \
   -e "s|@OFFLINE_FLAGS@|${OFFLINE_FLAGS}|g" \
   -e "s|@LIBDIR_REL@|${LIBDIR_REL}|g" \
   -e "s|@STATLIB_BUILD_MODE@|${STATLIB_BUILD_MODE}|g" \
+  -e "s|@LINK_FLAGS@|$(escape_sed "${LINK_FLAGS}")|g" \
+  -e "s|@CARGO_LINKER@|$(escape_sed "${CARGO_LINKER}")|g" \
   src/Makevars.win.in > src/Makevars.win
