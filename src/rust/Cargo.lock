@@ -32,9 +32,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.14.0"
+version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -189,9 +189,9 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
 ]
@@ -320,6 +320,8 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "so-autodiff"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75d3404e2bd97978eaf6ce9335b514f1dc83a99d6752bc0e76c6f35b296f9442"
 dependencies = [
  "so-core",
  "so-linalg",
@@ -329,6 +331,8 @@ dependencies = [
 [[package]]
 name = "so-bayes"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a8e514025c3f72bc076b3eab41a179876b1f62141f68dadcd7d34054b30f633"
 dependencies = [
  "rayon",
  "serde",
@@ -345,6 +349,8 @@ dependencies = [
 [[package]]
 name = "so-causal"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3400fe3746b35d9268fc1de0dea0fde4fb4e465136e00cba168666a96b7f699b"
 dependencies = [
  "indexmap",
  "rayon",
@@ -360,6 +366,8 @@ dependencies = [
 [[package]]
 name = "so-core"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54d25e67ed9ec6fb504af12da565b6637166592b4954b015c94ac15cdead7e56"
 dependencies = [
  "indexmap",
  "serde",
@@ -369,6 +377,8 @@ dependencies = [
 [[package]]
 name = "so-dist"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2215b4a528f97d7d5d02f6d87b74e1235bf42fef9147a488570249c3f8851aa5"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -380,6 +390,8 @@ dependencies = [
 [[package]]
 name = "so-formula"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87755b7b0198704b8724c380e63672b6c9082775ae5f0cb28817e3de3d27d37b"
 dependencies = [
  "indexmap",
  "serde",
@@ -391,6 +403,8 @@ dependencies = [
 [[package]]
 name = "so-infer"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c3287671150404684c01f427ee7170fa238ab659ff8261d5265c65f5f2dd4f7"
 dependencies = [
  "indexmap",
  "serde",
@@ -405,6 +419,8 @@ dependencies = [
 [[package]]
 name = "so-learners"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3222cade2817fbe0defecf3400a37597924d05bdd846d414be33a9e78b8e1954"
 dependencies = [
  "arborsum-core",
  "arborsum-forest",
@@ -422,6 +438,8 @@ dependencies = [
 [[package]]
 name = "so-linalg"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9aba19f7234e1835df631884732cc10a7f0e8de53c0febf5e101b7566031247"
 dependencies = [
  "linearspan",
  "so-core",
@@ -430,6 +448,8 @@ dependencies = [
 [[package]]
 name = "so-multivar"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4c2c6351ea52d1c46afead4f9496bd42979b46fe5491680539b2a54f037156a"
 dependencies = [
  "indexmap",
  "rayon",
@@ -445,6 +465,8 @@ dependencies = [
 [[package]]
 name = "so-optim"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d36117557e271c5baf819393e4d06af0ff7e93596359c5cf6dda9197ef259e65"
 dependencies = [
  "serde",
  "so-core",
@@ -454,6 +476,8 @@ dependencies = [
 [[package]]
 name = "so-panel"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e78dda7fbdedd10f1be14b08c56571ef423790ee1be5d0b6fc9ca22966cf4df"
 dependencies = [
  "rayon",
  "serde",
@@ -470,6 +494,8 @@ dependencies = [
 [[package]]
 name = "so-reg"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c2f7eb59ac7ca9bef0b7683f932d70923036261bfad2dd722ed602024cedd1d"
 dependencies = [
  "rayon",
  "serde",
@@ -486,6 +512,8 @@ dependencies = [
 [[package]]
 name = "so-special"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2866e93ace4b32b51ba280696a52de7d99d9c74f41a522053f60c04e5329e09b"
 dependencies = [
  "libm",
 ]
@@ -493,6 +521,8 @@ dependencies = [
 [[package]]
 name = "so-stats"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ef789d1ce67ce42e01945e52c83489d0166cc19b3cf0c3ed10dd60da68ce91b"
 dependencies = [
  "rayon",
  "serde",
@@ -507,6 +537,8 @@ dependencies = [
 [[package]]
 name = "so-survival"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "023dce80850e49ad9723d711c6fd9717b230d194db25f26ebfae60d4593127a6"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -522,6 +554,8 @@ dependencies = [
 [[package]]
 name = "so-tsa"
 version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4683c1fda48cdf0abee02256d394f7d852aaebbe63e4ce76b285c89443de3fb"
 dependencies = [
  "rayon",
  "serde",
@@ -562,9 +596,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.10"
+version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -573,22 +607,23 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+ "unicode-ident",
 ]
 
 [[package]]
