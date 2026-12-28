@@ -1,13 +1,9 @@
 {
   "schema_version": 1,
-  "baseline_r_version": "0.7.0",
-  "baseline_so_dev_version": "0.7.0",
+  "baseline_r_version": "0.8.0",
+  "baseline_so_dev_version": "0.8.0",
   "note": "Permanent shrinking parity ratchet for r-statoxide against upstream so-dev. New gaps or resolved entries left in this file fail `python3 tools/check_r_parity.py --verify --so-dev ../so-dev`.",
-  "tracked_tier_a_gaps": {
-    "so-special": [
-      "norm_ppf_slice"
-    ]
-  },
+  "tracked_tier_a_gaps": {},
   "tracked_enum_variant_gaps": {},
   "tracked_bayes_dsl_gaps": [],
   "tracked_infer_gaps": []

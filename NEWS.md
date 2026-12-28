@@ -1,3 +1,21 @@
+# statoxide 0.8.0 (2026-12-28)
+
+* **Upgraded Pure-Rust StatOxide Core to `0.8.0` (`LinearSpan 0.1.6` + `ArborSum 0.3.0`):**
+  * Bumped all 17 crates.io `so-*` dependencies (`so-core` through `so-bayes`) to `0.8.0`, upgrading to `LinearSpan 0.1.6` (zero duplicate `linearspan-*` versions; `ValidatedMat` zero-rescan GEMV, gradual dot/GEMV finiteness guards, 4T Cholesky/Cox scaling fixes, upfront `SparseSelInv` preallocation) and `ArborSum 0.3.0`.
+  * Achieved full **0-gap Tier-A R surface parity** across **16/16** locked domains (**672** exported symbols in `NAMESPACE`, **184** S3 methods across **19** generics, **704** domain bindings + **4** core helpers = **708** callable entries in `so`).
+* **Wave A1 — Typed Observation Weights & `MissingPolicy` Parity (ADR-005):**
+  * Added typed `Weights` (`"frequency"`, `"analytic"`, `"sampling"`) and unified `MissingPolicy` parity across regression (`so_ols`, `so_glm`), panel (`so_feols`, `IvHandle` S3 methods), survival (`so_cox_ph`, `so_aft`), multivariate, statistics (`so_weighted_stats`), and `so$infer` (`so_infer_weighted_mean_estimate`), enforcing the full `Weights x VcovKind` covariance and explicit refusal matrix.
+* **Wave A2 — Multi-Model `so_etable()` & Exact-AD Post-Estimation Engine (`so$post`, 16th Locked Domain; ADR-006):**
+  * Added `so_etable()` / `so$etable()` multi-model publication tables with refit-free `vcov` switching and 5 escaped renderers (`console`, `markdown`, `latex`, `html`, `typst`).
+  * Added **`so$post`** as the **16th active locked domain** (`so_datagrid()`, `so_predictions()`, `so_avg_predictions()`, `so_comparisons()`, `so_avg_comparisons()`, `so_slopes()`, `so_avg_slopes()`, `so_hypotheses()` with exact-AD `Dual` / `HyperDual` delta-method SEs, Schuirmann TOST equivalence testing, and S3 `tidy`/`confint`/`vcov` support).
+* **Wave A3 — `fixest` Parity: HDFE GLM/PPML/NegBin, Varying Slopes, Multi-Estimation & `ritest` (ADR-007):**
+  * Added concentrated HDFE-IRLS estimators (`so_feglm()`, `so_feglm_fit()`, `so_fepois()`, `so_fepois_fit()`, `so_fenegbin()`, `so_fenegbin_fit()`) with 2-stage Correia-Guimaraes-Zylkin separation detection, EIM sandwich SEs, and explicit refusal for absorbed-FE `HC2`-`HC4`.
+  * Added `fixest` formula grammar (`i()`, `sunab()`, varying slopes `fe[z]`/`fe[[z]]`/`fe1^fe2`, `so_parse_multi()`), `FixestMulti` multi-estimation (`so_feols_multi()`, `so_feglm_multi()`, `so_fepois_multi()`, `so_fenegbin_multi()`), and fast FWL randomization inference (`so_ritest_feols()`, `so_ritest_ols()`).
+* **Wave A4 — Bayesian Algorithmic Leap, Calibration & `{nanoarrow}` Export (ADR-008):**
+  * Added `FisherDiag` (new default) and `LowRank` mass matrices, `so_sample_walnuts()` (WALNUTS), and `so_sample_mclmc()` (isokinetic MCLMC with `max_eevpd` refusal).
+  * Added sparse SPD trace (`so_sparse_spd_trace_ainv_b()`), TMB Sparse Marginal Laplace (`so_eval_marginal_laplace()`, `so_fit_marginal_laplace()`), and `BayesFormulaModel` (`so_bayes_formula()`, `so_fit_bayes_formula()`, `so_eval_pointwise_log_lik()`, `so_sample_posterior_predictive()`).
+  * Added simulation-based and posterior-predictive calibration diagnostics (`so_sbc_check()`, `so_sbc_from_draws()`, `so_sbc_from_ranks()`, `so_loo_pit()`, `so_loo_pit_continuous()`, `so_loo_pit_discrete()`, `so_loo_pit_discrete_cdf()`, `so_ess_adjusted_bh_test()`) and zero-copy `{nanoarrow}` posterior export (`so_idata_to_arrow()`).
+
 # statoxide 0.7.0 (2026-12-21)
 
 * **Upgraded Pure-Rust StatOxide Core to `0.7.0` (`LinearSpan 0.1.4` + `ArborSum 0.2.1`):**

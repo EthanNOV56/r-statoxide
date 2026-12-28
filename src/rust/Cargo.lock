@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "arborsum-core"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4143444e31c0e39a615f86c8f50e0e156a9df41e0f3cb8340443648df529a3ea"
+checksum = "b31f353b70d27e5392776880c231012467574c71d0dcf52aaad71272046f08dc"
 dependencies = [
  "linearspan-blas",
  "linearspan-core",
@@ -14,18 +14,18 @@ dependencies = [
 
 [[package]]
 name = "arborsum-forest"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b76b225e3e19280944acb0b3a466f59377e67b39122345fd725f7296b3a88f3"
+checksum = "b40474543c9e0dbc07ae377d36ce2851bb3860f156c8c4203d26a16b345b2a9d"
 dependencies = [
  "arborsum-core",
 ]
 
 [[package]]
 name = "arborsum-gbdt"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf1abf56401eefabe97ebf7b39df40a4ff249f94490bf86b883aa894473bf1f4"
+checksum = "59767a87012ccd475785e8129a7acbb42d7da5164964a59aab3c9e5eafef7a13"
 dependencies = [
  "arborsum-core",
 ]
@@ -115,30 +115,32 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "linearspan"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6af47f5538e311e57897d7f37e335898d0aa15ee8a6105a9c950d4c03130395f"
+checksum = "455807e5f21b31c5e9925a46b9dbdb6908cc8f3a7930e4de135ca4883504ef01"
 dependencies = [
  "linearspan-blas",
  "linearspan-core",
  "linearspan-dense",
+ "linearspan-fft",
  "linearspan-sparse",
+ "linearspan-vml",
 ]
 
 [[package]]
 name = "linearspan-blas"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62ed4e613740359eccb6da07b285eb4ad778b3ecf5cfb7c125e79c923f00ea42"
+checksum = "31a6d96a84aea32abc8b5d08de0384294dca5f1e70e6306be69381260d2f3ca5"
 dependencies = [
  "linearspan-core",
 ]
 
 [[package]]
 name = "linearspan-core"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a9cf3d2c04117dbd03de23c552f78e49a8726d262942980f4cae6d3b950f581"
+checksum = "754e122e9219c4020f1a69942e5ac6cac712d85c1c18cc3a40425b4bbfe1ff06"
 dependencies = [
  "rayon",
  "serde",
@@ -146,23 +148,38 @@ dependencies = [
 
 [[package]]
 name = "linearspan-dense"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "575c1cc1c22bb60672d9a688373bd318506c90cc6741ac0bd874a417b3692861"
+checksum = "1c96b09562244aa61a46194da57086733960a0e12f39d8e7c3efd30e1ef2827b"
 dependencies = [
  "linearspan-blas",
  "linearspan-core",
 ]
 
 [[package]]
-name = "linearspan-sparse"
-version = "0.1.5"
+name = "linearspan-fft"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27a87fbd50517d346213596e7b0b0e3616cef8e84793b6c44ac58a085e648a85"
+checksum = "c302d4bfa97d8c62617d7e0389015e0d078666a483ba789cf623aa6d0d317d18"
+dependencies = [
+ "linearspan-core",
+]
+
+[[package]]
+name = "linearspan-sparse"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0969aa3ca53f3d260f53e501187cd4715dcb62514990394a043f7471fe99a0d4"
 dependencies = [
  "linearspan-blas",
  "linearspan-core",
 ]
+
+[[package]]
+name = "linearspan-vml"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb0c4503ec122e84d13ec9c4752b01f3a1f1cb024c20dcf52bffee3e56d82bd2"
 
 [[package]]
 name = "memchr"
@@ -302,7 +319,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "so-autodiff"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "so-core",
  "so-linalg",
@@ -311,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "so-bayes"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rayon",
  "serde",
@@ -327,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "so-causal"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "rayon",
@@ -342,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "so-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -351,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "so-dist"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -362,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "so-formula"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -373,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "so-infer"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -387,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "so-learners"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arborsum-core",
  "arborsum-forest",
@@ -404,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "so-linalg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "linearspan",
  "so-core",
@@ -412,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "so-multivar"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "rayon",
@@ -427,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "so-optim"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "so-core",
@@ -436,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "so-panel"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rayon",
  "serde",
@@ -452,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "so-reg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rayon",
  "serde",
@@ -468,14 +485,14 @@ dependencies = [
 
 [[package]]
 name = "so-special"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "so-stats"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rayon",
  "serde",
@@ -489,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "so-survival"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -504,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "so-tsa"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rayon",
  "serde",
@@ -519,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "statoxide_r"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "indexmap",
  "savvy",

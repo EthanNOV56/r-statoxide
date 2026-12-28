@@ -526,6 +526,7 @@ def check_savvy_wrappers_sync(r_root: Path) -> CheckResult:
     w_fns = set(
         re.findall(
             r"^`([A-Za-z0-9_]+)`\s*<-\s*function\([^)]*\)\s*\{\s*\n"
+            r"(?:\s*`[A-Za-z0-9_]+`\s*<-\s*\.savvy_extract_ptr\([^\n]+\n)*"
             r"\s*(?:\.savvy_wrap_[A-Za-z0-9_]+\()?\s*\.Call\(savvy_\1__impl",
             w_txt,
             re.MULTILINE,

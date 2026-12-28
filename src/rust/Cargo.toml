@@ -1,6 +1,6 @@
 [package]
 name = "statoxide_r"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 rust-version = "1.97"
 license = "MIT OR Apache-2.0"
@@ -15,23 +15,23 @@ crate-type = ["staticlib", "lib"]
 indexmap = "2"
 savvy = "0.11"
 serde_json = "1.0"
-so-core = "0.7.0"
-so-special = "0.7.0"
-so-dist = "0.7.0"
-so-linalg = "0.7.0"
-so-autodiff = "0.7.0"
-so-optim = "0.7.0"
-so-formula = "0.7.0"
-so-infer = "0.7.0"
-so-stats = "0.7.0"
-so-reg = "0.7.0"
-so-panel = "0.7.0"
-so-tsa = "0.7.0"
-so-learners = "0.7.0"
-so-causal = "0.7.0"
-so-survival = "0.7.0"
-so-multivar = "0.7.0"
-so-bayes = "0.7.0"
+so-core = "0.8.0"
+so-special = "0.8.0"
+so-dist = "0.8.0"
+so-linalg = "0.8.0"
+so-autodiff = "0.8.0"
+so-optim = "0.8.0"
+so-formula = "0.8.0"
+so-infer = "0.8.0"
+so-stats = "0.8.0"
+so-reg = "0.8.0"
+so-panel = "0.8.0"
+so-tsa = "0.8.0"
+so-learners = "0.8.0"
+so-causal = "0.8.0"
+so-survival = "0.8.0"
+so-multivar = "0.8.0"
+so-bayes = "0.8.0"
 
 [lints.rust]
 unreachable_pub = "deny"
@@ -63,22 +63,3 @@ lossy_float_literal = "deny"
 lto = "thin"
 strip = "symbols"
 panic = "abort"
-
-[patch.crates-io]
-so-core = { path = "../../../so-dev/crates/so-core" }
-so-special = { path = "../../../so-dev/crates/so-special" }
-so-dist = { path = "../../../so-dev/crates/so-dist" }
-so-linalg = { path = "../../../so-dev/crates/so-linalg" }
-so-autodiff = { path = "../../../so-dev/crates/so-autodiff" }
-so-optim = { path = "../../../so-dev/crates/so-optim" }
-so-formula = { path = "../../../so-dev/crates/so-formula" }
-so-infer = { path = "../../../so-dev/crates/so-infer" }
-so-stats = { path = "../../../so-dev/crates/so-stats" }
-so-reg = { path = "../../../so-dev/crates/so-reg" }
-so-panel = { path = "../../../so-dev/crates/so-panel" }
-so-tsa = { path = "../../../so-dev/crates/so-tsa" }
-so-learners = { path = "../../../so-dev/crates/so-learners" }
-so-causal = { path = "../../../so-dev/crates/so-causal" }
-so-survival = { path = "../../../so-dev/crates/so-survival" }
-so-multivar = { path = "../../../so-dev/crates/so-multivar" }
-so-bayes = { path = "../../../so-dev/crates/so-bayes" }

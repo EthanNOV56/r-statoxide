@@ -1,15 +1,15 @@
-test_that("dual-layer `so` namespace is locked and active across all 15/15 StatOxide domains", {
+test_that("dual-layer `so` namespace is locked and active across all 16/16 StatOxide domains", {
   expect_true(is.environment(so))
   expect_true(environmentIsLocked(so))
   expect_true(all(vapply(ls(so, all.names = TRUE), bindingIsLocked, logical(1L), env = so)))
   expect_error(so$injected <- 123)
   expect_error(so$infer <- new.env(parent = emptyenv()))
 
-  expect_equal(so$version(), "0.7.0")
-  expect_equal(so_version(), "0.7.0")
+  expect_equal(so$version(), "0.8.0")
+  expect_equal(so_version(), "0.8.0")
 
   info <- so$info()
-  expect_equal(info$version, "0.7.0")
+  expect_equal(info$version, "0.8.0")
   expect_equal(info$wave, "Waves 1-5")
   expect_equal(info$binding, "savvy")
   expect_true(all(c(
@@ -43,7 +43,7 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_error(so$infer$injected <- 123)
   expect_error(so$infer$mean <- function(...) -1)
 
-  # Exact locked domain binding counts for v0.7.0 unreleased Tier-A parity.
+  # Exact locked domain binding counts for v0.8.0 Tier-A parity.
   expect_identical(length(ls(so$special, all.names = TRUE)), 86L)
   expect_identical(length(ls(so$dist, all.names = TRUE)), 21L)
   expect_identical(length(ls(so$linalg, all.names = TRUE)), 44L)
