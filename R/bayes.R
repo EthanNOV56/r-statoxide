@@ -43,14 +43,69 @@ wrap_bayes_compiled_model <- function(handle) {
       eval_logp = function(z) handle$eval_logp(ensure_real_vec(z, "z")),
       eval_logp_and_grad = function(z) handle$eval_logp_and_grad(ensure_real_vec(z, "z")),
       constrain_draw = function(z) handle$constrain_draw(ensure_real_vec(z, "z")),
+      eval_pointwise_log_lik = function(idata) {
+        if (!inherits(idata, "so_bayes_idata")) {
+          stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+        }
+        handle$eval_pointwise_log_lik(idata$.handle)
+      },
+      eval_marginal_laplace = function(
+        theta,
+        theta_indices,
+        latent_indices,
+        u_init = NULL,
+        inner_max_iter = 50L,
+        inner_grad_tol = 1e-10,
+        max_lm_damping = 1e12
+      ) {
+        handle$eval_marginal_laplace(
+          ensure_real_vec(theta, "theta"),
+          ensure_int_vec(theta_indices, "theta_indices"),
+          ensure_int_vec(latent_indices, "latent_indices"),
+          ensure_scalar_int(inner_max_iter, "inner_max_iter"),
+          ensure_scalar_real(inner_grad_tol, "inner_grad_tol"),
+          ensure_scalar_real(max_lm_damping, "max_lm_damping"),
+          if (is.null(u_init)) NULL else ensure_real_vec(u_init, "u_init")
+        )
+      },
+      fit_marginal_laplace = function(
+        theta_indices,
+        latent_indices,
+        init_theta = NULL,
+        init_u = NULL,
+        inner_max_iter = 50L,
+        inner_grad_tol = 1e-10,
+        outer_max_iter = 200L,
+        outer_grad_tol = 1e-6,
+        compute_outer_hessian = TRUE,
+        fd_step = 1e-5,
+        max_lm_damping = 1e12
+      ) {
+        handle$fit_marginal_laplace(
+          ensure_int_vec(theta_indices, "theta_indices"),
+          ensure_int_vec(latent_indices, "latent_indices"),
+          ensure_scalar_int(inner_max_iter, "inner_max_iter"),
+          ensure_scalar_real(inner_grad_tol, "inner_grad_tol"),
+          ensure_scalar_int(outer_max_iter, "outer_max_iter"),
+          ensure_scalar_real(outer_grad_tol, "outer_grad_tol"),
+          ensure_scalar_bool(compute_outer_hessian, "compute_outer_hessian"),
+          ensure_scalar_real(fd_step, "fd_step"),
+          ensure_scalar_real(max_lm_damping, "max_lm_damping"),
+          if (is.null(init_theta)) NULL else ensure_real_vec(init_theta, "init_theta"),
+          if (is.null(init_u)) NULL else ensure_real_vec(init_u, "init_u")
+        )
+      },
       sample_prior_predictive = function(n_draws = 500L, seed = 42L) {
-        handle$sample_prior_predictive(as.integer(n_draws)[1L], as.integer(seed)[1L])
+        handle$sample_prior_predictive(
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_int(seed, "seed")
+        )
       },
       sample_posterior_predictive = function(idata, seed = 42L) {
         if (!inherits(idata, "so_bayes_idata")) {
           stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
         }
-        handle$sample_posterior_predictive(idata$.handle, as.integer(seed)[1L])
+        handle$sample_posterior_predictive(idata$.handle, ensure_scalar_int(seed, "seed"))
       }
     ),
     class = "so_bayes_compiled_model"
@@ -58,9 +113,9 @@ wrap_bayes_compiled_model <- function(handle) {
 }
 
 check_bayes_model <- function(model) {
-  if (!inherits(model, c("so_bayes_model", "so_bayes_compiled_model"))) {
+  if (!inherits(model, c("so_bayes_model", "so_bayes_compiled_model", "so_bayes_formula_model"))) {
     stop(
-      "`model` must be created with `so_bayes_model()`, `$compile()`, or `so_hierarchical_normal_model()`.",
+      "`model` must be created with `so_bayes_model()`, `$compile()`, `so_bayes_formula()`, or `so_hierarchical_normal_model()`.",
       call. = FALSE
     )
   }
@@ -1394,5 +1449,1323 @@ print.so_bayes_idata <- function(x, ...) {
 
 #' @export
 summary.so_bayes_idata <- function(object, hdi_prob = 0.94, ...) {
-  so_bayes_summary(object, hdi_prob = hdi_prob)
+  if (...length() > 0L) {
+    stop("unused arguments passed to `summary.so_bayes_idata()`.", call. = FALSE)
+  }
+  so_bayes_summary(object, hdi_prob = ensure_scalar_real(hdi_prob, "hdi_prob"))
+}
+
+#' Convert `so_bayes_idata` Posterior Draws to a Tidy `data.frame`
+#'
+#' Materializes posterior draws as a `data.frame` with columns `chain` (1-based),
+#' `draw` (1-based), and one numeric column per constrained parameter. Rejects
+#' reserved `"chain"` / `"draw"` parameter name collisions cleanly.
+#'
+#' @param x A `so_bayes_idata` object.
+#' @param row.names Optional character vector of row names (default `NULL`).
+#' @param optional Passed to [base::as.data.frame()] (default `FALSE`).
+#' @param ... Must be empty (unknown arguments raise an error).
+#' @returns A `data.frame` with `n_chains * n_draws` rows.
+#' @export
+as.data.frame.so_bayes_idata <- function(x, row.names = NULL, optional = FALSE, ...) {
+  if (!inherits(x, "so_bayes_idata")) {
+    stop("`x` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  if (...length() > 0L) {
+    stop("unused arguments passed to `as.data.frame.so_bayes_idata()`.", call. = FALSE)
+  }
+  ensure_scalar_bool(optional, "optional")
+  raw <- x$.handle$draws_table()
+  df <- as.data.frame(raw, stringsAsFactors = FALSE, check.names = FALSE)
+  if (!is.null(row.names)) {
+    rownames(df) <- row.names
+  }
+  df
+}
+
+#' Export `so_bayes_idata` Posterior Draws as an Arrow Stream (`{nanoarrow}`)
+#'
+#' Exports posterior draws with columns `chain`, `draw`, and one float64 column
+#' per constrained parameter as a `{nanoarrow}` `nanoarrow_array_stream`.
+#' Rejects reserved `"chain"` / `"draw"` parameter name collisions unconditionally.
+#'
+#' @param idata A `so_bayes_idata` object.
+#' @returns A `nanoarrow_array_stream` object (requires `{nanoarrow}`).
+#' @export
+so_idata_to_arrow <- function(idata) {
+  if (!inherits(idata, "so_bayes_idata")) {
+    stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  # Validate parameter names (including reserved "chain"/"draw" collisions) in Rust first.
+  raw <- idata$.handle$draws_table()
+  if (!requireNamespace("nanoarrow", quietly = TRUE)) {
+    stop(
+      "The `{nanoarrow}` package is required for `so_idata_to_arrow()`; use `as.data.frame(idata)` directly.",
+      call. = FALSE
+    )
+  }
+  df <- as.data.frame(raw, stringsAsFactors = FALSE, check.names = FALSE)
+  nanoarrow::as_nanoarrow_array_stream(df)
+}
+
+# =============================================================================
+# Wave A4b + A4c: Sparse Marginal Laplace, BayesFormulaModel & Calibration Suite
+# =============================================================================
+
+bayes_validate_table <- function(data, name = "data") {
+  tbl <- as_so_table(data)
+  if (!is.list(tbl) || length(tbl) == 0L) {
+    stop(sprintf("`%s` must be a non-empty data.frame or named list of columns.", name), call. = FALSE)
+  }
+  nms <- names(tbl)
+  if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
+    stop(sprintf("`%s` must have non-empty, non-missing column names.", name), call. = FALSE)
+  }
+  lens <- lengths(tbl)
+  if (length(unique(lens)) != 1L) {
+    stop(
+      sprintf("`%s` has mismatched column lengths (%s).", name, paste(lens, collapse = ", ")),
+      call. = FALSE
+    )
+  }
+  tbl
+}
+
+bayes_validate_mass_matrix_and_rank <- function(mass_matrix, max_rank) {
+  mm <- tolower(ensure_scalar_chr(mass_matrix, "mass_matrix"))
+  low_rank_aliases <- c("low_rank", "low-rank", "lowrank", "fisher_low_rank", "fisher-low-rank", "fisherlowrank")
+  valid_mm <- c(
+    "fisher_diag", "fisher-diag", "fisherdiag", "fisher", "fisher_diagonal",
+    low_rank_aliases,
+    "diag", "diagonal", "dense", "full", "unit", "identity"
+  )
+  if (!(mm %in% valid_mm)) {
+    stop(
+      sprintf(
+        "invalid `mass_matrix` `%s` (expected 'fisher_diag', 'low_rank', 'diag'/'diagonal', 'dense', or 'unit').",
+        mass_matrix
+      ),
+      call. = FALSE
+    )
+  }
+  mr <- as_opt_int(max_rank, "max_rank")
+  if (!is.null(mr)) {
+    if (mr < 1L) {
+      stop(sprintf("`max_rank` must be >= 1, got %d.", mr), call. = FALSE)
+    }
+    if (!(mm %in% low_rank_aliases)) {
+      stop(
+        sprintf(
+          "`max_rank` is only valid when `mass_matrix = 'low_rank'`, got `mass_matrix = '%s'`.",
+          mass_matrix
+        ),
+        call. = FALSE
+      )
+    }
+  }
+  list(mass_matrix = mm, max_rank = mr)
+}
+
+wrap_bayes_formula_model <- function(handle) {
+  structure(
+    list(
+      .handle = handle,
+      family = function() handle$family(),
+      random_effects_param = function() handle$random_effects_param(),
+      n_obs = function() handle$n_obs(),
+      kept_rows = function() handle$kept_rows(),
+      response = function() handle$response(),
+      binomial_trials = function() handle$binomial_trials(),
+      has_intercept = function() handle$has_intercept(),
+      centered_predictors = function() handle$centered_predictors(),
+      fixed_effect_names = function() handle$fixed_effect_names(),
+      predictor_means = function() handle$predictor_means(),
+      predictor_sds = function() handle$predictor_sds(),
+      param_names = function() handle$param_names(),
+      unconstrained_names = function() handle$unconstrained_names(),
+      unconstrained_dim = function() handle$unconstrained_dim(),
+      theta_indices = function() handle$theta_indices(),
+      u_indices = function() handle$u_indices(),
+      random_effect_blocks = function() handle$random_effect_blocks(),
+      compiled = function() wrap_bayes_compiled_model(handle$compiled()),
+      sample_nuts = function(
+        n_chains = 4L,
+        n_warmup = 500L,
+        n_draws = 500L,
+        target_accept = 0.8,
+        max_treedepth = 10L,
+        mass_matrix = "fisher_diag",
+        max_rank = NULL,
+        compute_log_lik = TRUE,
+        seed = 42L
+      ) {
+        mm_cfg <- bayes_validate_mass_matrix_and_rank(mass_matrix, max_rank)
+        h <- handle$sample_nuts(
+          ensure_scalar_int(n_chains, "n_chains"),
+          ensure_scalar_int(n_warmup, "n_warmup"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_real(target_accept, "target_accept"),
+          ensure_scalar_int(max_treedepth, "max_treedepth"),
+          mm_cfg$mass_matrix,
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed"),
+          mm_cfg$max_rank
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      sample_walnuts = function(
+        n_chains = 4L,
+        n_warmup = 500L,
+        n_draws = 500L,
+        target_accept = 0.8,
+        max_treedepth = 10L,
+        max_delta_h = 1000.0,
+        max_halving_level = 8L,
+        micro_energy_tol = 0.25,
+        max_stop_prob = 0.85,
+        mass_matrix = "fisher_diag",
+        max_rank = NULL,
+        init_step_size = NULL,
+        init = NULL,
+        init_radius = 1.0,
+        compute_log_lik = TRUE,
+        seed = 42L
+      ) {
+        mm_cfg <- bayes_validate_mass_matrix_and_rank(mass_matrix, max_rank)
+        h <- handle$sample_walnuts(
+          ensure_scalar_int(n_chains, "n_chains"),
+          ensure_scalar_int(n_warmup, "n_warmup"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_real(target_accept, "target_accept"),
+          ensure_scalar_int(max_treedepth, "max_treedepth"),
+          ensure_scalar_real(max_delta_h, "max_delta_h"),
+          ensure_scalar_int(max_halving_level, "max_halving_level"),
+          ensure_scalar_real(micro_energy_tol, "micro_energy_tol"),
+          ensure_scalar_real(max_stop_prob, "max_stop_prob"),
+          mm_cfg$mass_matrix,
+          ensure_scalar_real(init_radius, "init_radius"),
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed"),
+          mm_cfg$max_rank,
+          as_opt_real(init_step_size, "init_step_size"),
+          if (is.null(init)) NULL else ensure_real_vec(init, "init")
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      sample_mclmc = function(
+        n_chains = 4L,
+        n_warmup = 1000L,
+        n_draws = 1000L,
+        target_eevpd = 5e-4,
+        max_eevpd = 0.05,
+        init_step_size = NULL,
+        init_l = NULL,
+        adapt_mass_matrix = TRUE,
+        init = NULL,
+        init_radius = 1.0,
+        compute_log_lik = TRUE,
+        seed = 42L
+      ) {
+        h <- handle$sample_mclmc(
+          ensure_scalar_int(n_chains, "n_chains"),
+          ensure_scalar_int(n_warmup, "n_warmup"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_real(target_eevpd, "target_eevpd"),
+          ensure_scalar_real(max_eevpd, "max_eevpd"),
+          ensure_scalar_bool(adapt_mass_matrix, "adapt_mass_matrix"),
+          ensure_scalar_real(init_radius, "init_radius"),
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed"),
+          as_opt_real(init_step_size, "init_step_size"),
+          as_opt_real(init_l, "init_l"),
+          if (is.null(init)) NULL else ensure_real_vec(init, "init")
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      fit_laplace = function(
+        max_iter = 500L,
+        n_draws = 1000L,
+        compute_log_lik = FALSE,
+        seed = 42L
+      ) {
+        h <- handle$fit_laplace(
+          ensure_scalar_int(max_iter, "max_iter"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed")
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      fit_advi = function(
+        mode = "meanfield",
+        max_iter = 3000L,
+        learning_rate = 0.05,
+        mc_samples = 8L,
+        n_draws = 1000L,
+        compute_log_lik = FALSE,
+        seed = 42L
+      ) {
+        h <- handle$fit_advi(
+          ensure_scalar_chr(mode, "mode"),
+          ensure_scalar_int(max_iter, "max_iter"),
+          ensure_scalar_real(learning_rate, "learning_rate"),
+          ensure_scalar_int(mc_samples, "mc_samples"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed")
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      fit_pathfinder = function(
+        n_paths = 4L,
+        max_iter = 200L,
+        n_draws = 1000L,
+        compute_log_lik = FALSE,
+        seed = 42L
+      ) {
+        h <- handle$fit_pathfinder(
+          ensure_scalar_int(n_paths, "n_paths"),
+          ensure_scalar_int(max_iter, "max_iter"),
+          ensure_scalar_int(n_draws, "n_draws"),
+          ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+          ensure_scalar_int(seed, "seed")
+        )
+        wrap_bayes_idata(h, match.call())
+      },
+      eval_marginal_laplace = function(
+        theta,
+        theta_indices = NULL,
+        latent_indices = NULL,
+        u_init = NULL,
+        inner_max_iter = 50L,
+        inner_grad_tol = 1e-10,
+        max_lm_damping = 1e12
+      ) {
+        handle$eval_marginal_laplace(
+          ensure_real_vec(theta, "theta"),
+          ensure_scalar_int(inner_max_iter, "inner_max_iter"),
+          ensure_scalar_real(inner_grad_tol, "inner_grad_tol"),
+          ensure_scalar_real(max_lm_damping, "max_lm_damping"),
+          if (is.null(theta_indices)) NULL else ensure_int_vec(theta_indices, "theta_indices"),
+          if (is.null(latent_indices)) NULL else ensure_int_vec(latent_indices, "latent_indices"),
+          if (is.null(u_init)) NULL else ensure_real_vec(u_init, "u_init")
+        )
+      },
+      fit_marginal_laplace = function(
+        theta_indices = NULL,
+        latent_indices = NULL,
+        init_theta = NULL,
+        init_u = NULL,
+        inner_max_iter = 50L,
+        inner_grad_tol = 1e-10,
+        outer_max_iter = 200L,
+        outer_grad_tol = 1e-6,
+        compute_outer_hessian = TRUE,
+        fd_step = 1e-5,
+        max_lm_damping = 1e12
+      ) {
+        handle$fit_marginal_laplace(
+          ensure_scalar_int(inner_max_iter, "inner_max_iter"),
+          ensure_scalar_real(inner_grad_tol, "inner_grad_tol"),
+          ensure_scalar_int(outer_max_iter, "outer_max_iter"),
+          ensure_scalar_real(outer_grad_tol, "outer_grad_tol"),
+          ensure_scalar_bool(compute_outer_hessian, "compute_outer_hessian"),
+          ensure_scalar_real(fd_step, "fd_step"),
+          ensure_scalar_real(max_lm_damping, "max_lm_damping"),
+          if (is.null(theta_indices)) NULL else ensure_int_vec(theta_indices, "theta_indices"),
+          if (is.null(latent_indices)) NULL else ensure_int_vec(latent_indices, "latent_indices"),
+          if (is.null(init_theta)) NULL else ensure_real_vec(init_theta, "init_theta"),
+          if (is.null(init_u)) NULL else ensure_real_vec(init_u, "init_u")
+        )
+      },
+      eval_pointwise_log_lik = function(idata) {
+        if (!inherits(idata, "so_bayes_idata")) {
+          stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+        }
+        handle$eval_pointwise_log_lik(idata$.handle)
+      },
+      sample_posterior_predictive = function(idata, seed = 42L) {
+        if (!inherits(idata, "so_bayes_idata")) {
+          stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+        }
+        handle$sample_posterior_predictive(idata$.handle, ensure_scalar_int(seed, "seed"))
+      }
+    ),
+    class = "so_bayes_formula_model"
+  )
+}
+
+#' @export
+print.so_bayes_formula_model <- function(x, ...) {
+  if (...length() > 0L) {
+    stop("unused arguments passed to `print.so_bayes_formula_model()`.", call. = FALSE)
+  }
+  cat(sprintf(
+    "StatOxide Bayesian Formula Model (family = %s, re_param = %s, n_obs = %d, dim = %d, d_theta = %d, d_u = %d)\n",
+    x$family(),
+    x$random_effects_param(),
+    x$n_obs(),
+    x$unconstrained_dim(),
+    length(x$theta_indices()),
+    length(x$u_indices())
+  ))
+  invisible(x)
+}
+
+#' Build a Compiled `brms`/`Bambi`-Style Bayesian Formula Model (`so-bayes`)
+#'
+#' Lowers a Wilkinson-Rogers formula with optional `lme4`-style mixed effects
+#' (`(1 | g)`, `(1 + x | g)`, `(1 + x || g)`) and `offset(...)` into a compiled
+#' `so_bayes_formula_model` with internally centered predictors, auto-scaled
+#' weakly informative priors, and exact unconstrained `(theta_indices, u_indices)`
+#' partitioning.
+#'
+#' @param formula An R formula or character formula string.
+#' @param data A `data.frame`, `tibble`, `data.table`, `matrix`, named `list`,
+#'   or `{nanoarrow}` array/stream.
+#' @param family Likelihood family: `"gaussian"` (default), `"student_t"`,
+#'   `"bernoulli"`, `"binomial"`, `"poisson"`, or `"negative_binomial"`.
+#' @param missing Missing-value policy: `"raise"` (default) or `"omit"`.
+#'   `"propagate"` is refused per ADR-008 `N6`.
+#' @param random_effects_param Random-effects parameterization:
+#'   `"non_centered"` (default) or `"centered"`.
+#' @param center_predictors Logical; internally mean-center non-intercept
+#'   fixed-effect predictors? Default `TRUE`.
+#' @param scale_prior Weakly informative scale prior family for residual/group
+#'   SDs: `"exponential"` (default), `"half_normal"`, or `"half_cauchy"`.
+#' @param prior_scale_multiplier Positive multiplier for auto-scaled slope and
+#'   intercept priors (default `2.5`).
+#' @param lkj_eta Positive LKJ Cholesky shape parameter for correlated random
+#'   effects (default `2.0`).
+#' @param binomial_trials_col Optional column name in `data` supplying Binomial
+#'   trial counts (for `family = "binomial"`).
+#' @param binomial_trials Optional numeric/integer vector of Binomial trial
+#'   counts aligned to raw `data` rows (for `family = "binomial"`).
+#' @param offset_col Optional column name in `data` supplying a linear predictor
+#'   offset (alternative to inline `offset(col)` in `formula`).
+#' @returns An S3 object of class `"so_bayes_formula_model"`.
+#' @export
+so_bayes_formula <- function(
+  formula,
+  data,
+  family = "gaussian",
+  missing = "raise",
+  random_effects_param = "non_centered",
+  center_predictors = TRUE,
+  scale_prior = "exponential",
+  prior_scale_multiplier = 2.5,
+  lkj_eta = 2.0,
+  binomial_trials_col = NULL,
+  binomial_trials = NULL,
+  offset_col = NULL
+) {
+  f_str <- canonicalize_formula(formula)
+  tbl <- bayes_validate_table(data, "data")
+  fam <- ensure_scalar_chr(family, "family")
+  miss <- ensure_scalar_chr(missing, "missing")
+  re_param <- ensure_scalar_chr(random_effects_param, "random_effects_param")
+  cp <- ensure_scalar_bool(center_predictors, "center_predictors")
+  sp <- ensure_scalar_chr(scale_prior, "scale_prior")
+  psm <- ensure_scalar_real(prior_scale_multiplier, "prior_scale_multiplier")
+  eta <- ensure_scalar_real(lkj_eta, "lkj_eta")
+  bt_col <- as_opt_chr(binomial_trials_col, "binomial_trials_col")
+  bt_vec <- if (is.null(binomial_trials)) NULL else ensure_real_vec(binomial_trials, "binomial_trials")
+  off_col <- as_opt_chr(offset_col, "offset_col")
+
+  h <- BayesFormulaModelHandle$new(
+    f_str,
+    tbl,
+    fam,
+    miss,
+    re_param,
+    cp,
+    sp,
+    psm,
+    eta,
+    bt_col,
+    bt_vec,
+    off_col
+  )
+  wrap_bayes_formula_model(h)
+}
+
+#' Build and Fit a Bayesian Formula Model in One Call (`so-bayes`)
+#'
+#' Constructs a [so_bayes_formula()] model and fits it with `"nuts"`,
+#' `"walnuts"`, `"mclmc"`, `"laplace"`, `"marginal_laplace"`, `"advi"`, or
+#' `"pathfinder"`. Validates `mass_matrix`, `max_rank`, and `hdi_prob` upfront
+#' regardless of `method`.
+#'
+#' @inheritParams so_bayes_formula
+#' @param method Inference engine: `"nuts"` (default), `"walnuts"`, `"mclmc"`,
+#'   `"laplace"`, `"marginal_laplace"` (alias `"sparse_laplace"`), `"advi"`, or
+#'   `"pathfinder"`.
+#' @param n_draws Post-warmup draws per chain (or approximation draws; default `500L`).
+#' @param n_warmup Warmup iterations per chain for MCMC methods (default `500L`).
+#' @param n_chains Number of parallel MCMC chains (default `4L`).
+#' @param target_accept Target acceptance rate for NUTS/WALNUTS (default `0.8`).
+#' @param max_treedepth Maximum tree depth for NUTS/WALNUTS (default `10L`).
+#' @param mass_matrix Mass matrix adaptation metric: `"fisher_diag"` (default),
+#'   `"low_rank"`, `"diag"` / `"diagonal"`, `"dense"`, or `"unit"`.
+#' @param hdi_prob Credible interval mass strictly in `(0, 1)` (default `0.94`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param max_rank Optional positive integer rank cap for `mass_matrix = "low_rank"`.
+#' @returns A named list containing `model` (`so_bayes_formula_model`) and
+#'   method-specific outputs (`idata`, `summary`, `psis_loo`, `waic`,
+#'   `n_divergences`, `bfmi` for MCMC; `idata` + diagnostics for VI/Laplace; or
+#'   Sparse Marginal Laplace outputs for `"marginal_laplace"`).
+#' @export
+so_fit_bayes_formula <- function(
+  formula,
+  data,
+  family = "gaussian",
+  method = "nuts",
+  missing = "raise",
+  random_effects_param = "non_centered",
+  center_predictors = TRUE,
+  scale_prior = "exponential",
+  prior_scale_multiplier = 2.5,
+  lkj_eta = 2.0,
+  binomial_trials_col = NULL,
+  binomial_trials = NULL,
+  offset_col = NULL,
+  n_draws = 500L,
+  n_warmup = 500L,
+  n_chains = 4L,
+  target_accept = 0.8,
+  max_treedepth = 10L,
+  mass_matrix = "fisher_diag",
+  hdi_prob = 0.94,
+  seed = 42L,
+  max_rank = NULL
+) {
+  # Upfront validation across ALL methods (mass_matrix, max_rank, hdi_prob, and sampler bounds).
+  meth <- tolower(ensure_scalar_chr(method, "method"))
+  valid_methods <- c("nuts", "walnuts", "mclmc", "laplace", "marginal_laplace", "sparse_laplace", "advi", "pathfinder")
+  if (!(meth %in% valid_methods)) {
+    stop(
+      sprintf(
+        "invalid `method` `%s` (expected 'nuts', 'walnuts', 'mclmc', 'laplace', 'marginal_laplace', 'advi', or 'pathfinder').",
+        method
+      ),
+      call. = FALSE
+    )
+  }
+  mm_cfg <- bayes_validate_mass_matrix_and_rank(mass_matrix, max_rank)
+  mm <- mm_cfg$mass_matrix
+  mr <- mm_cfg$max_rank
+  hp <- ensure_scalar_real(hdi_prob, "hdi_prob")
+  if (hp <= 0.0 || hp >= 1.0) {
+    stop(sprintf("`hdi_prob` must lie strictly in (0, 1), got %g.", hp), call. = FALSE)
+  }
+  nd <- ensure_scalar_int(n_draws, "n_draws")
+  if (nd < 1L) {
+    stop(sprintf("`n_draws` must be >= 1, got %d.", nd), call. = FALSE)
+  }
+  nw <- ensure_scalar_int(n_warmup, "n_warmup")
+  if (nw < 0L) {
+    stop(sprintf("`n_warmup` must be >= 0, got %d.", nw), call. = FALSE)
+  }
+  nc <- ensure_scalar_int(n_chains, "n_chains")
+  if (nc < 1L) {
+    stop(sprintf("`n_chains` must be >= 1, got %d.", nc), call. = FALSE)
+  }
+  ta <- ensure_scalar_real(target_accept, "target_accept")
+  if (ta < 0.05 || ta > 0.999) {
+    stop(sprintf("`target_accept` must lie in [0.05, 0.999], got %g.", ta), call. = FALSE)
+  }
+  mt <- ensure_scalar_int(max_treedepth, "max_treedepth")
+  if (mt < 1L || mt > 14L) {
+    stop(sprintf("`max_treedepth` must lie in 1..14, got %d.", mt), call. = FALSE)
+  }
+  sd_i <- ensure_scalar_int(seed, "seed")
+  if (sd_i < 0L) {
+    stop(sprintf("`seed` must be >= 0, got %d.", sd_i), call. = FALSE)
+  }
+
+  fm <- so_bayes_formula(
+    formula = formula,
+    data = data,
+    family = family,
+    missing = missing,
+    random_effects_param = random_effects_param,
+    center_predictors = center_predictors,
+    scale_prior = scale_prior,
+    prior_scale_multiplier = prior_scale_multiplier,
+    lkj_eta = lkj_eta,
+    binomial_trials_col = binomial_trials_col,
+    binomial_trials = binomial_trials,
+    offset_col = offset_col
+  )
+
+  if (meth %in% c("nuts", "walnuts", "mclmc")) {
+    idata <- if (meth == "nuts") {
+      fm$sample_nuts(
+        n_chains = nc,
+        n_warmup = nw,
+        n_draws = nd,
+        target_accept = ta,
+        max_treedepth = mt,
+        mass_matrix = mm,
+        max_rank = mr,
+        compute_log_lik = TRUE,
+        seed = sd_i
+      )
+    } else if (meth == "walnuts") {
+      fm$sample_walnuts(
+        n_chains = nc,
+        n_warmup = nw,
+        n_draws = nd,
+        target_accept = ta,
+        max_treedepth = mt,
+        mass_matrix = mm,
+        max_rank = mr,
+        compute_log_lik = TRUE,
+        seed = sd_i
+      )
+    } else {
+      fm$sample_mclmc(
+        n_chains = nc,
+        n_warmup = nw,
+        n_draws = nd,
+        compute_log_lik = TRUE,
+        seed = sd_i
+      )
+    }
+    summ <- so_bayes_summary(idata, hdi_prob = hp)
+    has_ll <- !is.null(idata$.handle$log_likelihood())
+    loo_res <- if (has_ll) so_psis_loo(idata) else NULL
+    waic_res <- if (has_ll) so_waic(idata) else NULL
+    bfmi_vals <- tryCatch(so_bfmi_per_chain(idata), error = function(e) numeric(0L))
+    return(list(
+      model = fm,
+      idata = idata,
+      summary = summ,
+      psis_loo = loo_res,
+      waic = waic_res,
+      n_divergences = idata$n_divergences,
+      bfmi = bfmi_vals
+    ))
+  }
+
+  if (meth == "laplace") {
+    idata <- fm$fit_laplace(n_draws = nd, compute_log_lik = FALSE, seed = sd_i)
+    return(list(
+      model = fm,
+      idata = idata,
+      summary = if (nd >= 4L) so_bayes_summary(idata, hdi_prob = hp) else NULL,
+      mode_constrained = idata$mode_constrained,
+      logp_at_mode = idata$logp_at_mode,
+      log_marginal_likelihood = idata$log_marginal_likelihood,
+      converged = isTRUE(identical(idata$converged, 1.0)),
+      iterations = as.integer(idata$iterations)[1L]
+    ))
+  }
+
+  if (meth %in% c("marginal_laplace", "sparse_laplace")) {
+    res <- fm$fit_marginal_laplace()
+    res$model <- fm
+    return(res)
+  }
+
+  if (meth == "advi") {
+    idata <- fm$fit_advi(n_draws = nd, compute_log_lik = FALSE, seed = sd_i)
+    return(list(
+      model = fm,
+      idata = idata,
+      summary = if (nd >= 4L) so_bayes_summary(idata, hdi_prob = hp) else NULL,
+      final_elbo = idata$final_elbo,
+      converged = isTRUE(identical(idata$converged, 1.0)),
+      iterations = as.integer(idata$iterations)[1L]
+    ))
+  }
+
+  # meth == "pathfinder"
+  idata <- fm$fit_pathfinder(n_draws = nd, compute_log_lik = FALSE, seed = sd_i)
+  list(
+    model = fm,
+    idata = idata,
+    summary = if (nd >= 4L) so_bayes_summary(idata, hdi_prob = hp) else NULL,
+    best_elbo = idata$best_elbo,
+    pareto_k = idata$pareto_k
+  )
+}
+
+#' Evaluate TMB-Grade Sparse Marginal Laplace Log-Likelihood & Implicit Gradient
+#'
+#' Evaluates the Laplace marginal log-likelihood and exact implicit outer
+#' gradient at fixed `theta` over the 1-based unconstrained parameter partition
+#' `(theta_indices, latent_indices)` via Powell-Toint star coloring, sparse
+#' Cholesky, and Takahashi selected inversion (`so-bayes::eval_marginal_laplace`).
+#'
+#' @param model A `so_bayes_formula_model`, `so_bayes_compiled_model`, or
+#'   `so_bayes_model`.
+#' @param theta Numeric vector of outer parameter values.
+#' @param theta_indices Optional 1-based integer vector of outer parameter
+#'   indices (defaults to `model$theta_indices()` on `so_bayes_formula_model`;
+#'   required on `so_bayes_compiled_model` / `so_bayes_model`).
+#' @param latent_indices Optional 1-based integer vector of latent parameter
+#'   indices (defaults to `model$u_indices()` on `so_bayes_formula_model`;
+#'   required on `so_bayes_compiled_model` / `so_bayes_model`).
+#' @param u_init Optional numeric initial latent vector for inner Sparse-Newton.
+#' @param inner_max_iter Positive integer inner Sparse-Newton budget (default `50L`).
+#' @param inner_grad_tol Positive inner gradient infinity-norm tolerance (default `1e-10`).
+#' @param max_lm_damping Positive maximum Levenberg-Marquardt damping before
+#'   refusing an indefinite inner Hessian (default `1e12`).
+#' @returns Named list with `theta`, `u_hat`, `joint_logp`, `log_det_h_uu`,
+#'   `marginal_logp`, `grad_theta`, `inner_grad_inf_norm`, `inner_iterations`,
+#'   `n_colors`, and `nnz_h_uu_lower`.
+#' @export
+so_eval_marginal_laplace <- function(
+  model,
+  theta,
+  theta_indices = NULL,
+  latent_indices = NULL,
+  u_init = NULL,
+  inner_max_iter = 50L,
+  inner_grad_tol = 1e-10,
+  max_lm_damping = 1e12
+) {
+  check_bayes_model(model)
+  th <- ensure_real_vec(theta, "theta")
+  u0 <- if (is.null(u_init)) NULL else ensure_real_vec(u_init, "u_init")
+  imi <- ensure_scalar_int(inner_max_iter, "inner_max_iter")
+  igt <- ensure_scalar_real(inner_grad_tol, "inner_grad_tol")
+  mld <- ensure_scalar_real(max_lm_damping, "max_lm_damping")
+
+  if (inherits(model, "so_bayes_formula_model")) {
+    return(model$.handle$eval_marginal_laplace(
+      th,
+      imi,
+      igt,
+      mld,
+      if (is.null(theta_indices)) NULL else ensure_int_vec(theta_indices, "theta_indices"),
+      if (is.null(latent_indices)) NULL else ensure_int_vec(latent_indices, "latent_indices"),
+      u0
+    ))
+  }
+  if (is.null(theta_indices) || is.null(latent_indices)) {
+    stop(
+      "`theta_indices` and `latent_indices` are required when calling `so_eval_marginal_laplace()` on a `so_bayes_compiled_model` or `so_bayes_model`.",
+      call. = FALSE
+    )
+  }
+  model$.handle$eval_marginal_laplace(
+    th,
+    ensure_int_vec(theta_indices, "theta_indices"),
+    ensure_int_vec(latent_indices, "latent_indices"),
+    imi,
+    igt,
+    mld,
+    u0
+  )
+}
+
+#' Maximize TMB-Grade Sparse Marginal Laplace Log-Likelihood (`so-bayes`)
+#'
+#' Maximizes the Laplace marginal log-likelihood over `theta_indices` while
+#' integrating out `latent_indices` via outer L-BFGS with exact implicit
+#' gradients and optional outer Hessian / marginal latent variances
+#' (`so-bayes::fit_marginal_laplace`).
+#'
+#' @inheritParams so_eval_marginal_laplace
+#' @param init_theta Optional numeric initial outer parameter vector.
+#' @param init_u Optional numeric initial latent parameter vector.
+#' @param outer_max_iter Positive integer outer L-BFGS budget (default `200L`).
+#' @param outer_grad_tol Positive outer gradient tolerance (default `1e-6`).
+#' @param compute_outer_hessian Logical; compute outer Hessian, `theta_cov`,
+#'   `theta_se`, and `u_marginal_var`? Default `TRUE`.
+#' @param fd_step Positive central finite-difference step for outer Hessian
+#'   (default `1e-5`).
+#' @returns Named list with `theta_hat`, `u_hat`, `joint_logp`, `log_det_h_uu`,
+#'   `marginal_logp`, `grad_theta`, `outer_hessian`, `theta_cov`, `theta_se`,
+#'   `u_conditional_var`, `u_marginal_var`, `outer_iterations`,
+#'   `outer_converged`, `n_colors`, `nnz_h_uu_lower`, and `nnz_chol_l`.
+#' @export
+so_fit_marginal_laplace <- function(
+  model,
+  theta_indices = NULL,
+  latent_indices = NULL,
+  init_theta = NULL,
+  init_u = NULL,
+  inner_max_iter = 50L,
+  inner_grad_tol = 1e-10,
+  outer_max_iter = 200L,
+  outer_grad_tol = 1e-6,
+  compute_outer_hessian = TRUE,
+  fd_step = 1e-5,
+  max_lm_damping = 1e12
+) {
+  check_bayes_model(model)
+  it <- if (is.null(init_theta)) NULL else ensure_real_vec(init_theta, "init_theta")
+  iu <- if (is.null(init_u)) NULL else ensure_real_vec(init_u, "init_u")
+  imi <- ensure_scalar_int(inner_max_iter, "inner_max_iter")
+  igt <- ensure_scalar_real(inner_grad_tol, "inner_grad_tol")
+  omi <- ensure_scalar_int(outer_max_iter, "outer_max_iter")
+  ogt <- ensure_scalar_real(outer_grad_tol, "outer_grad_tol")
+  coh <- ensure_scalar_bool(compute_outer_hessian, "compute_outer_hessian")
+  fds <- ensure_scalar_real(fd_step, "fd_step")
+  mld <- ensure_scalar_real(max_lm_damping, "max_lm_damping")
+
+  if (inherits(model, "so_bayes_formula_model")) {
+    return(model$.handle$fit_marginal_laplace(
+      imi,
+      igt,
+      omi,
+      ogt,
+      coh,
+      fds,
+      mld,
+      if (is.null(theta_indices)) NULL else ensure_int_vec(theta_indices, "theta_indices"),
+      if (is.null(latent_indices)) NULL else ensure_int_vec(latent_indices, "latent_indices"),
+      it,
+      iu
+    ))
+  }
+  if (is.null(theta_indices) || is.null(latent_indices)) {
+    stop(
+      "`theta_indices` and `latent_indices` are required when calling `so_fit_marginal_laplace()` on a `so_bayes_compiled_model` or `so_bayes_model`.",
+      call. = FALSE
+    )
+  }
+  model$.handle$fit_marginal_laplace(
+    ensure_int_vec(theta_indices, "theta_indices"),
+    ensure_int_vec(latent_indices, "latent_indices"),
+    imi,
+    igt,
+    omi,
+    ogt,
+    coh,
+    fds,
+    mld,
+    it,
+    iu
+  )
+}
+
+#' Evaluate Exact Pointwise Log-Likelihoods for a Compiled or Formula Model
+#'
+#' @param model A `so_bayes_formula_model` or `so_bayes_compiled_model`.
+#' @param idata A `so_bayes_idata` object sampled from `model`.
+#' @returns A 3D numeric array `[n_chains, n_draws, n_obs]`.
+#' @export
+so_eval_pointwise_log_lik <- function(model, idata) {
+  if (!inherits(model, c("so_bayes_formula_model", "so_bayes_compiled_model"))) {
+    stop(
+      "`model` must be a `so_bayes_formula_model` or `so_bayes_compiled_model`.",
+      call. = FALSE
+    )
+  }
+  if (!inherits(idata, "so_bayes_idata")) {
+    stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  model$.handle$eval_pointwise_log_lik(idata$.handle)
+}
+
+#' Sample Posterior Predictive Observations for a Compiled or Formula Model
+#'
+#' @param model A `so_bayes_formula_model` or `so_bayes_compiled_model`.
+#' @param idata A `so_bayes_idata` object sampled from `model`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns For `so_bayes_formula_model`, a 3D numeric array
+#'   `[n_chains, n_draws, n_obs]` directly compatible with [so_loo_pit()]. For
+#'   `so_bayes_compiled_model`, a named list (`param_names`, `param_draws`,
+#'   `obs_names`, `obs_draws`).
+#' @export
+so_sample_posterior_predictive <- function(model, idata, seed = 42L) {
+  if (!inherits(model, c("so_bayes_formula_model", "so_bayes_compiled_model"))) {
+    stop(
+      "`model` must be a `so_bayes_formula_model` or `so_bayes_compiled_model`.",
+      call. = FALSE
+    )
+  }
+  if (!inherits(idata, "so_bayes_idata")) {
+    stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  model$.handle$sample_posterior_predictive(idata$.handle, ensure_scalar_int(seed, "seed"))
+}
+
+#' Simulation-Based Calibration (SBC) from Precomputed Ranks (`so-bayes`)
+#'
+#' Evaluates Talts et al. (2018) rank uniformity diagnostics and Sailynoja,
+#' Burkner & Vehtari (2022) exact simultaneous Binomial ECDF-difference
+#' envelopes from a matrix `[n_sims, n_params]` (or length-`n_sims` vector) of
+#' integer rank statistics in `0..max_rank`.
+#'
+#' @param ranks Integer (or exact integer-valued numeric) matrix
+#'   `[n_sims, n_params]` or vector of length `n_sims`.
+#' @param max_rank Positive integer maximum rank `L` (number of posterior draws
+#'   per simulation).
+#' @param param_names Optional character vector of parameter names.
+#' @param alpha Simultaneous envelope significance level in `(0, 1)` (default `0.05`).
+#' @param max_eval_bins Positive integer cap on interior ECDF evaluation grid
+#'   points (default `64L`).
+#' @returns Named list with `n_sims`, `max_rank`, `alpha`, `params` (named list
+#'   of per-parameter diagnostics), `min_p_value`,
+#'   `pass_simultaneous_envelope`, and `passed`.
+#' @export
+so_sbc_from_ranks <- function(
+  ranks,
+  max_rank,
+  param_names = NULL,
+  alpha = 0.05,
+  max_eval_bins = 64L
+) {
+  if (is.object(ranks)) {
+    stop(sprintf("`ranks` must be an unclassed integer/numeric matrix or vector (got S3 class %s).", paste(class(ranks), collapse = "/")), call. = FALSE)
+  }
+  ranks_mat <- if (is.matrix(ranks)) {
+    if (is.logical(ranks) || !is.numeric(ranks)) {
+      stop("`ranks` must be an integer or numeric matrix.", call. = FALSE)
+    }
+    ranks
+  } else if (is.numeric(ranks) && !is.logical(ranks) && is.null(dim(ranks))) {
+    matrix(ranks, ncol = 1L)
+  } else {
+    stop("`ranks` must be a 2D integer/numeric matrix or 1D vector.", call. = FALSE)
+  }
+  rs_bayes_sbc_from_ranks(
+    ranks_mat,
+    ensure_scalar_int(max_rank, "max_rank"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(max_eval_bins, "max_eval_bins"),
+    as_opt_chr_vec(param_names, "param_names")
+  )
+}
+
+#' Simulation-Based Calibration (SBC) from Prior and Posterior Draws (`so-bayes`)
+#'
+#' Computes deterministic tie-broken SBC ranks and exact simultaneous Binomial
+#' ECDF-difference uniformity tests from `prior_draws` (`[n_sims, n_params]` or
+#' length-`n_sims` vector) and `posterior_draws` (`[n_sims, n_post_draws, n_params]`
+#' or `[n_sims, n_post_draws]` matrix for 1 parameter).
+#'
+#' @param prior_draws Numeric matrix `[n_sims, n_params]` or vector of length `n_sims`.
+#' @param posterior_draws 3D numeric array `[n_sims, n_post_draws, n_params]`
+#'   or 2D numeric matrix `[n_sims, n_post_draws]` for a single parameter.
+#' @param param_names Optional character vector of parameter names.
+#' @param n_post_draws Optional positive integer target draw count `L` to thin to.
+#' @param alpha Simultaneous envelope significance level in `(0, 1)` (default `0.05`).
+#' @param max_eval_bins Positive integer cap on interior ECDF grid points (default `64L`).
+#' @param seed Deterministic RNG seed for discrete tie-breaking (default `42L`).
+#' @returns Named list with `n_sims`, `max_rank`, `alpha`, `params`,
+#'   `min_p_value`, `pass_simultaneous_envelope`, and `passed`.
+#' @export
+so_sbc_from_draws <- function(
+  prior_draws,
+  posterior_draws,
+  param_names = NULL,
+  n_post_draws = NULL,
+  alpha = 0.05,
+  max_eval_bins = 64L,
+  seed = 42L
+) {
+  prior_mat <- if (is.matrix(prior_draws)) {
+    ensure_real_matrix(prior_draws, "prior_draws")
+  } else if (is.numeric(prior_draws) && !is.logical(prior_draws) && is.null(dim(prior_draws))) {
+    matrix(ensure_real_vec(prior_draws, "prior_draws"), ncol = 1L)
+  } else {
+    stop("`prior_draws` must be a 2D numeric matrix or 1D numeric vector.", call. = FALSE)
+  }
+  post_arr <- if (is.array(posterior_draws) && length(dim(posterior_draws)) == 3L) {
+    ensure_real_array3(posterior_draws, "posterior_draws")
+  } else if (is.matrix(posterior_draws)) {
+    m <- ensure_real_matrix(posterior_draws, "posterior_draws")
+    array(m, dim = c(nrow(m), ncol(m), 1L))
+  } else {
+    stop("`posterior_draws` must be a 3D numeric array or 2D numeric matrix.", call. = FALSE)
+  }
+  rs_bayes_sbc_from_draws(
+    prior_mat,
+    post_arr,
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(max_eval_bins, "max_eval_bins"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(param_names, "param_names"),
+    as_opt_int(n_post_draws, "n_post_draws")
+  )
+}
+
+#' Run Simulation-Based Calibration via a Generator/Sampler Callback (`so-bayes`)
+#'
+#' Invokes `simulate_fn(sim_idx)` for `sim_idx = 1..n_sims`, collecting prior
+#' truth `theta` and posterior draws `posterior_draws` (allowing variable draw
+#' counts across replicates), and delegates rank computation and simultaneous
+#' ECDF uniformity testing to `so-bayes::sbc_check`.
+#'
+#' @param simulate_fn Function accepting 1-based `sim_idx` and returning a named
+#'   list `list(theta = <numeric vector length P>, posterior_draws = <numeric matrix L x P or vector length L>)`.
+#' @param n_sims Positive integer number of SBC simulation replicates.
+#' @param param_names Optional character vector of parameter names.
+#' @param n_post_draws Optional positive integer target draw count `L` to thin to.
+#' @param alpha Simultaneous envelope significance level in `(0, 1)` (default `0.05`).
+#' @param max_eval_bins Positive integer cap on interior ECDF grid points (default `64L`).
+#' @param seed Deterministic RNG seed for tie-breaking (default `42L`).
+#' @returns Named list with `n_sims`, `max_rank`, `alpha`, `params`,
+#'   `min_p_value`, `pass_simultaneous_envelope`, and `passed`.
+#' @export
+so_sbc_check <- function(
+  simulate_fn,
+  n_sims,
+  param_names = NULL,
+  n_post_draws = NULL,
+  alpha = 0.05,
+  max_eval_bins = 64L,
+  seed = 42L
+) {
+  if (!is.function(simulate_fn)) {
+    stop("`simulate_fn` must be a function returning `list(theta = ..., posterior_draws = ...)`.", call. = FALSE)
+  }
+  ns <- ensure_scalar_int(n_sims, "n_sims")
+  if (ns < 1L) {
+    stop("`n_sims` must be >= 1.", call. = FALSE)
+  }
+  prior_list <- vector("list", ns)
+  post_list <- vector("list", ns)
+  for (s in seq_len(ns)) {
+    res <- simulate_fn(s)
+    if (!is.list(res) || is.null(res$theta) || is.null(res$posterior_draws)) {
+      stop(
+        sprintf("`simulate_fn(%d)` must return a list with `theta` and `posterior_draws`.", s),
+        call. = FALSE
+      )
+    }
+    prior_list[[s]] <- ensure_real_vec(res$theta, sprintf("sim[%d]$theta", s))
+    pd <- res$posterior_draws
+    post_list[[s]] <- if (is.matrix(pd)) {
+      ensure_real_matrix(pd, sprintf("sim[%d]$posterior_draws", s))
+    } else if (is.numeric(pd) && !is.logical(pd) && is.null(dim(pd))) {
+      matrix(ensure_real_vec(pd, sprintf("sim[%d]$posterior_draws", s)), ncol = 1L)
+    } else {
+      stop(
+        sprintf("`sim[%d]$posterior_draws` must be a numeric matrix or vector.", s),
+        call. = FALSE
+      )
+    }
+  }
+  rs_bayes_sbc_check(
+    prior_list,
+    post_list,
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(max_eval_bins, "max_eval_bins"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(param_names, "param_names"),
+    as_opt_int(n_post_draws, "n_post_draws")
+  )
+}
+
+#' PSIS-LOO Probability Integral Transform Diagnostics (`so-bayes`)
+#'
+#' Computes Gabry et al. (2019) PSIS-LOO importance-weighted PIT values (with
+#' optional Czado-Gneiting-Held 2009 randomized discrete tie-breaking) and
+#' exact simultaneous Binomial ECDF-difference uniformity diagnostics.
+#'
+#' @param y Numeric vector of observed outcomes (length `n_obs`).
+#' @param y_rep 3D numeric array `[n_chains, n_draws, n_obs]` of posterior
+#'   predictive draws.
+#' @param log_lik 3D numeric array `[n_chains, n_draws, n_obs]` of pointwise
+#'   log-likelihoods.
+#' @param discrete Logical; use randomized discrete PIT? Default `FALSE`.
+#' @param alpha Simultaneous envelope significance level in `(0, 1)` (default `0.05`).
+#' @param max_eval_bins Positive integer cap on interior ECDF grid points (default `64L`).
+#' @param seed Deterministic RNG seed for discrete randomization (default `42L`).
+#' @returns Named list with `u_values`, `pareto_k`, `n_high_pareto_k`, `grid`,
+#'   `ecdf_diff`, `envelope_lower`, `envelope_upper`, `gamma`, `gamma_obs`,
+#'   `ecdf_p_value`, `pass_simultaneous_envelope`, `ks_stat`, and `ks_p_value`.
+#' @export
+so_loo_pit <- function(
+  y,
+  y_rep,
+  log_lik,
+  discrete = FALSE,
+  alpha = 0.05,
+  max_eval_bins = 64L,
+  seed = 42L
+) {
+  rs_bayes_loo_pit(
+    ensure_real_vec(y, "y"),
+    ensure_real_array3(y_rep, "y_rep"),
+    ensure_real_array3(log_lik, "log_lik"),
+    ensure_scalar_bool(discrete, "discrete"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(max_eval_bins, "max_eval_bins"),
+    ensure_scalar_int(seed, "seed")
+  )
+}
+
+#' Continuous-Outcome PSIS-LOO PIT Diagnostics (`so-bayes`)
+#'
+#' @inheritParams so_loo_pit
+#' @returns Named list of LOO-PIT values and simultaneous ECDF uniformity diagnostics.
+#' @export
+so_loo_pit_continuous <- function(y, y_rep, log_lik, alpha = 0.05) {
+  rs_bayes_loo_pit_continuous(
+    ensure_real_vec(y, "y"),
+    ensure_real_array3(y_rep, "y_rep"),
+    ensure_real_array3(log_lik, "log_lik"),
+    ensure_scalar_real(alpha, "alpha")
+  )
+}
+
+#' Randomized Discrete-Outcome PSIS-LOO PIT Diagnostics (`so-bayes`)
+#'
+#' @inheritParams so_loo_pit
+#' @returns Named list of randomized discrete LOO-PIT values and uniformity diagnostics.
+#' @export
+so_loo_pit_discrete <- function(y, y_rep, log_lik, seed = 42L, alpha = 0.05) {
+  rs_bayes_loo_pit_discrete(
+    ensure_real_vec(y, "y"),
+    ensure_real_array3(y_rep, "y_rep"),
+    ensure_real_array3(log_lik, "log_lik"),
+    ensure_scalar_int(seed, "seed"),
+    ensure_scalar_real(alpha, "alpha")
+  )
+}
+
+#' Exact Analytical-CDF Randomized Discrete PSIS-LOO PIT Diagnostics (`so-bayes`)
+#'
+#' @param cdf_lower 3D numeric array `[n_chains, n_draws, n_obs]` of `F(y_i - 1 | theta)`.
+#' @param cdf_upper 3D numeric array `[n_chains, n_draws, n_obs]` of `F(y_i | theta)`.
+#' @param log_lik 3D numeric array `[n_chains, n_draws, n_obs]` of pointwise log-likelihoods.
+#' @param seed Deterministic RNG seed for randomization (default `42L`).
+#' @param alpha Simultaneous envelope significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list of randomized discrete LOO-PIT values and uniformity diagnostics.
+#' @export
+so_loo_pit_discrete_cdf <- function(cdf_lower, cdf_upper, log_lik, seed = 42L, alpha = 0.05) {
+  rs_bayes_loo_pit_discrete_cdf(
+    ensure_real_array3(cdf_lower, "cdf_lower"),
+    ensure_real_array3(cdf_upper, "cdf_upper"),
+    ensure_real_array3(log_lik, "log_lik"),
+    ensure_scalar_int(seed, "seed"),
+    ensure_scalar_real(alpha, "alpha")
+  )
+}
+
+bayes_parse_bh_reference_moments <- function(reference, param_names = NULL) {
+  filter_names <- as_opt_chr_vec(param_names, "param_names")
+
+  if (is.data.frame(reference)) {
+    req <- c("name", "mean", "sd")
+    if (!all(req %in% names(reference))) {
+      stop("`reference` data.frame must contain columns `name`, `mean`, and `sd`.", call. = FALSE)
+    }
+    if (nrow(reference) < 1L) {
+      stop("`reference` data.frame must have at least one row.", call. = FALSE)
+    }
+    if (!is.character(reference$name) || anyNA(reference$name) || any(!nzchar(reference$name))) {
+      stop("`reference$name` must be a character vector without NA or empty strings.", call. = FALSE)
+    }
+    if (anyDuplicated(reference$name) > 0L) {
+      stop("`reference` contains duplicate parameter names.", call. = FALSE)
+    }
+    out_names <- reference$name
+    out_means <- ensure_real_vec(reference$mean, "reference$mean")
+    out_sds <- ensure_real_vec(reference$sd, "reference$sd")
+    n <- length(out_names)
+    out_m_mcse <- if ("mean_mcse" %in% names(reference)) {
+      ensure_real_vec(reference$mean_mcse, "reference$mean_mcse")
+    } else {
+      numeric(n)
+    }
+    out_m2_mcse <- if ("second_moment_mcse" %in% names(reference)) {
+      ensure_real_vec(reference$second_moment_mcse, "reference$second_moment_mcse")
+    } else {
+      numeric(n)
+    }
+  } else {
+    if (is.object(reference)) {
+      stop(
+        sprintf(
+          "`reference` must be a `so_bayes_idata`, a `data.frame`, or a plain unclassed list of reference moments (got S3 class %s).",
+          paste(class(reference), collapse = "/")
+        ),
+        call. = FALSE
+      )
+    }
+    if (!is.list(reference) || length(reference) == 0L) {
+      stop(
+        "`reference` must be a `so_bayes_idata`, a `data.frame(name, mean, sd, ...)`, or a non-empty list of reference moments.",
+        call. = FALSE
+      )
+    }
+
+    rnames <- names(reference)
+    is_named_map <- !is.null(rnames)
+    if (is_named_map) {
+      if (anyNA(rnames) || any(!nzchar(rnames))) {
+        stop(
+          "`reference` list has missing (NA) or empty element names; pass either a fully-named list or an unnamed list of record lists.",
+          call. = FALSE
+        )
+      }
+      if (anyDuplicated(rnames) > 0L) {
+        stop("`reference` contains duplicate parameter names.", call. = FALSE)
+      }
+    }
+
+    out_names <- character(length(reference))
+    out_means <- numeric(length(reference))
+    out_sds <- numeric(length(reference))
+    out_m_mcse <- numeric(length(reference))
+    out_m2_mcse <- numeric(length(reference))
+
+    for (i in seq_along(reference)) {
+      elem <- reference[[i]]
+      if (is_named_map) {
+        nm <- rnames[i]
+        if (is.list(elem)) {
+          allowed <- c("mean", "sd", "mean_mcse", "second_moment_mcse")
+          enms <- names(elem)
+          if (is.null(enms) || !all(c("mean", "sd") %in% enms) || any(!(enms %in% allowed))) {
+            stop(
+              sprintf("reference entry `%s` must contain `mean`, `sd`, and optional `mean_mcse`/`second_moment_mcse`.", nm),
+              call. = FALSE
+            )
+          }
+          m <- ensure_scalar_real(elem$mean, sprintf("reference$%s$mean", nm))
+          s <- ensure_scalar_real(elem$sd, sprintf("reference$%s$sd", nm))
+          mm <- if (is.null(elem$mean_mcse)) 0.0 else ensure_scalar_real(elem$mean_mcse, sprintf("reference$%s$mean_mcse", nm))
+          m2 <- if (is.null(elem$second_moment_mcse)) 0.0 else ensure_scalar_real(elem$second_moment_mcse, sprintf("reference$%s$second_moment_mcse", nm))
+        } else {
+          v <- ensure_real_vec(elem, sprintf("reference$%s", nm))
+          if (length(v) != 2L) {
+            stop(sprintf("reference entry `%s` must be length-2 numeric `c(mean, sd)` or a named list.", nm), call. = FALSE)
+          }
+          m <- ensure_scalar_real(v[1L], sprintf("reference$%s[1]", nm))
+          s <- ensure_scalar_real(v[2L], sprintf("reference$%s[2]", nm))
+          mm <- 0.0
+          m2 <- 0.0
+        }
+      } else {
+        if (!is.list(elem)) {
+          stop(sprintf("reference[[%d]] must be a list with `name`, `mean`, and `sd`.", i), call. = FALSE)
+        }
+        allowed <- c("name", "mean", "sd", "mean_mcse", "second_moment_mcse")
+        enms <- names(elem)
+        if (is.null(enms) || !all(c("name", "mean", "sd") %in% enms) || any(!(enms %in% allowed))) {
+          stop(
+            sprintf("reference[[%d]] must contain `name`, `mean`, `sd`, and optional `mean_mcse`/`second_moment_mcse`.", i),
+            call. = FALSE
+          )
+        }
+        nm <- ensure_scalar_chr(elem$name, sprintf("reference[[%d]]$name", i))
+        if (!nzchar(nm)) {
+          stop(sprintf("reference[[%d]]$name must not be empty.", i), call. = FALSE)
+        }
+        m <- ensure_scalar_real(elem$mean, sprintf("reference[[%d]]$mean", i))
+        s <- ensure_scalar_real(elem$sd, sprintf("reference[[%d]]$sd", i))
+        mm <- if (is.null(elem$mean_mcse)) 0.0 else ensure_scalar_real(elem$mean_mcse, sprintf("reference[[%d]]$mean_mcse", i))
+        m2 <- if (is.null(elem$second_moment_mcse)) 0.0 else ensure_scalar_real(elem$second_moment_mcse, sprintf("reference[[%d]]$second_moment_mcse", i))
+      }
+      out_names[i] <- nm
+      out_means[i] <- m
+      out_sds[i] <- s
+      out_m_mcse[i] <- mm
+      out_m2_mcse[i] <- m2
+    }
+    if (anyDuplicated(out_names) > 0L) {
+      stop("`reference` contains duplicate parameter names.", call. = FALSE)
+    }
+  }
+
+  if (!is.null(filter_names)) {
+    idx <- match(filter_names, out_names)
+    if (anyNA(idx)) {
+      missing_nms <- filter_names[is.na(idx)]
+      stop(
+        sprintf(
+          "`param_names` contains parameter(s) not found in `reference`: %s.",
+          paste(missing_nms, collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+    out_names <- out_names[idx]
+    out_means <- out_means[idx]
+    out_sds <- out_sds[idx]
+    out_m_mcse <- out_m_mcse[idx]
+    out_m2_mcse <- out_m2_mcse[idx]
+  }
+
+  list(
+    names = out_names,
+    means = out_means,
+    sds = out_sds,
+    mean_mcse = out_m_mcse,
+    second_moment_mcse = out_m2_mcse
+  )
+}
+
+#' ESS-Adjusted Benjamini-Hochberg Bayesian Calibration Test (`so-bayes`)
+#'
+#' Runs the `posteriordb`-style ESS-adjusted Benjamini-Hochberg calibration test
+#' comparing candidate `idata` against either analytical reference moments
+#' (a `data.frame(name, mean, sd, ...)` or named list `list(a = c(mean, sd), ...)`)
+#' or a reference `so_bayes_idata` handle, enforcing mandatory anti-inflation
+#' `max_r_hat` and `min_ess` floors (`so-bayes::ess_adjusted_bh_test` /
+#' `ess_adjusted_bh_test_from_draws`).
+#'
+#' @param idata Candidate `so_bayes_idata` object.
+#' @param reference Either a reference `so_bayes_idata` object, a `data.frame`
+#'   with columns `name`, `mean`, `sd` (and optional `mean_mcse`,
+#'   `second_moment_mcse`), a named list mapping parameter names to `c(mean, sd)`
+#'   or `list(mean = ..., sd = ...)`, or a list of `list(name = ..., mean = ..., sd = ...)`.
+#' @param q Benjamini-Hochberg false discovery rate threshold in `(0, 1)` (default `0.001`).
+#' @param max_r_hat Maximum acceptable split rank-normalized R-hat (default `1.05`).
+#' @param min_ess Minimum acceptable bulk ESS per parameter (default `100.0`).
+#' @param param_names Optional character vector restricting the tested parameters.
+#' @returns Named list with `q`, `params` (`data.frame`), `z_scores`,
+#'   `p_values`, `bh_adjusted_p_values`, `bh_rejected`, `max_r_hat`,
+#'   `min_ess_bulk`, `r_hat_passed`, `ess_passed`, `bh_passed`, `passed`, and
+#'   `failures`.
+#' @export
+so_ess_adjusted_bh_test <- function(
+  idata,
+  reference,
+  q = 0.001,
+  max_r_hat = 1.05,
+  min_ess = 100.0,
+  param_names = NULL
+) {
+  if (!inherits(idata, "so_bayes_idata")) {
+    stop("`idata` must be a `so_bayes_idata` object.", call. = FALSE)
+  }
+  qv <- ensure_scalar_real(q, "q")
+  mr <- ensure_scalar_real(max_r_hat, "max_r_hat")
+  me <- ensure_scalar_real(min_ess, "min_ess")
+  pnames <- as_opt_chr_vec(param_names, "param_names")
+  if (!is.null(pnames)) {
+    if (length(pnames) == 0L || any(!nzchar(pnames))) {
+      stop("`param_names` must be a non-empty character vector without empty strings.", call. = FALSE)
+    }
+    if (anyDuplicated(pnames) > 0L) {
+      stop("`param_names` must not contain duplicate parameter names.", call. = FALSE)
+    }
+  }
+
+  raw <- if (inherits(reference, "so_bayes_idata")) {
+    rs_bayes_ess_adjusted_bh_test_draws(
+      idata$.handle,
+      reference$.handle,
+      qv,
+      mr,
+      me,
+      pnames
+    )
+  } else {
+    parsed <- bayes_parse_bh_reference_moments(reference, pnames)
+    rs_bayes_ess_adjusted_bh_test_moments(
+      idata$.handle,
+      parsed$names,
+      parsed$means,
+      parsed$sds,
+      parsed$mean_mcse,
+      parsed$second_moment_mcse,
+      qv,
+      mr,
+      me
+    )
+  }
+  raw$params <- as.data.frame(raw$params, stringsAsFactors = FALSE)
+  raw
 }

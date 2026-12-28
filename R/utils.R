@@ -101,6 +101,9 @@ as_so_table.default <- function(data, ...) {
 }
 
 ensure_real_vec <- function(x, name = "x") {
+  if (is.object(x)) {
+    stop(sprintf("`%s` must be an unclassed numeric vector (got S3 class %s).", name, paste(class(x), collapse = "/")), call. = FALSE)
+  }
   if (is.double(x)) {
     return(x)
   }
@@ -111,6 +114,9 @@ ensure_real_vec <- function(x, name = "x") {
 }
 
 ensure_real_matrix <- function(x, name = "x") {
+  if (is.object(x)) {
+    stop(sprintf("`%s` must be an unclassed numeric matrix (got S3 class %s).", name, paste(class(x), collapse = "/")), call. = FALSE)
+  }
   if (!is.matrix(x)) {
     stop(sprintf("`%s` must be a numeric matrix.", name), call. = FALSE)
   }
@@ -129,7 +135,9 @@ as_opt_int <- function(x, name) {
     return(NULL)
   }
   if (
-    !is.numeric(x) ||
+    is.object(x) ||
+      is.logical(x) ||
+      !is.numeric(x) ||
       length(x) != 1L ||
       is.na(x) ||
       !is.finite(x) ||
@@ -143,7 +151,9 @@ as_opt_int <- function(x, name) {
 
 ensure_scalar_int <- function(x, name) {
   if (
-    !is.numeric(x) ||
+    is.object(x) ||
+      is.logical(x) ||
+      !is.numeric(x) ||
       length(x) != 1L ||
       is.na(x) ||
       !is.finite(x) ||
@@ -168,6 +178,69 @@ as_opt_bool <- function(x, name) {
   }
   if (!is.logical(x) || length(x) != 1L || is.na(x)) {
     stop(sprintf("`%s` must be TRUE, FALSE, or NULL.", name), call. = FALSE)
+  }
+  x
+}
+
+ensure_scalar_real <- function(x, name) {
+  if (is.object(x) || is.logical(x) || !is.numeric(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+    stop(sprintf("`%s` must be a single finite numeric value.", name), call. = FALSE)
+  }
+  as.double(x)[1L]
+}
+
+as_opt_real <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  ensure_scalar_real(x, name)
+}
+
+ensure_scalar_chr <- function(x, name) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be a single non-missing character string.", name), call. = FALSE)
+  }
+  x
+}
+
+as_opt_chr <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  ensure_scalar_chr(x, name)
+}
+
+as_opt_chr_vec <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (!is.character(x) || anyNA(x)) {
+    stop(sprintf("`%s` must be a character vector without NA or NULL.", name), call. = FALSE)
+  }
+  x
+}
+
+ensure_int_vec <- function(x, name) {
+  if (
+    is.object(x) ||
+      is.logical(x) ||
+      !is.numeric(x) ||
+      anyNA(x) ||
+      any(!is.finite(x)) ||
+      any(x != trunc(x)) ||
+      any(abs(x) > .Machine$integer.max)
+  ) {
+    stop(sprintf("`%s` must be a finite integer vector without NA or fractional values.", name), call. = FALSE)
+  }
+  as.integer(x)
+}
+
+ensure_real_array3 <- function(x, name) {
+  if (is.object(x) || is.logical(x) || !is.numeric(x) || !is.array(x) || length(dim(x)) != 3L) {
+    stop(sprintf("`%s` must be a 3D numeric array.", name), call. = FALSE)
+  }
+  if (is.integer(x)) {
+    storage.mode(x) <- "double"
   }
   x
 }

@@ -318,6 +318,7 @@ dependencies = [
  "so-autodiff",
  "so-core",
  "so-dist",
+ "so-formula",
  "so-infer",
  "so-linalg",
  "so-optim",

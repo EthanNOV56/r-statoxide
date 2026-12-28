@@ -532,6 +532,42 @@ so_sparse_csc_solve_spd_cholesky <- function(nrows, ncols, col_ptr, row_idx, val
   )
 }
 
+#' Exact Sparse Trace `tr(solve(A) %*% B)` via Sparse Cholesky + Takahashi SelInv
+#'
+#' Computes `tr(A^{-1} B)` for a sparse symmetric positive-definite matrix `A`
+#' and symmetric sparse matrix `B` in 0-based CSC format (matching
+#' `Matrix::dgCMatrix@p` and `@i`) via sparse Cholesky factorization and
+#' Takahashi selected inversion (`so-linalg::sparse_spd_trace_ainv_b_with_workspace`).
+#'
+#' @param n Positive integer matrix dimension (`A` and `B` are `n x n`).
+#' @param a_col_ptr Integer vector of length `n + 1` (0-based column pointers for `A`).
+#' @param a_row_idx Integer vector of 0-based row indices for `A`.
+#' @param a_values Numeric vector of nonzero values for `A`.
+#' @param b_col_ptr Integer vector of length `n + 1` (0-based column pointers for `B`).
+#' @param b_row_idx Integer vector of 0-based row indices for `B`.
+#' @param b_values Numeric vector of nonzero values for `B`.
+#' @returns Numeric scalar `tr(A^{-1} B)`.
+#' @export
+so_sparse_spd_trace_ainv_b <- function(
+  n,
+  a_col_ptr,
+  a_row_idx,
+  a_values,
+  b_col_ptr,
+  b_row_idx,
+  b_values
+) {
+  rs_linalg_sparse_spd_trace_ainv_b(
+    ensure_scalar_int(n, "n"),
+    ensure_int_vec(a_col_ptr, "a_col_ptr"),
+    ensure_int_vec(a_row_idx, "a_row_idx"),
+    ensure_real_vec(a_values, "a_values"),
+    ensure_int_vec(b_col_ptr, "b_col_ptr"),
+    ensure_int_vec(b_row_idx, "b_row_idx"),
+    ensure_real_vec(b_values, "b_values")
+  )
+}
+
 #' Multi-Way High-Dimensional Fixed-Effects (HDFE) Demeaning via StatOxide
 #'
 #' Absorbs arbitrary multi-way fixed effects with optional observation weights

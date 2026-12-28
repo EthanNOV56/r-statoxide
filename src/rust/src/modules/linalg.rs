@@ -15,9 +15,10 @@ use so_linalg::{
     factor_equilibrated_qr_mat, generalized_eigenvalues, gram_xtwx, gram_xtx, khatri_rao,
     kronecker, mat_ref_col_major, real_eigenvalues, shrink_off_diagonal_in_place, solve_banded_spd,
     solve_discrete_lyapunov, solve_discrete_sylvester, solve_symmetric_toeplitz_into,
-    symmetric_inverse_or_pinv, woodbury_update, CholeskyJitterPolicy, CholeskySolver,
-    ColPivQrSolver, EquilibratedCholesky, EquilibratedLu, GenSymEig, HdfeSlopeSpec, HdfeSpec,
-    LowRankPlusDiag, LuSolver, Mat, SparseCsc, SvdSolver, SymEigSolver, Workspace,
+    sparse_spd_trace_ainv_b_with_workspace, symmetric_inverse_or_pinv, woodbury_update,
+    CholeskyJitterPolicy, CholeskySolver, ColPivQrSolver, EquilibratedCholesky, EquilibratedLu,
+    GenSymEig, HdfeSlopeSpec, HdfeSpec, LowRankPlusDiag, LuSolver, Mat, SparseCholesky, SparseCsc,
+    SvdSolver, SymEigSolver, Workspace,
 };
 
 use crate::convert::{mat_to_r_matrix, opt_real_vec, so_err, usize_to_i32};
@@ -742,6 +743,32 @@ fn rs_linalg_sparse_csc_solve_spd_cholesky(
     let sp = SparseCsc::from_triplets(nr, nc, &triplets).map_err(so_err)?;
     let sol = sp.solve_spd_cholesky(b_slice).map_err(so_err)?;
     Ok(OwnedRealSexp::try_from_slice(&sol)?.into())
+}
+
+#[savvy]
+fn rs_linalg_sparse_spd_trace_ainv_b(
+    n: i32,
+    a_col_ptr: IntegerSexp,
+    a_row_idx: IntegerSexp,
+    a_values: RealSexp,
+    b_col_ptr: IntegerSexp,
+    b_row_idx: IntegerSexp,
+    b_values: RealSexp,
+) -> savvy::Result<Sexp> {
+    let dim = validate_positive_usize(n, "n")?;
+    let a_vals = validate_finite_real_slice("a_values", a_values.as_slice())?;
+    let b_vals = validate_finite_real_slice("b_values", b_values.as_slice())?;
+    let a_triplets = csc_to_triplets(dim, a_col_ptr.as_slice(), a_row_idx.as_slice(), a_vals)?;
+    let b_triplets = csc_to_triplets(dim, b_col_ptr.as_slice(), b_row_idx.as_slice(), b_vals)?;
+    let a = SparseCsc::from_triplets(dim, dim, &a_triplets).map_err(so_err)?;
+    let b = SparseCsc::from_triplets(dim, dim, &b_triplets).map_err(so_err)?;
+    let chol = SparseCholesky::factor(&a).map_err(so_err)?;
+    let ws_bytes = chol.selinv_workspace_bytes().map_err(so_err)?;
+    let mut ws = Workspace::with_capacity_bytes(ws_bytes)
+        .map_err(so_linalg::map_error)
+        .map_err(so_err)?;
+    let tr = sparse_spd_trace_ainv_b_with_workspace(&chol, &b, &mut ws).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(tr)?.into())
 }
 
 fn parse_hdfe_slope_spec(item: &ListSexp, idx: usize) -> savvy::Result<HdfeSlopeSpec> {

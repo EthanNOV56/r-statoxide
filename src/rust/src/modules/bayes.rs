@@ -13,31 +13,40 @@
     reason = "savvy proc-macro expands flat C-ABI FFI shims with sampler configuration options"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use indexmap::IndexSet;
 use savvy::{
-    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
-    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, TypedSexp,
+    savvy, IntegerSexp, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
 use so_autodiff::Var;
 use so_bayes::{
     bayes_factor, bayesian_linear_regression, bayesian_logistic_regression, bfmi_per_chain,
-    compare_models, ess_bulk, ess_tail, eti, fit_advi, fit_hierarchical_normal, fit_laplace,
-    fit_pathfinder, hdi, hierarchical_normal_model, hierarchical_normal_model_configured,
-    mcse_mean, mcse_sd, psis_loo, psis_smooth_log_weights, r_hat, sample_hmc, sample_mclmc,
-    sample_metropolis, sample_nuts, sample_slice, sample_smc, sample_walnuts, savage_dickey_bf,
-    summarize, waic, AdviConfig, AdviMode, BayesLinearConfig, BayesLogisticConfig,
-    CompiledBayesModel, HierarchicalNormalConfig, HmcConfig, InferenceData, LaplaceConfig,
-    LogDensity, MassMatrixKind, MclmcConfig, MclmcDiagnostics, MetropolisConfig, ModelBuilder,
-    NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult, SliceConfig, SmcConfig,
-    SmcKernel, WaicResult, WalnutsConfig, WeightMethod,
+    compare_models, ess_adjusted_bh_test, ess_adjusted_bh_test_from_draws, ess_bulk, ess_tail, eti,
+    eval_marginal_laplace, fit_advi, fit_hierarchical_normal, fit_laplace, fit_marginal_laplace,
+    fit_pathfinder, hdi, hierarchical_normal_model, hierarchical_normal_model_configured, loo_pit,
+    loo_pit_continuous, loo_pit_discrete, loo_pit_discrete_cdf, mcse_mean, mcse_sd, psis_loo,
+    psis_smooth_log_weights, r_hat, sample_hmc, sample_mclmc, sample_metropolis, sample_nuts,
+    sample_slice, sample_smc, sample_walnuts, savage_dickey_bf, sbc_check, sbc_from_draws,
+    sbc_from_ranks, summarize, waic, AdviConfig, AdviMode, AutoScalePrior, BayesFamily,
+    BayesFormulaConfig, BayesFormulaModel, BayesLinearConfig, BayesLogisticConfig,
+    BhCalibrationConfig, BhCalibrationResult, CalibrationFailure, CompiledBayesModel,
+    HierarchicalNormalConfig, HmcConfig, InferenceData, LaplaceConfig, LogDensity, LooPitConfig,
+    LooPitResult, MassMatrixKind, MclmcConfig, MclmcDiagnostics, MetropolisConfig, ModelBuilder,
+    NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult, RandomEffectsParam,
+    ReferenceMoments, SbcConfig, SbcResult, SliceConfig, SmcConfig, SmcKernel, SparseLaplaceConfig,
+    SparseLaplaceEval, SparseLaplaceResult, TestedMoment, WaicResult, WalnutsConfig, WeightMethod,
 };
+use so_core::{MissingPolicy, OwnedColumn, Table};
+use so_formula::{ArithExpr, Factor, Formula};
 
 use crate::convert::{mat_to_r_matrix, rows_to_r_matrix, so_err, usize_to_i32, vec3_to_r_array};
 use crate::na_bridge::{
-    is_r_na_int, real_matrix_as_mat_ref, validate_binary_f64_sexp, validate_finite_real_slice,
-    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
-    validate_scalar_f64, validate_seed,
+    classify_real, extract_r_table, extract_real_vec_for_policy, is_r_na_int, is_r_na_logical,
+    parse_missing_policy, real_matrix_as_mat_ref, validate_binary_f64_sexp,
+    validate_finite_real_slice, validate_nonneg_usize, validate_nonneg_usize_sexp,
+    validate_positive_usize, validate_scalar_f64, validate_seed, RealSentinel,
 };
 
 fn parse_mass_matrix(name: &str, max_rank: Option<i32>) -> savvy::Result<MassMatrixKind> {
@@ -46,8 +55,11 @@ fn parse_mass_matrix(name: &str, max_rank: Option<i32>) -> savvy::Result<MassMat
         None => 20,
     };
     match name.to_ascii_lowercase().as_str() {
-        "fisher_diag" | "fisher-diag" | "fisherdiag" => Ok(MassMatrixKind::FisherDiag),
-        "low_rank" | "low-rank" | "lowrank" => Ok(MassMatrixKind::LowRank { max_rank: rank }),
+        "fisher_diag" | "fisher-diag" | "fisherdiag" | "fisher" | "fisher_diagonal" => {
+            Ok(MassMatrixKind::FisherDiag)
+        }
+        "low_rank" | "low-rank" | "lowrank" | "fisher_low_rank" | "fisher-low-rank"
+        | "fisherlowrank" => Ok(MassMatrixKind::LowRank { max_rank: rank }),
         "diag" | "diagonal" => Ok(MassMatrixKind::Diagonal),
         "dense" | "full" => Ok(MassMatrixKind::Dense),
         "unit" | "identity" => Ok(MassMatrixKind::Unit),
@@ -794,6 +806,42 @@ impl BayesIdataHandle {
         }
     }
 
+    fn draws_table(&self) -> savvy::Result<Sexp> {
+        let n_chains = self.idata.n_chains;
+        let n_draws = self.idata.n_draws;
+        let n_params = self.idata.param_names.len();
+        let total_rows = n_chains
+            .checked_mul(n_draws)
+            .ok_or_else(|| savvy::Error::new("InferenceData row count overflow"))?;
+
+        for name in &self.idata.param_names {
+            if name == "chain" || name == "draw" {
+                return Err(savvy::Error::new(format!(
+                    "parameter name `{name}` collides with reserved draws table coordinate column `{name}`; rename the parameter or use `so_bayes_draws()` directly"
+                )));
+            }
+        }
+
+        let mut chain_col = Vec::with_capacity(total_rows);
+        let mut draw_col = Vec::with_capacity(total_rows);
+        for c in 0..n_chains {
+            let c1 = usize_to_i32(c + 1);
+            for d in 0..n_draws {
+                chain_col.push(c1);
+                draw_col.push(usize_to_i32(d + 1));
+            }
+        }
+
+        let mut out = OwnedListSexp::new(2 + n_params, true)?;
+        out.set_name_and_value(0, "chain", OwnedIntegerSexp::try_from_slice(&chain_col)?)?;
+        out.set_name_and_value(1, "draw", OwnedIntegerSexp::try_from_slice(&draw_col)?)?;
+        for (p_idx, name) in self.idata.param_names.iter().enumerate() {
+            let slice = self.idata.param_slice_at(p_idx).map_err(so_err)?;
+            out.set_name_and_value(2 + p_idx, name, OwnedRealSexp::try_from_slice(slice)?)?;
+        }
+        Ok(out.into())
+    }
+
     fn diagnostics(&self) -> savvy::Result<Sexp> {
         let mut extras = OwnedListSexp::new(self.extras_num.len(), true)?;
         for (idx, (k, vals)) in self.extras_num.iter().enumerate() {
@@ -898,6 +946,89 @@ impl BayesCompiledModelHandle {
             .sample_posterior_predictive(&idata.idata.unconstrained_draws, s)
             .map_err(so_err)?;
         predictive_to_r(pred)
+    }
+
+    fn eval_pointwise_log_lik(&self, idata: &BayesIdataHandle) -> savvy::Result<Sexp> {
+        let ll = self
+            .model
+            .eval_pointwise_log_lik(&idata.idata.unconstrained_draws)
+            .map_err(so_err)?;
+        vec3_to_r_array(&ll)
+    }
+
+    fn eval_marginal_laplace(
+        &self,
+        theta: RealSexp,
+        theta_indices: IntegerSexp,
+        latent_indices: IntegerSexp,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        max_lm_damping: f64,
+        u_init: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let th = validate_finite_real_slice("theta", theta.as_slice())?;
+        let t_idx = parse_1based_indices(&theta_indices, "theta_indices")?;
+        let u_idx = parse_1based_indices(&latent_indices, "latent_indices")?;
+        let u0 = match u_init {
+            Some(ref r) => Some(validate_finite_real_slice("u_init", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = SparseLaplaceConfig {
+            inner_max_iter: validate_positive_usize(inner_max_iter, "inner_max_iter")?,
+            inner_grad_tol: validate_scalar_f64(inner_grad_tol, "inner_grad_tol")?,
+            max_lm_damping: validate_scalar_f64(max_lm_damping, "max_lm_damping")?,
+            ..SparseLaplaceConfig::default()
+        };
+        let ev = eval_marginal_laplace(
+            self.model.joint_graph(),
+            &t_idx,
+            &u_idx,
+            th,
+            u0.as_deref(),
+            &cfg,
+        )
+        .map_err(so_err)?;
+        sparse_laplace_eval_to_r(ev)
+    }
+
+    fn fit_marginal_laplace(
+        &self,
+        theta_indices: IntegerSexp,
+        latent_indices: IntegerSexp,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        outer_max_iter: i32,
+        outer_grad_tol: f64,
+        compute_outer_hessian: bool,
+        fd_step: f64,
+        max_lm_damping: f64,
+        init_theta: Option<RealSexp>,
+        init_u: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let t_idx = parse_1based_indices(&theta_indices, "theta_indices")?;
+        let u_idx = parse_1based_indices(&latent_indices, "latent_indices")?;
+        let init_th = match init_theta {
+            Some(ref r) => Some(validate_finite_real_slice("init_theta", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let init_u_vec = match init_u {
+            Some(ref r) => Some(validate_finite_real_slice("init_u", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = SparseLaplaceConfig {
+            inner_max_iter: validate_positive_usize(inner_max_iter, "inner_max_iter")?,
+            inner_grad_tol: validate_scalar_f64(inner_grad_tol, "inner_grad_tol")?,
+            outer_max_iter: validate_positive_usize(outer_max_iter, "outer_max_iter")?,
+            outer_grad_tol: validate_scalar_f64(outer_grad_tol, "outer_grad_tol")?,
+            init_theta: init_th,
+            init_u: init_u_vec,
+            compute_outer_hessian,
+            fd_step: validate_scalar_f64(fd_step, "fd_step")?,
+            max_lm_damping: validate_scalar_f64(max_lm_damping, "max_lm_damping")?,
+        };
+        let res =
+            fit_marginal_laplace(self.model.joint_graph(), &t_idx, &u_idx, &cfg).map_err(so_err)?;
+        sparse_laplace_result_to_r(res)
     }
 
     fn sample_nuts(
@@ -2144,6 +2275,60 @@ impl BayesModelHandle {
             seed,
         )
     }
+
+    fn eval_marginal_laplace(
+        &self,
+        theta: RealSexp,
+        theta_indices: IntegerSexp,
+        latent_indices: IntegerSexp,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        max_lm_damping: f64,
+        u_init: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let compiled = self.builder.compile().map_err(so_err)?;
+        let handle = BayesCompiledModelHandle { model: compiled };
+        handle.eval_marginal_laplace(
+            theta,
+            theta_indices,
+            latent_indices,
+            inner_max_iter,
+            inner_grad_tol,
+            max_lm_damping,
+            u_init,
+        )
+    }
+
+    fn fit_marginal_laplace(
+        &self,
+        theta_indices: IntegerSexp,
+        latent_indices: IntegerSexp,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        outer_max_iter: i32,
+        outer_grad_tol: f64,
+        compute_outer_hessian: bool,
+        fd_step: f64,
+        max_lm_damping: f64,
+        init_theta: Option<RealSexp>,
+        init_u: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let compiled = self.builder.compile().map_err(so_err)?;
+        let handle = BayesCompiledModelHandle { model: compiled };
+        handle.fit_marginal_laplace(
+            theta_indices,
+            latent_indices,
+            inner_max_iter,
+            inner_grad_tol,
+            outer_max_iter,
+            outer_grad_tol,
+            compute_outer_hessian,
+            fd_step,
+            max_lm_damping,
+            init_theta,
+            init_u,
+        )
+    }
 }
 
 // =============================================================================
@@ -2532,4 +2717,2482 @@ fn rs_bayes_fit_hierarchical_normal(
         method: "hierarchical_normal".to_owned(),
         extras_num,
     })
+}
+
+// =============================================================================
+// Wave A4b + A4c: Sparse Marginal Laplace, BayesFormulaModel & Calibration Suite
+// =============================================================================
+
+fn parse_bayes_family(name: &str) -> savvy::Result<BayesFamily> {
+    match name.to_ascii_lowercase().as_str() {
+        "gaussian" | "normal" => Ok(BayesFamily::Gaussian),
+        "student_t" | "student-t" | "studentt" | "t" => Ok(BayesFamily::StudentT),
+        "bernoulli" => Ok(BayesFamily::Bernoulli),
+        "binomial" => Ok(BayesFamily::Binomial),
+        "poisson" => Ok(BayesFamily::Poisson),
+        "negative_binomial" | "negative-binomial" | "negbin" | "nb" | "nb2" => {
+            Ok(BayesFamily::NegativeBinomial)
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid Bayes family `{other}` (expected 'gaussian', 'student_t', 'bernoulli', 'binomial', 'poisson', or 'negative_binomial')"
+        ))),
+    }
+}
+
+fn bayes_family_label(family: BayesFamily) -> &'static str {
+    match family {
+        BayesFamily::Gaussian => "gaussian",
+        BayesFamily::StudentT => "student_t",
+        BayesFamily::Bernoulli => "bernoulli",
+        BayesFamily::Binomial => "binomial",
+        BayesFamily::Poisson => "poisson",
+        BayesFamily::NegativeBinomial => "negative_binomial",
+    }
+}
+
+fn parse_random_effects_param(name: &str) -> savvy::Result<RandomEffectsParam> {
+    match name.to_ascii_lowercase().as_str() {
+        "non_centered" | "non-centered" | "noncentered" | "ncp" => {
+            Ok(RandomEffectsParam::NonCentered)
+        }
+        "centered" | "cp" => Ok(RandomEffectsParam::Centered),
+        other => Err(savvy::Error::new(format!(
+            "invalid random_effects_param `{other}` (expected 'non_centered' or 'centered')"
+        ))),
+    }
+}
+
+fn random_effects_param_label(param: RandomEffectsParam) -> &'static str {
+    match param {
+        RandomEffectsParam::NonCentered => "non_centered",
+        RandomEffectsParam::Centered => "centered",
+    }
+}
+
+fn parse_auto_scale_prior(name: &str) -> savvy::Result<AutoScalePrior> {
+    match name.to_ascii_lowercase().as_str() {
+        "exponential" | "exp" => Ok(AutoScalePrior::Exponential),
+        "half_normal" | "half-normal" | "halfnormal" => Ok(AutoScalePrior::HalfNormal),
+        "half_cauchy" | "half-cauchy" | "halfcauchy" => Ok(AutoScalePrior::HalfCauchy),
+        other => Err(savvy::Error::new(format!(
+            "invalid scale_prior `{other}` (expected 'exponential', 'half_normal', or 'half_cauchy')"
+        ))),
+    }
+}
+
+fn parse_1based_indices(sexp: &IntegerSexp, name: &str) -> savvy::Result<Vec<usize>> {
+    let raw = sexp.as_slice();
+    let mut out = Vec::with_capacity(raw.len());
+    for (pos, &v) in raw.iter().enumerate() {
+        if is_r_na_int(v) {
+            return Err(savvy::Error::new(format!(
+                "`{name}` contains NA_integer_ at 1-based position {}",
+                pos + 1
+            )));
+        }
+        if v <= 0 {
+            return Err(savvy::Error::new(format!(
+                "`{name}` must contain positive 1-based integers (>= 1), got {v} at 1-based position {}",
+                pos + 1
+            )));
+        }
+        let idx = usize::try_from(v - 1).map_err(|_| {
+            savvy::Error::new(format!(
+                "`{name}` index {v} out of range at 1-based position {}",
+                pos + 1
+            ))
+        })?;
+        out.push(idx);
+    }
+    Ok(out)
+}
+
+fn usize_indices_to_1based_r(indices: &[usize]) -> savvy::Result<OwnedIntegerSexp> {
+    let vals: Vec<i32> = indices.iter().map(|&idx| usize_to_i32(idx + 1)).collect();
+    OwnedIntegerSexp::try_from_slice(&vals)
+}
+
+fn row_major_to_r_matrix(vals: &[f64], nrows: usize, ncols: usize) -> savvy::Result<Sexp> {
+    if vals.len() != nrows * ncols {
+        return Err(savvy::Error::new(format!(
+            "row-major matrix buffer length ({}) does not match {} x {}",
+            vals.len(),
+            nrows,
+            ncols
+        )));
+    }
+    let mut out = OwnedRealSexp::new(nrows * ncols)?;
+    {
+        let buf = out.as_mut_slice();
+        for j in 0..ncols {
+            for i in 0..nrows {
+                buf[j * nrows + i] = vals[i * ncols + j];
+            }
+        }
+    }
+    out.set_dim(&[nrows, ncols])?;
+    Ok(out.into())
+}
+
+fn extract_3d_real_array(arr: &RealSexp, name: &str) -> savvy::Result<Vec<Vec<Vec<f64>>>> {
+    let dim = arr.get_dim().ok_or_else(|| {
+        savvy::Error::new(format!("`{name}` must be a 3D numeric array [d1, d2, d3]"))
+    })?;
+    if dim.len() != 3 {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a 3D numeric array, got {}D",
+            dim.len()
+        )));
+    }
+    let d0 = validate_positive_usize(dim[0], &format!("{name} dim[1]"))?;
+    let d1 = validate_positive_usize(dim[1], &format!("{name} dim[2]"))?;
+    let d2 = validate_positive_usize(dim[2], &format!("{name} dim[3]"))?;
+    let slice = validate_finite_real_slice(name, arr.as_slice())?;
+    let mut out = vec![vec![vec![0.0_f64; d2]; d1]; d0];
+    for k in 0..d2 {
+        for j in 0..d1 {
+            for i in 0..d0 {
+                out[i][j][k] = slice[i + d0 * (j + d1 * k)];
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn extract_2d_real_rows(mat: &RealSexp, name: &str) -> savvy::Result<Vec<Vec<f64>>> {
+    let m = real_matrix_as_mat_ref(mat, name)?;
+    let nr = m.nrows();
+    let nc = m.ncols();
+    let mut out = Vec::with_capacity(nr);
+    for i in 0..nr {
+        let mut row = Vec::with_capacity(nc);
+        for j in 0..nc {
+            row.push(m[(i, j)]);
+        }
+        out.push(row);
+    }
+    Ok(out)
+}
+
+fn extract_2d_nonneg_usize_matrix(ranks: Sexp, name: &str) -> savvy::Result<Vec<Vec<usize>>> {
+    match ranks.into_typed() {
+        TypedSexp::Integer(iv) => {
+            let dim = iv.get_dim().ok_or_else(|| {
+                savvy::Error::new(format!(
+                    "`{name}` must be a 2D integer matrix [n_sims, n_params]"
+                ))
+            })?;
+            if dim.len() != 2 {
+                return Err(savvy::Error::new(format!(
+                    "`{name}` must be a 2D matrix, got {}D",
+                    dim.len()
+                )));
+            }
+            let nr = validate_positive_usize(dim[0], &format!("{name} nrow"))?;
+            let nc = validate_positive_usize(dim[1], &format!("{name} ncol"))?;
+            let raw = iv.as_slice();
+            let mut out = vec![vec![0usize; nc]; nr];
+            for j in 0..nc {
+                for i in 0..nr {
+                    let v = raw[j * nr + i];
+                    if is_r_na_int(v) {
+                        return Err(savvy::Error::new(format!(
+                            "`{name}` contains NA_integer_ at row {}, col {}",
+                            i + 1,
+                            j + 1
+                        )));
+                    }
+                    if v < 0 {
+                        return Err(savvy::Error::new(format!(
+                            "`{name}` must be non-negative; got {v} at row {}, col {}",
+                            i + 1,
+                            j + 1
+                        )));
+                    }
+                    out[i][j] = usize::try_from(v).unwrap_or(0);
+                }
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(rv) => {
+            let dim = rv.get_dim().ok_or_else(|| {
+                savvy::Error::new(format!(
+                    "`{name}` must be a 2D numeric matrix [n_sims, n_params]"
+                ))
+            })?;
+            if dim.len() != 2 {
+                return Err(savvy::Error::new(format!(
+                    "`{name}` must be a 2D matrix, got {}D",
+                    dim.len()
+                )));
+            }
+            let nr = validate_positive_usize(dim[0], &format!("{name} nrow"))?;
+            let nc = validate_positive_usize(dim[1], &format!("{name} ncol"))?;
+            let slice = validate_finite_real_slice(name, rv.as_slice())?;
+            let mut out = vec![vec![0usize; nc]; nr];
+            for j in 0..nc {
+                for i in 0..nr {
+                    let v = slice[j * nr + i];
+                    if v < 0.0 || v.fract() != 0.0 || v > (i32::MAX as f64) {
+                        return Err(savvy::Error::new(format!(
+                            "`{name}` must contain non-negative integer values; got {v} at row {}, col {}",
+                            i + 1,
+                            j + 1
+                        )));
+                    }
+                    out[i][j] = v as usize;
+                }
+            }
+            Ok(out)
+        }
+        other => {
+            let ty = Sexp(other.into()).get_human_readable_type_name();
+            Err(savvy::Error::new(format!(
+                "`{name}` must be a 2D integer or integer-valued numeric matrix, got `{ty}`"
+            )))
+        }
+    }
+}
+
+fn parse_opt_param_names(
+    names: Option<StringSexp>,
+    arg: &str,
+) -> savvy::Result<Option<Vec<String>>> {
+    match names {
+        None => Ok(None),
+        Some(sv) => {
+            let mut out = Vec::with_capacity(sv.len());
+            for (idx, s) in sv.iter().enumerate() {
+                if s.is_na() {
+                    return Err(savvy::Error::new(format!(
+                        "`{arg}` contains NA_character_ at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(s.to_owned());
+            }
+            Ok(Some(out))
+        }
+    }
+}
+
+fn sparse_laplace_eval_to_r(ev: SparseLaplaceEval) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(10, true)?;
+    out.set_name_and_value(0, "theta", OwnedRealSexp::try_from_slice(&ev.theta)?)?;
+    out.set_name_and_value(1, "u_hat", OwnedRealSexp::try_from_slice(&ev.u_hat)?)?;
+    out.set_name_and_value(
+        2,
+        "joint_logp",
+        OwnedRealSexp::try_from_scalar(ev.joint_logp)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "log_det_h_uu",
+        OwnedRealSexp::try_from_scalar(ev.log_det_h_uu)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "marginal_logp",
+        OwnedRealSexp::try_from_scalar(ev.marginal_logp)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "grad_theta",
+        OwnedRealSexp::try_from_slice(&ev.grad_theta)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "inner_grad_inf_norm",
+        OwnedRealSexp::try_from_scalar(ev.inner_grad_inf_norm)?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "inner_iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(ev.inner_iterations))?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "n_colors",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(ev.n_colors))?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "nnz_h_uu_lower",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(ev.nnz_h_uu_lower))?,
+    )?;
+    Ok(out.into())
+}
+
+fn sparse_laplace_result_to_r(res: SparseLaplaceResult) -> savvy::Result<Sexp> {
+    let d_theta = res.theta_hat.len();
+    let mut out = OwnedListSexp::new(16, true)?;
+    out.set_name_and_value(
+        0,
+        "theta_hat",
+        OwnedRealSexp::try_from_slice(&res.theta_hat)?,
+    )?;
+    out.set_name_and_value(1, "u_hat", OwnedRealSexp::try_from_slice(&res.u_hat)?)?;
+    out.set_name_and_value(
+        2,
+        "joint_logp",
+        OwnedRealSexp::try_from_scalar(res.joint_logp)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "log_det_h_uu",
+        OwnedRealSexp::try_from_scalar(res.log_det_h_uu)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "marginal_logp",
+        OwnedRealSexp::try_from_scalar(res.marginal_logp)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "grad_theta",
+        OwnedRealSexp::try_from_slice(&res.grad_theta)?,
+    )?;
+    match res.outer_hessian_row_major {
+        Some(ref h) => out.set_name_and_value(
+            6,
+            "outer_hessian",
+            row_major_to_r_matrix(h, d_theta, d_theta)?,
+        )?,
+        None => out.set_name_and_value(6, "outer_hessian", NullSexp)?,
+    }
+    match res.theta_cov_row_major {
+        Some(ref c) => {
+            out.set_name_and_value(7, "theta_cov", row_major_to_r_matrix(c, d_theta, d_theta)?)?
+        }
+        None => out.set_name_and_value(7, "theta_cov", NullSexp)?,
+    }
+    match res.theta_se {
+        Some(ref se) => {
+            out.set_name_and_value(8, "theta_se", OwnedRealSexp::try_from_slice(se)?)?
+        }
+        None => out.set_name_and_value(8, "theta_se", NullSexp)?,
+    }
+    out.set_name_and_value(
+        9,
+        "u_conditional_var",
+        OwnedRealSexp::try_from_slice(&res.u_conditional_var)?,
+    )?;
+    match res.u_marginal_var {
+        Some(ref v) => {
+            out.set_name_and_value(10, "u_marginal_var", OwnedRealSexp::try_from_slice(v)?)?
+        }
+        None => out.set_name_and_value(10, "u_marginal_var", NullSexp)?,
+    }
+    out.set_name_and_value(
+        11,
+        "outer_iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.outer_iterations))?,
+    )?;
+    out.set_name_and_value(
+        12,
+        "outer_converged",
+        OwnedLogicalSexp::try_from_scalar(res.outer_converged)?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "n_colors",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_colors))?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "nnz_h_uu_lower",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.nnz_h_uu_lower))?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "nnz_chol_l",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.nnz_chol_l))?,
+    )?;
+    Ok(out.into())
+}
+
+fn sbc_result_to_r(res: SbcResult) -> savvy::Result<Sexp> {
+    let mut params = OwnedListSexp::new(res.params.len(), true)?;
+    for (idx, p) in res.params.into_iter().enumerate() {
+        let ranks_i32: Vec<i32> = p.ranks.iter().map(|&r| usize_to_i32(r)).collect();
+        let mut entry = OwnedListSexp::new(15, true)?;
+        entry.set_name_and_value(0, "name", OwnedStringSexp::try_from_scalar(&p.name)?)?;
+        entry.set_name_and_value(1, "ranks", OwnedIntegerSexp::try_from_slice(&ranks_i32)?)?;
+        entry.set_name_and_value(2, "grid", OwnedRealSexp::try_from_slice(&p.grid)?)?;
+        entry.set_name_and_value(3, "ecdf_diff", OwnedRealSexp::try_from_slice(&p.ecdf_diff)?)?;
+        entry.set_name_and_value(
+            4,
+            "envelope_lower",
+            OwnedRealSexp::try_from_slice(&p.envelope_lower)?,
+        )?;
+        entry.set_name_and_value(
+            5,
+            "envelope_upper",
+            OwnedRealSexp::try_from_slice(&p.envelope_upper)?,
+        )?;
+        entry.set_name_and_value(6, "gamma", OwnedRealSexp::try_from_scalar(p.gamma)?)?;
+        entry.set_name_and_value(7, "gamma_obs", OwnedRealSexp::try_from_scalar(p.gamma_obs)?)?;
+        entry.set_name_and_value(
+            8,
+            "ecdf_p_value",
+            OwnedRealSexp::try_from_scalar(p.ecdf_p_value)?,
+        )?;
+        entry.set_name_and_value(
+            9,
+            "pass_simultaneous_envelope",
+            OwnedLogicalSexp::try_from_scalar(p.pass_simultaneous_envelope)?,
+        )?;
+        entry.set_name_and_value(
+            10,
+            "chi2_stat",
+            OwnedRealSexp::try_from_scalar(p.chi2_stat)?,
+        )?;
+        entry.set_name_and_value(
+            11,
+            "chi2_df",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(p.chi2_df))?,
+        )?;
+        entry.set_name_and_value(
+            12,
+            "chi2_p_value",
+            OwnedRealSexp::try_from_scalar(p.chi2_p_value)?,
+        )?;
+        entry.set_name_and_value(13, "ks_stat", OwnedRealSexp::try_from_scalar(p.ks_stat)?)?;
+        entry.set_name_and_value(
+            14,
+            "ks_p_value",
+            OwnedRealSexp::try_from_scalar(p.ks_p_value)?,
+        )?;
+        params.set_name_and_value(idx, &p.name, entry)?;
+    }
+
+    let mut out = OwnedListSexp::new(7, true)?;
+    out.set_name_and_value(
+        0,
+        "n_sims",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_sims))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "max_rank",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.max_rank))?,
+    )?;
+    out.set_name_and_value(2, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    out.set_name_and_value(3, "params", params)?;
+    out.set_name_and_value(
+        4,
+        "min_p_value",
+        OwnedRealSexp::try_from_scalar(res.min_p_value)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "pass_simultaneous_envelope",
+        OwnedLogicalSexp::try_from_scalar(res.pass_simultaneous_envelope)?,
+    )?;
+    out.set_name_and_value(6, "passed", OwnedLogicalSexp::try_from_scalar(res.passed)?)?;
+    Ok(out.into())
+}
+
+fn loo_pit_result_to_r(res: LooPitResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(13, true)?;
+    out.set_name_and_value(0, "u_values", OwnedRealSexp::try_from_slice(&res.u_values)?)?;
+    out.set_name_and_value(1, "pareto_k", OwnedRealSexp::try_from_slice(&res.pareto_k)?)?;
+    out.set_name_and_value(
+        2,
+        "n_high_pareto_k",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_high_pareto_k))?,
+    )?;
+    out.set_name_and_value(3, "grid", OwnedRealSexp::try_from_slice(&res.grid)?)?;
+    out.set_name_and_value(
+        4,
+        "ecdf_diff",
+        OwnedRealSexp::try_from_slice(&res.ecdf_diff)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "envelope_lower",
+        OwnedRealSexp::try_from_slice(&res.envelope_lower)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "envelope_upper",
+        OwnedRealSexp::try_from_slice(&res.envelope_upper)?,
+    )?;
+    out.set_name_and_value(7, "gamma", OwnedRealSexp::try_from_scalar(res.gamma)?)?;
+    out.set_name_and_value(
+        8,
+        "gamma_obs",
+        OwnedRealSexp::try_from_scalar(res.gamma_obs)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "ecdf_p_value",
+        OwnedRealSexp::try_from_scalar(res.ecdf_p_value)?,
+    )?;
+    out.set_name_and_value(
+        10,
+        "pass_simultaneous_envelope",
+        OwnedLogicalSexp::try_from_scalar(res.pass_simultaneous_envelope)?,
+    )?;
+    out.set_name_and_value(11, "ks_stat", OwnedRealSexp::try_from_scalar(res.ks_stat)?)?;
+    out.set_name_and_value(
+        12,
+        "ks_p_value",
+        OwnedRealSexp::try_from_scalar(res.ks_p_value)?,
+    )?;
+    Ok(out.into())
+}
+
+fn bh_calibration_result_to_r(res: BhCalibrationResult) -> savvy::Result<Sexp> {
+    let names: Vec<String> = res.params.iter().map(|p| p.name.clone()).collect();
+    let mean: Vec<f64> = res.params.iter().map(|p| p.mean).collect();
+    let sd: Vec<f64> = res.params.iter().map(|p| p.sd).collect();
+    let ref_mean: Vec<f64> = res.params.iter().map(|p| p.ref_mean).collect();
+    let ref_sd: Vec<f64> = res.params.iter().map(|p| p.ref_sd).collect();
+    let r_hat_v: Vec<f64> = res.params.iter().map(|p| p.r_hat).collect();
+    let ess_bulk_v: Vec<f64> = res.params.iter().map(|p| p.ess_bulk).collect();
+    let z_mean: Vec<f64> = res.params.iter().map(|p| p.z_mean).collect();
+    let z_m2: Vec<f64> = res.params.iter().map(|p| p.z_second_moment).collect();
+    let p_mean: Vec<f64> = res.params.iter().map(|p| p.p_mean).collect();
+    let p_m2: Vec<f64> = res.params.iter().map(|p| p.p_second_moment).collect();
+    let bh_p_mean: Vec<f64> = res.params.iter().map(|p| p.bh_p_mean).collect();
+    let bh_p_m2: Vec<f64> = res.params.iter().map(|p| p.bh_p_second_moment).collect();
+    let mean_rej: Vec<bool> = res.params.iter().map(|p| p.mean_rejected).collect();
+    let m2_rej: Vec<bool> = res
+        .params
+        .iter()
+        .map(|p| p.second_moment_rejected)
+        .collect();
+
+    let mut params_cols = OwnedListSexp::new(15, true)?;
+    params_cols.set_name_and_value(0, "name", OwnedStringSexp::try_from_slice(&names)?)?;
+    params_cols.set_name_and_value(1, "mean", OwnedRealSexp::try_from_slice(&mean)?)?;
+    params_cols.set_name_and_value(2, "sd", OwnedRealSexp::try_from_slice(&sd)?)?;
+    params_cols.set_name_and_value(3, "ref_mean", OwnedRealSexp::try_from_slice(&ref_mean)?)?;
+    params_cols.set_name_and_value(4, "ref_sd", OwnedRealSexp::try_from_slice(&ref_sd)?)?;
+    params_cols.set_name_and_value(5, "r_hat", OwnedRealSexp::try_from_slice(&r_hat_v)?)?;
+    params_cols.set_name_and_value(6, "ess_bulk", OwnedRealSexp::try_from_slice(&ess_bulk_v)?)?;
+    params_cols.set_name_and_value(7, "z_mean", OwnedRealSexp::try_from_slice(&z_mean)?)?;
+    params_cols.set_name_and_value(8, "z_second_moment", OwnedRealSexp::try_from_slice(&z_m2)?)?;
+    params_cols.set_name_and_value(9, "p_mean", OwnedRealSexp::try_from_slice(&p_mean)?)?;
+    params_cols.set_name_and_value(10, "p_second_moment", OwnedRealSexp::try_from_slice(&p_m2)?)?;
+    params_cols.set_name_and_value(11, "bh_p_mean", OwnedRealSexp::try_from_slice(&bh_p_mean)?)?;
+    params_cols.set_name_and_value(
+        12,
+        "bh_p_second_moment",
+        OwnedRealSexp::try_from_slice(&bh_p_m2)?,
+    )?;
+    params_cols.set_name_and_value(
+        13,
+        "mean_rejected",
+        OwnedLogicalSexp::try_from_slice(&mean_rej)?,
+    )?;
+    params_cols.set_name_and_value(
+        14,
+        "second_moment_rejected",
+        OwnedLogicalSexp::try_from_slice(&m2_rej)?,
+    )?;
+
+    let mut failures = OwnedListSexp::new(res.failures.len(), false)?;
+    for (idx, f) in res.failures.into_iter().enumerate() {
+        let entry = match f {
+            CalibrationFailure::RhatExceeded {
+                param,
+                r_hat,
+                max_r_hat,
+            } => {
+                let mut e = OwnedListSexp::new(4, true)?;
+                e.set_name_and_value(
+                    0,
+                    "kind",
+                    OwnedStringSexp::try_from_scalar("rhat_exceeded")?,
+                )?;
+                e.set_name_and_value(1, "param", OwnedStringSexp::try_from_scalar(&param)?)?;
+                e.set_name_and_value(2, "r_hat", OwnedRealSexp::try_from_scalar(r_hat)?)?;
+                e.set_name_and_value(3, "max_r_hat", OwnedRealSexp::try_from_scalar(max_r_hat)?)?;
+                e
+            }
+            CalibrationFailure::InsufficientEss {
+                param,
+                ess_bulk,
+                min_ess,
+            } => {
+                let mut e = OwnedListSexp::new(4, true)?;
+                e.set_name_and_value(
+                    0,
+                    "kind",
+                    OwnedStringSexp::try_from_scalar("insufficient_ess")?,
+                )?;
+                e.set_name_and_value(1, "param", OwnedStringSexp::try_from_scalar(&param)?)?;
+                e.set_name_and_value(2, "ess_bulk", OwnedRealSexp::try_from_scalar(ess_bulk)?)?;
+                e.set_name_and_value(3, "min_ess", OwnedRealSexp::try_from_scalar(min_ess)?)?;
+                e
+            }
+            CalibrationFailure::BhRejected {
+                param,
+                moment,
+                z_score,
+                bh_p_value,
+                q,
+            } => {
+                let moment_lbl = match moment {
+                    TestedMoment::Mean => "mean",
+                    TestedMoment::SecondMoment => "second_moment",
+                };
+                let mut e = OwnedListSexp::new(6, true)?;
+                e.set_name_and_value(0, "kind", OwnedStringSexp::try_from_scalar("bh_rejected")?)?;
+                e.set_name_and_value(1, "param", OwnedStringSexp::try_from_scalar(&param)?)?;
+                e.set_name_and_value(2, "moment", OwnedStringSexp::try_from_scalar(moment_lbl)?)?;
+                e.set_name_and_value(3, "z_score", OwnedRealSexp::try_from_scalar(z_score)?)?;
+                e.set_name_and_value(4, "bh_p_value", OwnedRealSexp::try_from_scalar(bh_p_value)?)?;
+                e.set_name_and_value(5, "q", OwnedRealSexp::try_from_scalar(q)?)?;
+                e
+            }
+        };
+        failures.set_value(idx, entry)?;
+    }
+
+    let mut out = OwnedListSexp::new(13, true)?;
+    out.set_name_and_value(0, "q", OwnedRealSexp::try_from_scalar(res.q)?)?;
+    out.set_name_and_value(1, "params", params_cols)?;
+    out.set_name_and_value(2, "z_scores", OwnedRealSexp::try_from_slice(&res.z_scores)?)?;
+    out.set_name_and_value(3, "p_values", OwnedRealSexp::try_from_slice(&res.p_values)?)?;
+    out.set_name_and_value(
+        4,
+        "bh_adjusted_p_values",
+        OwnedRealSexp::try_from_slice(&res.bh_adjusted_p_values)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "bh_rejected",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.bh_rejected))?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "max_r_hat",
+        OwnedRealSexp::try_from_scalar(res.max_r_hat)?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "min_ess_bulk",
+        OwnedRealSexp::try_from_scalar(res.min_ess_bulk)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "r_hat_passed",
+        OwnedLogicalSexp::try_from_scalar(res.r_hat_passed)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "ess_passed",
+        OwnedLogicalSexp::try_from_scalar(res.ess_passed)?,
+    )?;
+    out.set_name_and_value(
+        10,
+        "bh_passed",
+        OwnedLogicalSexp::try_from_scalar(res.bh_passed)?,
+    )?;
+    out.set_name_and_value(11, "passed", OwnedLogicalSexp::try_from_scalar(res.passed)?)?;
+    out.set_name_and_value(12, "failures", failures)?;
+    Ok(out.into())
+}
+
+fn reject_unsupported_column_class(
+    class_attr: Option<Sexp>,
+    col_name: &str,
+    allow_factor: bool,
+) -> savvy::Result<()> {
+    let Some(cls_sexp) = class_attr else {
+        return Ok(());
+    };
+    if let Ok(cls_strs) = StringSexp::try_from(cls_sexp) {
+        let classes: Vec<&str> = cls_strs.iter().collect();
+        if allow_factor
+            && !classes.is_empty()
+            && classes.iter().all(|&c| c == "factor" || c == "ordered")
+        {
+            return Ok(());
+        }
+        return Err(savvy::Error::new(format!(
+            "column `{col_name}` has unsupported S3 class ({}); convert explicitly to an unclassed atomic vector",
+            classes.join(", ")
+        )));
+    }
+    Err(savvy::Error::new(format!(
+        "column `{col_name}` has an unsupported non-character `class` attribute"
+    )))
+}
+
+fn reject_multidim_column(dim_attr: Option<Sexp>, col_name: &str) -> savvy::Result<()> {
+    let Some(dim_sexp) = dim_attr else {
+        return Ok(());
+    };
+    if let Ok(dims) = IntegerSexp::try_from(dim_sexp) {
+        if dims.len() > 1 {
+            return Err(savvy::Error::new(format!(
+                "column `{col_name}` must be a 1D vector, got a {}D array",
+                dims.len()
+            )));
+        }
+        return Ok(());
+    }
+    Err(savvy::Error::new(format!(
+        "column `{col_name}` has an invalid `dim` attribute"
+    )))
+}
+
+fn collect_bayes_formula_vars(parsed: &Formula, trials_col: Option<&str>) -> IndexSet<String> {
+    let mut vars = IndexSet::new();
+    if let Some(ref lhs) = parsed.lhs {
+        lhs.referenced_vars(&mut vars);
+    }
+    for term in &parsed.terms {
+        term.referenced_vars(&mut vars);
+    }
+    for re in &parsed.random_effects {
+        for g in &re.group_vars {
+            vars.insert(g.clone());
+        }
+        for t in &re.terms {
+            t.referenced_vars(&mut vars);
+        }
+    }
+    for off in &parsed.offsets {
+        off.referenced_vars(&mut vars);
+    }
+    for fe in &parsed.fe_terms {
+        fe.referenced_vars(&mut vars);
+    }
+    if let Some(ref iv) = parsed.iv {
+        for t in &iv.endog {
+            t.referenced_vars(&mut vars);
+        }
+        for t in &iv.instruments {
+            t.referenced_vars(&mut vars);
+        }
+    }
+    if let Some(tc) = trials_col {
+        vars.insert(tc.to_owned());
+    }
+    vars
+}
+
+/// Scan the unexpanded main RHS of `raw` (between top-level `~` and any top-level `|`,
+/// skipping backticks and string literals) for `i(...)` and `sunab(...)` call spans,
+/// matching `so-formula`'s `collect_ast_dot_excluded_vars` (`factor_var` only for `i(...)`,
+/// `cohort_var` & `period_var` for `sunab(...)`).
+fn collect_raw_main_rhs_indicator_sunab_excluded(raw: &str, excluded: &mut IndexSet<String>) {
+    let bytes = raw.as_bytes();
+    let len = bytes.len();
+
+    // Locate main RHS slice: after first top-level `~`, stopping at first top-level `|`.
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut rhs_start = 0usize;
+    let mut found_tilde = false;
+    let mut rhs_end = len;
+
+    while i < len {
+        let b = bytes[i];
+        if b == b'`' {
+            i += 1;
+            while i < len && bytes[i] != b'`' {
+                i += 1;
+            }
+            if i < len {
+                i += 1;
+            }
+        } else if b == b'"' || b == b'\'' {
+            let quote = b;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+        } else if b == b'(' {
+            depth += 1;
+            i += 1;
+        } else if b == b')' {
+            depth = depth.saturating_sub(1);
+            i += 1;
+        } else if depth == 0 && b == b'~' && !found_tilde {
+            found_tilde = true;
+            rhs_start = i + 1;
+            i += 1;
+        } else if depth == 0 && b == b'|' && found_tilde {
+            rhs_end = i;
+            break;
+        } else {
+            i += 1;
+        }
+    }
+
+    let rhs = &raw[rhs_start..rhs_end];
+    let rbytes = rhs.as_bytes();
+    let rlen = rbytes.len();
+    let mut pos = 0usize;
+
+    while pos < rlen {
+        let b = rbytes[pos];
+        if b == b'`' {
+            pos += 1;
+            while pos < rlen && rbytes[pos] != b'`' {
+                pos += 1;
+            }
+            if pos < rlen {
+                pos += 1;
+            }
+        } else if b == b'"' || b == b'\'' {
+            let quote = b;
+            pos += 1;
+            while pos < rlen {
+                if rbytes[pos] == b'\\' && pos + 1 < rlen {
+                    pos += 2;
+                    continue;
+                }
+                if rbytes[pos] == quote {
+                    pos += 1;
+                    break;
+                }
+                pos += 1;
+            }
+        } else if b.is_ascii_alphabetic() || b == b'_' {
+            let tok_start = pos;
+            pos += 1;
+            while pos < rlen
+                && (rbytes[pos].is_ascii_alphanumeric()
+                    || rbytes[pos] == b'_'
+                    || rbytes[pos] == b'.')
+            {
+                pos += 1;
+            }
+            let ident = &rhs[tok_start..pos];
+            if ident == "i" || ident == "sunab" {
+                let mut scan = pos;
+                while scan < rlen && rbytes[scan].is_ascii_whitespace() {
+                    scan += 1;
+                }
+                if scan < rlen && rbytes[scan] == b'(' {
+                    let mut pdepth = 1usize;
+                    scan += 1;
+                    while scan < rlen && pdepth > 0 {
+                        let cb = rbytes[scan];
+                        if cb == b'`' {
+                            scan += 1;
+                            while scan < rlen && rbytes[scan] != b'`' {
+                                scan += 1;
+                            }
+                            if scan < rlen {
+                                scan += 1;
+                            }
+                        } else if cb == b'"' || cb == b'\'' {
+                            let q = cb;
+                            scan += 1;
+                            while scan < rlen {
+                                if rbytes[scan] == b'\\' && scan + 1 < rlen {
+                                    scan += 2;
+                                    continue;
+                                }
+                                if rbytes[scan] == q {
+                                    scan += 1;
+                                    break;
+                                }
+                                scan += 1;
+                            }
+                        } else if cb == b'(' {
+                            pdepth += 1;
+                            scan += 1;
+                        } else if cb == b')' {
+                            pdepth -= 1;
+                            scan += 1;
+                        } else {
+                            scan += 1;
+                        }
+                    }
+                    if pdepth == 0 {
+                        let call_span = &rhs[tok_start..scan];
+                        if let Ok(sub) = Formula::parse(&format!("~ {call_span}")) {
+                            for term in &sub.terms {
+                                for f in &term.factors {
+                                    match f {
+                                        Factor::Indicator(spec) => {
+                                            excluded.insert(spec.factor_var.clone());
+                                        }
+                                        Factor::SunAb(spec) => {
+                                            excluded.insert(spec.cohort_var.clone());
+                                            excluded.insert(spec.period_var.clone());
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                        pos = scan;
+                    }
+                }
+            }
+        } else {
+            pos += 1;
+        }
+    }
+}
+
+/// Collect the exact variable set excluded from `.` wildcard expansion, matching `so-formula`
+/// (`lhs`, `fe_terms`, `iv`, `random_effects` `group_vars`, `offsets`, `SunAb`/`Indicator`
+/// factor columns in the unexpanded main RHS, and Binomial `binomial_trials_col`).
+fn collect_dot_excluded_bayes_vars(parsed: &Formula, trials_col: Option<&str>) -> IndexSet<String> {
+    let mut excluded = IndexSet::new();
+    if let Some(ref lhs) = parsed.lhs {
+        lhs.referenced_vars(&mut excluded);
+    }
+    collect_raw_main_rhs_indicator_sunab_excluded(&parsed.raw, &mut excluded);
+    for term in &parsed.terms {
+        for f in &term.factors {
+            match f {
+                Factor::SunAb(spec) => {
+                    excluded.insert(spec.cohort_var.clone());
+                    excluded.insert(spec.period_var.clone());
+                }
+                Factor::Indicator(spec) => {
+                    excluded.insert(spec.factor_var.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+    for fe in &parsed.fe_terms {
+        fe.referenced_vars(&mut excluded);
+    }
+    if let Some(ref iv) = parsed.iv {
+        for t in &iv.endog {
+            t.referenced_vars(&mut excluded);
+        }
+        for t in &iv.instruments {
+            t.referenced_vars(&mut excluded);
+        }
+    }
+    for re in &parsed.random_effects {
+        for g in &re.group_vars {
+            excluded.insert(g.clone());
+        }
+    }
+    for off in &parsed.offsets {
+        off.referenced_vars(&mut excluded);
+    }
+    if let Some(tc) = trials_col {
+        excluded.insert(tc.to_owned());
+    }
+    excluded
+}
+
+/// Replace standalone `.` wildcard tokens in a formula string outside backticks, string literals,
+/// numeric literals (`.5`, `1.5`), and dotted identifiers (`x.1`, `.x`) with `replacement`.
+fn substitute_standalone_dot_token(src: &str, replacement: &str) -> String {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + replacement.len());
+    let mut i = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        if b == b'`' {
+            let start = i;
+            i += 1;
+            while i < len && bytes[i] != b'`' {
+                i += 1;
+            }
+            if i < len {
+                i += 1;
+            }
+            out.push_str(&src[start..i]);
+        } else if b == b'"' || b == b'\'' {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.push_str(&src[start..i]);
+        } else if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'.')
+            {
+                i += 1;
+            }
+            out.push_str(&src[start..i]);
+        } else if b.is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < len && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < len && bytes[i] == b'.' {
+                i += 1;
+                while i < len && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            if i < len && (bytes[i] == b'e' || bytes[i] == b'E') {
+                let exp_start = i;
+                i += 1;
+                if i < len && (bytes[i] == b'+' || bytes[i] == b'-') {
+                    i += 1;
+                }
+                if i < len && bytes[i].is_ascii_digit() {
+                    while i < len && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                } else {
+                    i = exp_start;
+                }
+            }
+            out.push_str(&src[start..i]);
+        } else if b == b'.' {
+            let next = bytes.get(i + 1).copied();
+            if next.is_some_and(|nb| nb.is_ascii_digit()) {
+                let start = i;
+                i += 1;
+                while i < len && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i < len && (bytes[i] == b'e' || bytes[i] == b'E') {
+                    let exp_start = i;
+                    i += 1;
+                    if i < len && (bytes[i] == b'+' || bytes[i] == b'-') {
+                        i += 1;
+                    }
+                    if i < len && bytes[i].is_ascii_digit() {
+                        while i < len && bytes[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    } else {
+                        i = exp_start;
+                    }
+                }
+                out.push_str(&src[start..i]);
+            } else if next.is_some_and(|nb| nb.is_ascii_alphabetic() || nb == b'_' || nb == b'.') {
+                let start = i;
+                i += 1;
+                while i < len
+                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'.')
+                {
+                    i += 1;
+                }
+                out.push_str(&src[start..i]);
+            } else {
+                out.push_str(replacement);
+                i += 1;
+            }
+        } else if let Some(ch) = src[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    out
+}
+
+/// Resolve the exact post-subtraction referenced column set for `parsed` given table column names.
+fn resolve_exact_bayes_ref_vars(
+    parsed: &Formula,
+    col_names: &[&str],
+    trials_col: Option<&str>,
+) -> savvy::Result<IndexSet<String>> {
+    if !parsed.contains_dot() {
+        return Ok(collect_bayes_formula_vars(parsed, trials_col));
+    }
+    let excluded = collect_dot_excluded_bayes_vars(parsed, trials_col);
+    let dot_vars: Vec<&str> = col_names
+        .iter()
+        .copied()
+        .filter(|name| !excluded.contains(*name))
+        .collect();
+    if dot_vars.is_empty() {
+        return Ok(collect_bayes_formula_vars(parsed, trials_col));
+    }
+    let quoted: Vec<String> = dot_vars.iter().map(|c| format!("`{c}`")).collect();
+    let replacement = format!("({})", quoted.join(" + "));
+    let expanded_src = substitute_standalone_dot_token(&parsed.raw, &replacement);
+    let mut parsed_expanded = Formula::parse(&expanded_src).map_err(so_err)?;
+    if parsed_expanded.offsets.is_empty() && !parsed.offsets.is_empty() {
+        parsed_expanded.offsets = parsed.offsets.clone();
+    }
+    Ok(collect_bayes_formula_vars(&parsed_expanded, trials_col))
+}
+
+enum BayesPreparedTable {
+    Borrowed(crate::na_bridge::BorrowedRTable),
+    Owned(Table),
+}
+
+struct PreparedBayesInputs {
+    table: BayesPreparedTable,
+    preslice_rows: Option<Vec<usize>>,
+    binomial_trials: Option<Vec<f64>>,
+}
+
+/// Prepare tabular data for [`BayesFormulaModel`] with strict ADR-005/ADR-008 (`N6`) hygiene:
+/// - Rejects `MissingPolicy::Propagate` immediately.
+/// - Rejects ragged lists, unnamed/duplicate columns, unsupported S3 classes (`bit64::integer64`,
+///   `Date`, `POSIXct`), and multi-dimensional columns.
+/// - Unconditionally rejects `±Inf` in every numeric column and in `binomial_trials` even under
+///   `MissingPolicy::Omit`.
+/// - Under `MissingPolicy::Omit`, resolves exact post-subtraction `.` wildcard references and
+///   pre-slices rows where referenced non-factor `Integer` or `Logical` columns contain `NA`,
+///   preserving `OwnedColumn::I64` and `OwnedColumn::Bool` without silently widening to `F64`.
+fn prepare_bayes_formula_inputs(
+    df: &ListSexp,
+    parsed: &Formula,
+    policy: MissingPolicy,
+    trials_col: Option<&str>,
+    binomial_trials: Option<RealSexp>,
+) -> savvy::Result<PreparedBayesInputs> {
+    if policy == MissingPolicy::Propagate {
+        return Err(savvy::Error::new(
+            "BayesFormulaModel refuses missing = 'propagate'; use 'raise' or 'omit'",
+        ));
+    }
+    if df.is_empty() {
+        return Err(savvy::Error::new(
+            "data table must have at least one column",
+        ));
+    }
+
+    // First pass: validate column names, uniqueness, shapes, S3 classes, and unconditional ±Inf.
+    let mut expected_rows: Option<usize> = None;
+    let mut seen_names: BTreeSet<&str> = BTreeSet::new();
+    let mut col_names_ordered: Vec<&str> = Vec::with_capacity(df.len());
+
+    for (col_idx, (raw_name, col_sexp)) in df.iter().enumerate() {
+        if raw_name.is_empty() {
+            return Err(savvy::Error::new(format!(
+                "column {} in data table is unnamed",
+                col_idx + 1
+            )));
+        }
+        if !seen_names.insert(raw_name) {
+            return Err(savvy::Error::new(format!(
+                "duplicate column name `{raw_name}` in data table"
+            )));
+        }
+        col_names_ordered.push(raw_name);
+        reject_multidim_column(col_sexp.get_attrib("dim")?, raw_name)?;
+
+        let col_len = match col_sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                reject_unsupported_column_class(r.get_attrib("class")?, raw_name, false)?;
+                let s = r.as_slice();
+                for (row_idx, &v) in s.iter().enumerate() {
+                    if matches!(classify_real(v), RealSentinel::Infinite) {
+                        return Err(savvy::Error::new(format!(
+                            "non-finite input in column `{raw_name}` at 1-based row {}: found Inf/-Inf",
+                            row_idx + 1
+                        )));
+                    }
+                }
+                s.len()
+            }
+            TypedSexp::Integer(int_s) => {
+                let levels_opt = int_s
+                    .get_attrib("levels")?
+                    .and_then(|lv| StringSexp::try_from(lv).ok());
+                reject_unsupported_column_class(
+                    int_s.get_attrib("class")?,
+                    raw_name,
+                    levels_opt.is_some(),
+                )?;
+                int_s.len()
+            }
+            TypedSexp::Logical(lgl_s) => {
+                reject_unsupported_column_class(lgl_s.get_attrib("class")?, raw_name, false)?;
+                lgl_s.len()
+            }
+            TypedSexp::String(str_s) => {
+                reject_unsupported_column_class(str_s.get_attrib("class")?, raw_name, false)?;
+                str_s.len()
+            }
+            other => {
+                let ty = Sexp(other.into()).get_human_readable_type_name();
+                return Err(savvy::Error::new(format!(
+                    "unsupported column type `{ty}` in column `{raw_name}` (expected numeric, integer, logical, factor, or character)"
+                )));
+            }
+        };
+
+        if let Some(exp) = expected_rows {
+            if col_len != exp {
+                return Err(savvy::Error::new(format!(
+                    "column `{raw_name}` has length {col_len}, expected {exp}"
+                )));
+            }
+        } else {
+            expected_rows = Some(col_len);
+        }
+    }
+
+    let orig_nrows = expected_rows.unwrap_or(0);
+    let ref_vars = resolve_exact_bayes_ref_vars(parsed, &col_names_ordered, trials_col)?;
+
+    let mut need_preslice = false;
+    if policy == MissingPolicy::Omit {
+        for (raw_name, col_sexp) in df.iter() {
+            if !ref_vars.contains(raw_name) {
+                continue;
+            }
+            match col_sexp.into_typed() {
+                TypedSexp::Integer(int_s) => {
+                    let is_factor = int_s
+                        .get_attrib("levels")?
+                        .and_then(|lv| StringSexp::try_from(lv).ok())
+                        .is_some();
+                    if !is_factor && int_s.as_slice().iter().any(|&v| is_r_na_int(v)) {
+                        need_preslice = true;
+                        break;
+                    }
+                }
+                TypedSexp::Logical(lgl_s)
+                    if lgl_s.as_slice_raw().iter().any(|&v| is_r_na_logical(v)) =>
+                {
+                    need_preslice = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let trials_vec = match binomial_trials {
+        None => None,
+        Some(ref bt) => {
+            reject_multidim_column(bt.get_attrib("dim")?, "binomial_trials")?;
+            reject_unsupported_column_class(bt.get_attrib("class")?, "binomial_trials", false)?;
+            let v = extract_real_vec_for_policy(bt, "binomial_trials", policy)?;
+            if v.len() != orig_nrows {
+                return Err(savvy::Error::new(format!(
+                    "`binomial_trials` length ({}) does not match row count ({orig_nrows})",
+                    v.len()
+                )));
+            }
+            Some(v)
+        }
+    };
+
+    if !need_preslice {
+        let borrowed = extract_r_table(df, policy)?;
+        return Ok(PreparedBayesInputs {
+            table: BayesPreparedTable::Borrowed(borrowed),
+            preslice_rows: None,
+            binomial_trials: trials_vec,
+        });
+    }
+
+    // Build pre-slice mask removing rows with NA in referenced non-factor Integer or Logical
+    // columns (and NA in external binomial_trials if supplied), so every referenced Integer
+    // column stays OwnedColumn::I64 and every referenced Logical column stays OwnedColumn::Bool.
+    let mut keep = vec![true; orig_nrows];
+    if let Some(ref bt) = trials_vec {
+        for (i, &v) in bt.iter().enumerate() {
+            if v.is_nan() {
+                keep[i] = false;
+            }
+        }
+    }
+    for (raw_name, col_sexp) in df.iter() {
+        if !ref_vars.contains(raw_name) {
+            continue;
+        }
+        match col_sexp.into_typed() {
+            TypedSexp::Integer(int_s) => {
+                let is_factor = int_s
+                    .get_attrib("levels")?
+                    .and_then(|lv| StringSexp::try_from(lv).ok())
+                    .is_some();
+                if !is_factor {
+                    for (i, &v) in int_s.as_slice().iter().enumerate() {
+                        if is_r_na_int(v) {
+                            keep[i] = false;
+                        }
+                    }
+                }
+            }
+            TypedSexp::Logical(lgl_s) => {
+                for (i, &v) in lgl_s.as_slice_raw().iter().enumerate() {
+                    if is_r_na_logical(v) {
+                        keep[i] = false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let kept: Vec<usize> = keep
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &k)| k.then_some(i))
+        .collect();
+    if kept.is_empty() {
+        return Err(savvy::Error::new(
+            "no complete observations remain after omitting missing values",
+        ));
+    }
+
+    let mut table = Table::new();
+    for (raw_name, col_sexp) in df.iter() {
+        let col = match col_sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                let s = r.as_slice();
+                OwnedColumn::F64(
+                    kept.iter()
+                        .map(|&i| if s[i].is_nan() { f64::NAN } else { s[i] })
+                        .collect(),
+                )
+            }
+            TypedSexp::Integer(int_s) => {
+                let raw = int_s.as_slice();
+                let levels_opt = int_s
+                    .get_attrib("levels")?
+                    .and_then(|lv| StringSexp::try_from(lv).ok());
+                if let Some(levels_sexp) = levels_opt {
+                    let mut levels = Vec::with_capacity(levels_sexp.len());
+                    for (idx, lv) in levels_sexp.iter().enumerate() {
+                        if lv.is_na() {
+                            return Err(savvy::Error::new(format!(
+                                "factor `{raw_name}` contains NA level label at 1-based level index {}",
+                                idx + 1
+                            )));
+                        }
+                        levels.push(lv.to_owned());
+                    }
+                    let n_levels = levels.len();
+                    let mut codes = Vec::with_capacity(kept.len());
+                    for &i in &kept {
+                        let v = raw[i];
+                        if is_r_na_int(v) {
+                            codes.push(-1_i32);
+                        } else if v >= 1 && usize::try_from(v - 1).is_ok_and(|u| u < n_levels) {
+                            codes.push(v - 1);
+                        } else {
+                            return Err(savvy::Error::new(format!(
+                                "factor `{raw_name}` has out-of-range code {v} at 1-based row {} for {n_levels} level(s)",
+                                i + 1
+                            )));
+                        }
+                    }
+                    OwnedColumn::Categorical { codes, levels }
+                } else if kept.iter().all(|&i| !is_r_na_int(raw[i])) {
+                    OwnedColumn::I64(kept.iter().map(|&i| i64::from(raw[i])).collect())
+                } else {
+                    OwnedColumn::F64(
+                        kept.iter()
+                            .map(|&i| {
+                                if is_r_na_int(raw[i]) {
+                                    f64::NAN
+                                } else {
+                                    f64::from(raw[i])
+                                }
+                            })
+                            .collect(),
+                    )
+                }
+            }
+            TypedSexp::Logical(lgl_s) => {
+                let raw = lgl_s.as_slice_raw();
+                if kept.iter().all(|&i| !is_r_na_logical(raw[i])) {
+                    OwnedColumn::Bool(kept.iter().map(|&i| raw[i] != 0).collect())
+                } else {
+                    OwnedColumn::F64(
+                        kept.iter()
+                            .map(|&i| {
+                                if is_r_na_logical(raw[i]) {
+                                    f64::NAN
+                                } else if raw[i] != 0 {
+                                    1.0
+                                } else {
+                                    0.0
+                                }
+                            })
+                            .collect(),
+                    )
+                }
+            }
+            TypedSexp::String(str_s) => {
+                let all_items: Vec<Option<&str>> = str_s
+                    .iter()
+                    .map(|s| if s.is_na() { None } else { Some(s) })
+                    .collect();
+                let mut unique: BTreeSet<&str> = BTreeSet::new();
+                for &i in &kept {
+                    if let Some(s) = all_items[i] {
+                        unique.insert(s);
+                    }
+                }
+                let levels: Vec<String> = unique.iter().map(|&s| s.to_owned()).collect();
+                let code_map: BTreeMap<&str, i32> = unique
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, s)| (s, idx as i32))
+                    .collect();
+                let codes: Vec<i32> = kept
+                    .iter()
+                    .map(|&i| match all_items[i] {
+                        Some(s) => code_map.get(s).copied().unwrap_or(-1),
+                        None => -1,
+                    })
+                    .collect();
+                OwnedColumn::Categorical { codes, levels }
+            }
+            _ => unreachable!("column type already validated above"),
+        };
+        table.insert(raw_name.to_owned(), col).map_err(so_err)?;
+    }
+
+    let trials_sliced = trials_vec.map(|bt| kept.iter().map(|&i| bt[i]).collect());
+    Ok(PreparedBayesInputs {
+        table: BayesPreparedTable::Owned(table),
+        preslice_rows: Some(kept),
+        binomial_trials: trials_sliced,
+    })
+}
+
+#[savvy]
+struct BayesFormulaModelHandle {
+    inner: BayesFormulaModel,
+    orig_kept_rows: Vec<usize>,
+}
+
+#[savvy]
+impl BayesFormulaModelHandle {
+    fn new(
+        formula: &str,
+        data: ListSexp,
+        family: &str,
+        missing: &str,
+        random_effects_param: &str,
+        center_predictors: bool,
+        scale_prior: &str,
+        prior_scale_multiplier: f64,
+        lkj_eta: f64,
+        binomial_trials_col: Option<&str>,
+        binomial_trials: Option<RealSexp>,
+        offset_col: Option<&str>,
+    ) -> savvy::Result<Self> {
+        let fam = parse_bayes_family(family)?;
+        if fam != BayesFamily::Binomial
+            && (binomial_trials_col.is_some() || binomial_trials.is_some())
+        {
+            return Err(savvy::Error::new(
+                "`binomial_trials` and `binomial_trials_col` are only valid when `family = 'binomial'`",
+            ));
+        }
+        let policy = parse_missing_policy(missing)?;
+        let re_param = parse_random_effects_param(random_effects_param)?;
+        let sp = parse_auto_scale_prior(scale_prior)?;
+        let psm = validate_scalar_f64(prior_scale_multiplier, "prior_scale_multiplier")?;
+        let eta = validate_scalar_f64(lkj_eta, "lkj_eta")?;
+
+        let mut parsed = Formula::parse(formula).map_err(so_err)?;
+        if let Some(off_col) = offset_col {
+            if off_col.is_empty() {
+                return Err(savvy::Error::new(
+                    "`offset_col` must be a non-empty column name or NULL",
+                ));
+            }
+            if !parsed.offsets.is_empty() {
+                return Err(savvy::Error::new(
+                    "do not pass `offset_col` when `formula` already contains `offset(...)`",
+                ));
+            }
+            parsed.offsets.push(ArithExpr::Var(off_col.to_owned()));
+        }
+        if let Some(tc) = binomial_trials_col {
+            if tc.is_empty() {
+                return Err(savvy::Error::new(
+                    "`binomial_trials_col` must be a non-empty column name or NULL",
+                ));
+            }
+        }
+
+        let prepared = prepare_bayes_formula_inputs(
+            &data,
+            &parsed,
+            policy,
+            binomial_trials_col,
+            binomial_trials,
+        )?;
+        let cfg = BayesFormulaConfig {
+            missing: policy,
+            random_effects_param: re_param,
+            center_predictors,
+            scale_prior: sp,
+            prior_scale_multiplier: psm,
+            lkj_eta: eta,
+            binomial_trials_col: binomial_trials_col.map(str::to_owned),
+            binomial_trials: prepared.binomial_trials,
+        };
+
+        let inner = match &prepared.table {
+            BayesPreparedTable::Borrowed(b) => {
+                let view = b.as_view()?;
+                BayesFormulaModel::from_parsed(&parsed, &view, fam, &cfg).map_err(so_err)?
+            }
+            BayesPreparedTable::Owned(t) => {
+                let view = t.as_view();
+                BayesFormulaModel::from_parsed(&parsed, &view, fam, &cfg).map_err(so_err)?
+            }
+        };
+
+        let orig_kept_rows = match prepared.preslice_rows {
+            Some(ref map) => inner.kept_rows().iter().map(|&r| map[r]).collect(),
+            None => inner.kept_rows().to_vec(),
+        };
+
+        Ok(Self {
+            inner,
+            orig_kept_rows,
+        })
+    }
+
+    fn family(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(bayes_family_label(self.inner.family()))?.into())
+    }
+
+    fn random_effects_param(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(random_effects_param_label(
+            self.inner.random_effects_param(),
+        ))?
+        .into())
+    }
+
+    fn n_obs(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_obs()))?.into())
+    }
+
+    fn kept_rows(&self) -> savvy::Result<Sexp> {
+        Ok(usize_indices_to_1based_r(&self.orig_kept_rows)?.into())
+    }
+
+    fn response(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.response())?.into())
+    }
+
+    fn binomial_trials(&self) -> savvy::Result<Sexp> {
+        match self.inner.binomial_trials() {
+            Some(ts) => {
+                if ts.iter().all(|&v| v <= i32::MAX as u64) {
+                    let ints: Vec<i32> = ts.iter().map(|&v| v as i32).collect();
+                    Ok(OwnedIntegerSexp::try_from_slice(&ints)?.into())
+                } else {
+                    let reals: Vec<f64> = ts.iter().map(|&v| v as f64).collect();
+                    Ok(OwnedRealSexp::try_from_slice(&reals)?.into())
+                }
+            }
+            None => Ok(NullSexp.into()),
+        }
+    }
+
+    fn has_intercept(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedLogicalSexp::try_from_scalar(self.inner.has_intercept())?.into())
+    }
+
+    fn centered_predictors(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedLogicalSexp::try_from_scalar(self.inner.centered_predictors())?.into())
+    }
+
+    fn fixed_effect_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(self.inner.fixed_effect_names())?.into())
+    }
+
+    fn predictor_means(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.predictor_means())?.into())
+    }
+
+    fn predictor_sds(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedRealSexp::try_from_slice(self.inner.predictor_sds())?.into())
+    }
+
+    fn param_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(self.inner.compiled().param_names())?.into())
+    }
+
+    fn unconstrained_names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(self.inner.compiled().unconstrained_names())?.into())
+    }
+
+    fn unconstrained_dim(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(
+            self.inner.compiled().unconstrained_dim(),
+        ))?
+        .into())
+    }
+
+    fn theta_indices(&self) -> savvy::Result<Sexp> {
+        Ok(usize_indices_to_1based_r(self.inner.theta_indices())?.into())
+    }
+
+    fn u_indices(&self) -> savvy::Result<Sexp> {
+        Ok(usize_indices_to_1based_r(self.inner.u_indices())?.into())
+    }
+
+    fn random_effect_blocks(&self) -> savvy::Result<Sexp> {
+        let blocks = self.inner.random_effect_blocks();
+        let mut out = OwnedListSexp::new(blocks.len(), false)?;
+        for (idx, blk) in blocks.iter().enumerate() {
+            let mut item = OwnedListSexp::new(6, true)?;
+            item.set_name_and_value(
+                0,
+                "group_name",
+                OwnedStringSexp::try_from_scalar(&blk.group_name)?,
+            )?;
+            item.set_name_and_value(
+                1,
+                "group_levels",
+                OwnedStringSexp::try_from_slice(&blk.group_levels)?,
+            )?;
+            item.set_name_and_value(
+                2,
+                "col_names",
+                OwnedStringSexp::try_from_slice(&blk.col_names)?,
+            )?;
+            item.set_name_and_value(
+                3,
+                "correlated",
+                OwnedLogicalSexp::try_from_scalar(blk.correlated)?,
+            )?;
+            item.set_name_and_value(4, "u_indices", usize_indices_to_1based_r(&blk.u_indices)?)?;
+            item.set_name_and_value(
+                5,
+                "hyper_indices",
+                usize_indices_to_1based_r(&blk.hyper_indices)?,
+            )?;
+            out.set_value(idx, item)?;
+        }
+        Ok(out.into())
+    }
+
+    fn compiled(&self) -> savvy::Result<BayesCompiledModelHandle> {
+        Ok(BayesCompiledModelHandle {
+            model: self.inner.compiled().clone(),
+        })
+    }
+
+    fn sample_nuts(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_accept: f64,
+        max_treedepth: i32,
+        mass_matrix: &str,
+        compute_log_lik: bool,
+        seed: i32,
+        max_rank: Option<i32>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let cfg = NutsConfig {
+            n_chains: validate_positive_usize(n_chains, "n_chains")?,
+            n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            target_accept: validate_scalar_f64(target_accept, "target_accept")?,
+            max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
+            mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+            ..NutsConfig::default()
+        };
+        let idata = self.inner.sample_nuts(&cfg).map_err(so_err)?;
+        Ok(BayesIdataHandle {
+            idata,
+            method: "nuts".to_owned(),
+            extras_num: vec![("target_accept".to_owned(), vec![cfg.target_accept])],
+        })
+    }
+
+    fn sample_walnuts(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_accept: f64,
+        max_treedepth: i32,
+        max_delta_h: f64,
+        max_halving_level: i32,
+        micro_energy_tol: f64,
+        max_stop_prob: f64,
+        mass_matrix: &str,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        max_rank: Option<i32>,
+        init_step_size: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let init_step = match init_step_size {
+            Some(v) => Some(validate_scalar_f64(v, "init_step_size")?),
+            None => None,
+        };
+        let init_vec = match init {
+            Some(r) => Some(validate_finite_real_slice("init", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = WalnutsConfig {
+            n_chains: validate_positive_usize(n_chains, "n_chains")?,
+            n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            target_accept: validate_scalar_f64(target_accept, "target_accept")?,
+            max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
+            max_delta_h: validate_scalar_f64(max_delta_h, "max_delta_h")?,
+            max_halving_level: validate_nonneg_usize(max_halving_level, "max_halving_level")?,
+            micro_energy_tol: validate_scalar_f64(micro_energy_tol, "micro_energy_tol")?,
+            max_stop_prob: validate_scalar_f64(max_stop_prob, "max_stop_prob")?,
+            mass_matrix: parse_mass_matrix(mass_matrix, max_rank)?,
+            init_step_size: init_step,
+            init: init_vec,
+            init_radius: validate_scalar_f64(init_radius, "init_radius")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+        };
+        let idata = self.inner.sample_walnuts(&cfg).map_err(so_err)?;
+        let extras_num = vec![
+            ("target_accept".to_owned(), vec![cfg.target_accept]),
+            (
+                "max_halving_level".to_owned(),
+                vec![cfg.max_halving_level as f64],
+            ),
+            ("micro_energy_tol".to_owned(), vec![cfg.micro_energy_tol]),
+            ("max_stop_prob".to_owned(), vec![cfg.max_stop_prob]),
+        ];
+        Ok(BayesIdataHandle {
+            idata,
+            method: "walnuts".to_owned(),
+            extras_num,
+        })
+    }
+
+    fn sample_mclmc(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_eevpd: f64,
+        max_eevpd: f64,
+        adapt_mass_matrix: bool,
+        init_radius: f64,
+        compute_log_lik: bool,
+        seed: i32,
+        init_step_size: Option<f64>,
+        init_l: Option<f64>,
+        init: Option<RealSexp>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let init_step = match init_step_size {
+            Some(v) => Some(validate_scalar_f64(v, "init_step_size")?),
+            None => None,
+        };
+        let init_l_val = match init_l {
+            Some(v) => Some(validate_scalar_f64(v, "init_l")?),
+            None => None,
+        };
+        let init_vec = match init {
+            Some(r) => Some(validate_finite_real_slice("init", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = MclmcConfig {
+            n_chains: validate_positive_usize(n_chains, "n_chains")?,
+            n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            target_eevpd: validate_scalar_f64(target_eevpd, "target_eevpd")?,
+            max_eevpd: validate_scalar_f64(max_eevpd, "max_eevpd")?,
+            init_step_size: init_step,
+            init_l: init_l_val,
+            adapt_mass_matrix,
+            init: init_vec,
+            init_radius: validate_scalar_f64(init_radius, "init_radius")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+        };
+        let idata = self.inner.sample_mclmc(&cfg).map_err(so_err)?;
+        let extras_num = vec![
+            ("target_eevpd".to_owned(), vec![cfg.target_eevpd]),
+            ("max_eevpd".to_owned(), vec![cfg.max_eevpd]),
+        ];
+        Ok(BayesIdataHandle {
+            idata,
+            method: "mclmc".to_owned(),
+            extras_num,
+        })
+    }
+
+    fn sample_hmc(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        n_leapfrog: i32,
+        target_accept: f64,
+        mass_matrix: &str,
+        compute_log_lik: bool,
+        seed: i32,
+        max_rank: Option<i32>,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let mut h = sample_compiled_hmc(
+            self.inner.compiled(),
+            n_chains,
+            n_warmup,
+            n_draws,
+            n_leapfrog,
+            target_accept,
+            mass_matrix,
+            max_rank,
+            compute_log_lik,
+            seed,
+        )?;
+        if compute_log_lik && h.idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&h.idata.unconstrained_draws)
+                .map_err(so_err)?;
+            h.idata = h.idata.with_log_likelihood(ll);
+        }
+        Ok(h)
+    }
+
+    fn sample_slice(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        initial_width: f64,
+        max_stepping_out: i32,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let mut h = sample_compiled_slice(
+            self.inner.compiled(),
+            n_chains,
+            n_warmup,
+            n_draws,
+            initial_width,
+            max_stepping_out,
+            compute_log_lik,
+            seed,
+        )?;
+        if compute_log_lik && h.idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&h.idata.unconstrained_draws)
+                .map_err(so_err)?;
+            h.idata = h.idata.with_log_likelihood(ll);
+        }
+        Ok(h)
+    }
+
+    fn sample_metropolis(
+        &self,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        initial_scale: f64,
+        target_accept: f64,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let mut h = sample_compiled_metropolis(
+            self.inner.compiled(),
+            n_chains,
+            n_warmup,
+            n_draws,
+            initial_scale,
+            target_accept,
+            compute_log_lik,
+            seed,
+        )?;
+        if compute_log_lik && h.idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&h.idata.unconstrained_draws)
+                .map_err(so_err)?;
+            h.idata = h.idata.with_log_likelihood(ll);
+        }
+        Ok(h)
+    }
+
+    fn fit_advi(
+        &self,
+        mode: &str,
+        max_iter: i32,
+        learning_rate: f64,
+        mc_samples: i32,
+        n_draws: i32,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let cfg = AdviConfig {
+            mode: parse_advi_mode(mode)?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            learning_rate: validate_scalar_f64(learning_rate, "learning_rate")?,
+            mc_samples: validate_positive_usize(mc_samples, "mc_samples")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+            ..AdviConfig::default()
+        };
+        let res = self.inner.fit_advi(&cfg).map_err(so_err)?;
+        let mut idata = res.draws;
+        if compute_log_lik && idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&idata.unconstrained_draws)
+                .map_err(so_err)?;
+            idata = idata.with_log_likelihood(ll);
+        }
+        let extras_num = vec![
+            ("final_elbo".to_owned(), vec![res.final_elbo]),
+            ("iterations".to_owned(), vec![res.iterations as f64]),
+            (
+                "converged".to_owned(),
+                vec![if res.converged { 1.0 } else { 0.0 }],
+            ),
+        ];
+        Ok(BayesIdataHandle {
+            idata,
+            method: "advi".to_owned(),
+            extras_num,
+        })
+    }
+
+    fn fit_laplace(
+        &self,
+        max_iter: i32,
+        n_draws: i32,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let cfg = LaplaceConfig {
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+            ..LaplaceConfig::default()
+        };
+        let res = self.inner.fit_laplace(&cfg).map_err(so_err)?;
+        let mut idata = res.draws;
+        if compute_log_lik && idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&idata.unconstrained_draws)
+                .map_err(so_err)?;
+            idata = idata.with_log_likelihood(ll);
+        }
+        let extras_num = vec![
+            ("mode_constrained".to_owned(), res.mode_constrained),
+            ("logp_at_mode".to_owned(), vec![res.logp_at_mode]),
+            (
+                "log_marginal_likelihood".to_owned(),
+                vec![res.log_marginal_likelihood],
+            ),
+            (
+                "converged".to_owned(),
+                vec![if res.converged { 1.0 } else { 0.0 }],
+            ),
+            ("iterations".to_owned(), vec![res.iterations as f64]),
+        ];
+        Ok(BayesIdataHandle {
+            idata,
+            method: "laplace".to_owned(),
+            extras_num,
+        })
+    }
+
+    fn fit_pathfinder(
+        &self,
+        n_paths: i32,
+        max_iter: i32,
+        n_draws: i32,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let cfg = PathfinderConfig {
+            n_paths: validate_positive_usize(n_paths, "n_paths")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+            ..PathfinderConfig::default()
+        };
+        let res = self.inner.fit_pathfinder(&cfg).map_err(so_err)?;
+        let mut idata = res.draws;
+        if compute_log_lik && idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&idata.unconstrained_draws)
+                .map_err(so_err)?;
+            idata = idata.with_log_likelihood(ll);
+        }
+        let extras_num = vec![
+            ("best_elbo".to_owned(), vec![res.best_elbo]),
+            ("pareto_k".to_owned(), vec![res.pareto_k]),
+            ("n_paths".to_owned(), vec![cfg.n_paths as f64]),
+        ];
+        Ok(BayesIdataHandle {
+            idata,
+            method: "pathfinder".to_owned(),
+            extras_num,
+        })
+    }
+
+    fn sample_smc(
+        &self,
+        n_chains: i32,
+        n_particles: i32,
+        ess_threshold: f64,
+        n_rejuvenation_steps: i32,
+        kernel: &str,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<BayesIdataHandle> {
+        let mut h = sample_compiled_smc(
+            self.inner.compiled(),
+            n_chains,
+            n_particles,
+            ess_threshold,
+            n_rejuvenation_steps,
+            kernel,
+            compute_log_lik,
+            seed,
+        )?;
+        if compute_log_lik && h.idata.log_likelihood.is_none() {
+            let ll = self
+                .inner
+                .eval_pointwise_log_lik(&h.idata.unconstrained_draws)
+                .map_err(so_err)?;
+            h.idata = h.idata.with_log_likelihood(ll);
+        }
+        Ok(h)
+    }
+
+    fn eval_marginal_laplace(
+        &self,
+        theta: RealSexp,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        max_lm_damping: f64,
+        theta_indices: Option<IntegerSexp>,
+        latent_indices: Option<IntegerSexp>,
+        u_init: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let th = validate_finite_real_slice("theta", theta.as_slice())?;
+        let t_idx = match theta_indices {
+            Some(ref iv) => parse_1based_indices(iv, "theta_indices")?,
+            None => self.inner.theta_indices().to_vec(),
+        };
+        let u_idx = match latent_indices {
+            Some(ref iv) => parse_1based_indices(iv, "latent_indices")?,
+            None => self.inner.u_indices().to_vec(),
+        };
+        let u0 = match u_init {
+            Some(ref r) => Some(validate_finite_real_slice("u_init", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = SparseLaplaceConfig {
+            inner_max_iter: validate_positive_usize(inner_max_iter, "inner_max_iter")?,
+            inner_grad_tol: validate_scalar_f64(inner_grad_tol, "inner_grad_tol")?,
+            max_lm_damping: validate_scalar_f64(max_lm_damping, "max_lm_damping")?,
+            ..SparseLaplaceConfig::default()
+        };
+        let ev = eval_marginal_laplace(
+            self.inner.compiled().joint_graph(),
+            &t_idx,
+            &u_idx,
+            th,
+            u0.as_deref(),
+            &cfg,
+        )
+        .map_err(so_err)?;
+        sparse_laplace_eval_to_r(ev)
+    }
+
+    fn fit_marginal_laplace(
+        &self,
+        inner_max_iter: i32,
+        inner_grad_tol: f64,
+        outer_max_iter: i32,
+        outer_grad_tol: f64,
+        compute_outer_hessian: bool,
+        fd_step: f64,
+        max_lm_damping: f64,
+        theta_indices: Option<IntegerSexp>,
+        latent_indices: Option<IntegerSexp>,
+        init_theta: Option<RealSexp>,
+        init_u: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let t_idx = match theta_indices {
+            Some(ref iv) => parse_1based_indices(iv, "theta_indices")?,
+            None => self.inner.theta_indices().to_vec(),
+        };
+        let u_idx = match latent_indices {
+            Some(ref iv) => parse_1based_indices(iv, "latent_indices")?,
+            None => self.inner.u_indices().to_vec(),
+        };
+        let init_th = match init_theta {
+            Some(ref r) => Some(validate_finite_real_slice("init_theta", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let init_u_vec = match init_u {
+            Some(ref r) => Some(validate_finite_real_slice("init_u", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let cfg = SparseLaplaceConfig {
+            inner_max_iter: validate_positive_usize(inner_max_iter, "inner_max_iter")?,
+            inner_grad_tol: validate_scalar_f64(inner_grad_tol, "inner_grad_tol")?,
+            outer_max_iter: validate_positive_usize(outer_max_iter, "outer_max_iter")?,
+            outer_grad_tol: validate_scalar_f64(outer_grad_tol, "outer_grad_tol")?,
+            init_theta: init_th,
+            init_u: init_u_vec,
+            compute_outer_hessian,
+            fd_step: validate_scalar_f64(fd_step, "fd_step")?,
+            max_lm_damping: validate_scalar_f64(max_lm_damping, "max_lm_damping")?,
+        };
+        let res = fit_marginal_laplace(self.inner.compiled().joint_graph(), &t_idx, &u_idx, &cfg)
+            .map_err(so_err)?;
+        sparse_laplace_result_to_r(res)
+    }
+
+    fn eval_pointwise_log_lik(&self, idata: &BayesIdataHandle) -> savvy::Result<Sexp> {
+        let ll = self
+            .inner
+            .eval_pointwise_log_lik(&idata.idata.unconstrained_draws)
+            .map_err(so_err)?;
+        vec3_to_r_array(&ll)
+    }
+
+    fn sample_posterior_predictive(
+        &self,
+        idata: &BayesIdataHandle,
+        seed: i32,
+    ) -> savvy::Result<Sexp> {
+        let s = validate_seed(seed)?;
+        let y_rep = self
+            .inner
+            .sample_posterior_predictive(&idata.idata.unconstrained_draws, s)
+            .map_err(so_err)?;
+        vec3_to_r_array(&y_rep)
+    }
+}
+
+// =============================================================================
+// Calibration Diagnostics Suite (SBC, LOO-PIT, ESS-Adjusted BH)
+// =============================================================================
+
+#[savvy]
+fn rs_bayes_sbc_from_ranks(
+    ranks: Sexp,
+    max_rank: i32,
+    alpha: f64,
+    max_eval_bins: i32,
+    param_names: Option<StringSexp>,
+) -> savvy::Result<Sexp> {
+    let ranks_2d = extract_2d_nonneg_usize_matrix(ranks, "ranks")?;
+    let mr = validate_positive_usize(max_rank, "max_rank")?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let bins = validate_positive_usize(max_eval_bins, "max_eval_bins")?;
+    let pnames = parse_opt_param_names(param_names, "param_names")?;
+    let cfg = SbcConfig {
+        alpha: a,
+        max_eval_bins: bins,
+        ..SbcConfig::default()
+    };
+    let res = sbc_from_ranks(&ranks_2d, mr, pnames, &cfg).map_err(so_err)?;
+    sbc_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_sbc_from_draws(
+    prior_draws: RealSexp,
+    posterior_draws: RealSexp,
+    alpha: f64,
+    max_eval_bins: i32,
+    seed: i32,
+    param_names: Option<StringSexp>,
+    n_post_draws: Option<i32>,
+) -> savvy::Result<Sexp> {
+    let prior_2d = extract_2d_real_rows(&prior_draws, "prior_draws")?;
+    let post_3d = extract_3d_real_array(&posterior_draws, "posterior_draws")?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let bins = validate_positive_usize(max_eval_bins, "max_eval_bins")?;
+    let s = validate_seed(seed)?;
+    let pnames = parse_opt_param_names(param_names, "param_names")?;
+    let npd = match n_post_draws {
+        Some(v) => Some(validate_positive_usize(v, "n_post_draws")?),
+        None => None,
+    };
+    let cfg = SbcConfig {
+        n_post_draws: npd,
+        alpha: a,
+        max_eval_bins: bins,
+        seed: s,
+        ..SbcConfig::default()
+    };
+    let res = sbc_from_draws(&prior_2d, &post_3d, pnames, &cfg).map_err(so_err)?;
+    sbc_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_sbc_check(
+    prior_draws_list: ListSexp,
+    posterior_draws_list: ListSexp,
+    alpha: f64,
+    max_eval_bins: i32,
+    seed: i32,
+    param_names: Option<StringSexp>,
+    n_post_draws: Option<i32>,
+) -> savvy::Result<Sexp> {
+    let n_sims = prior_draws_list.len();
+    if n_sims == 0 {
+        return Err(savvy::Error::new(
+            "sbc_check requires at least one simulation replicate",
+        ));
+    }
+    if posterior_draws_list.len() != n_sims {
+        return Err(savvy::Error::new(format!(
+            "prior_draws_list length ({n_sims}) does not match posterior_draws_list length ({})",
+            posterior_draws_list.len()
+        )));
+    }
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let bins = validate_positive_usize(max_eval_bins, "max_eval_bins")?;
+    let s = validate_seed(seed)?;
+    let pnames = parse_opt_param_names(param_names, "param_names")?;
+    let npd = match n_post_draws {
+        Some(v) => Some(validate_positive_usize(v, "n_post_draws")?),
+        None => None,
+    };
+
+    let mut sims: Vec<(Vec<f64>, Vec<Vec<f64>>)> = Vec::with_capacity(n_sims);
+    let mut n_params_opt: Option<usize> = None;
+
+    for (idx, ((_, th_sexp), (_, post_sexp))) in prior_draws_list
+        .iter()
+        .zip(posterior_draws_list.iter())
+        .enumerate()
+    {
+        let th_real = RealSexp::try_from(th_sexp).map_err(|_| {
+            savvy::Error::new(format!(
+                "simulation {} `theta` must be a numeric vector",
+                idx + 1
+            ))
+        })?;
+        let theta =
+            validate_finite_real_slice(&format!("sim[{}]$theta", idx + 1), th_real.as_slice())?
+                .to_vec();
+        if theta.is_empty() {
+            return Err(savvy::Error::new(format!(
+                "simulation {} `theta` must be non-empty",
+                idx + 1
+            )));
+        }
+        let n_params = match n_params_opt {
+            Some(p) if p == theta.len() => p,
+            Some(p) => {
+                return Err(savvy::Error::new(format!(
+                    "simulation {} `theta` length ({}) does not match expected n_params ({p})",
+                    idx + 1,
+                    theta.len()
+                )));
+            }
+            None => {
+                n_params_opt = Some(theta.len());
+                theta.len()
+            }
+        };
+        let post_real = RealSexp::try_from(post_sexp).map_err(|_| {
+            savvy::Error::new(format!(
+                "simulation {} `posterior_draws` must be a numeric matrix",
+                idx + 1
+            ))
+        })?;
+        let post_rows =
+            extract_2d_real_rows(&post_real, &format!("sim[{}]$posterior_draws", idx + 1))?;
+        if post_rows.first().map_or(0, Vec::len) != n_params {
+            return Err(savvy::Error::new(format!(
+                "simulation {} `posterior_draws` column count ({}) does not match n_params ({n_params})",
+                idx + 1,
+                post_rows.first().map_or(0, Vec::len)
+            )));
+        }
+        sims.push((theta, post_rows));
+    }
+
+    let n_params = n_params_opt.unwrap_or(0);
+    let cfg = SbcConfig {
+        n_sims,
+        n_post_draws: npd,
+        alpha: a,
+        max_eval_bins: bins,
+        seed: s,
+    };
+    let res = sbc_check(n_params, pnames, &cfg, |sim_idx, _rng| {
+        Ok(sims[sim_idx].clone())
+    })
+    .map_err(so_err)?;
+    sbc_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_loo_pit(
+    y: RealSexp,
+    y_rep: RealSexp,
+    log_lik: RealSexp,
+    discrete: bool,
+    alpha: f64,
+    max_eval_bins: i32,
+    seed: i32,
+) -> savvy::Result<Sexp> {
+    let y_s = validate_finite_real_slice("y", y.as_slice())?;
+    let y_rep_3d = extract_3d_real_array(&y_rep, "y_rep")?;
+    let ll_3d = extract_3d_real_array(&log_lik, "log_lik")?;
+    let cfg = LooPitConfig {
+        discrete,
+        alpha: validate_scalar_f64(alpha, "alpha")?,
+        max_eval_bins: validate_positive_usize(max_eval_bins, "max_eval_bins")?,
+        seed: validate_seed(seed)?,
+    };
+    let res = loo_pit(y_s, &y_rep_3d, &ll_3d, &cfg).map_err(so_err)?;
+    loo_pit_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_loo_pit_continuous(
+    y: RealSexp,
+    y_rep: RealSexp,
+    log_lik: RealSexp,
+    alpha: f64,
+) -> savvy::Result<Sexp> {
+    let y_s = validate_finite_real_slice("y", y.as_slice())?;
+    let y_rep_3d = extract_3d_real_array(&y_rep, "y_rep")?;
+    let ll_3d = extract_3d_real_array(&log_lik, "log_lik")?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let res = loo_pit_continuous(y_s, &y_rep_3d, &ll_3d, a).map_err(so_err)?;
+    loo_pit_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_loo_pit_discrete(
+    y: RealSexp,
+    y_rep: RealSexp,
+    log_lik: RealSexp,
+    seed: i32,
+    alpha: f64,
+) -> savvy::Result<Sexp> {
+    let y_s = validate_finite_real_slice("y", y.as_slice())?;
+    let y_rep_3d = extract_3d_real_array(&y_rep, "y_rep")?;
+    let ll_3d = extract_3d_real_array(&log_lik, "log_lik")?;
+    let s = validate_seed(seed)?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let res = loo_pit_discrete(y_s, &y_rep_3d, &ll_3d, s, a).map_err(so_err)?;
+    loo_pit_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_loo_pit_discrete_cdf(
+    cdf_lower: RealSexp,
+    cdf_upper: RealSexp,
+    log_lik: RealSexp,
+    seed: i32,
+    alpha: f64,
+) -> savvy::Result<Sexp> {
+    let lo_3d = extract_3d_real_array(&cdf_lower, "cdf_lower")?;
+    let hi_3d = extract_3d_real_array(&cdf_upper, "cdf_upper")?;
+    let ll_3d = extract_3d_real_array(&log_lik, "log_lik")?;
+    let s = validate_seed(seed)?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let res = loo_pit_discrete_cdf(&lo_3d, &hi_3d, &ll_3d, s, a).map_err(so_err)?;
+    loo_pit_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_ess_adjusted_bh_test_moments(
+    idata: &BayesIdataHandle,
+    ref_names: StringSexp,
+    ref_means: RealSexp,
+    ref_sds: RealSexp,
+    ref_mean_mcse: RealSexp,
+    ref_second_moment_mcse: RealSexp,
+    q: f64,
+    max_r_hat: f64,
+    min_ess: f64,
+) -> savvy::Result<Sexp> {
+    let means = validate_finite_real_slice("ref_means", ref_means.as_slice())?;
+    let sds = validate_finite_real_slice("ref_sds", ref_sds.as_slice())?;
+    let m_mcse = validate_finite_real_slice("ref_mean_mcse", ref_mean_mcse.as_slice())?;
+    let m2_mcse =
+        validate_finite_real_slice("ref_second_moment_mcse", ref_second_moment_mcse.as_slice())?;
+    let n = ref_names.len();
+    if means.len() != n || sds.len() != n || m_mcse.len() != n || m2_mcse.len() != n {
+        return Err(savvy::Error::new(
+            "reference moment vectors (name, mean, sd, mean_mcse, second_moment_mcse) must have equal lengths",
+        ));
+    }
+    let mut refs = Vec::with_capacity(n);
+    for (idx, name) in ref_names.iter().enumerate() {
+        if name.is_na() {
+            return Err(savvy::Error::new(format!(
+                "reference parameter name is NA_character_ at 1-based index {}",
+                idx + 1
+            )));
+        }
+        let mut rm =
+            ReferenceMoments::exact(name.to_owned(), means[idx], sds[idx]).map_err(so_err)?;
+        rm.mean_mcse = m_mcse[idx];
+        rm.second_moment_mcse = m2_mcse[idx];
+        refs.push(rm);
+    }
+    let cfg = BhCalibrationConfig {
+        q: validate_scalar_f64(q, "q")?,
+        max_r_hat: validate_scalar_f64(max_r_hat, "max_r_hat")?,
+        min_ess: validate_scalar_f64(min_ess, "min_ess")?,
+    };
+    let res = ess_adjusted_bh_test(&idata.idata, &refs, &cfg).map_err(so_err)?;
+    bh_calibration_result_to_r(res)
+}
+
+#[savvy]
+fn rs_bayes_ess_adjusted_bh_test_draws(
+    idata: &BayesIdataHandle,
+    reference: &BayesIdataHandle,
+    q: f64,
+    max_r_hat: f64,
+    min_ess: f64,
+    param_names: Option<StringSexp>,
+) -> savvy::Result<Sexp> {
+    let pnames = parse_opt_param_names(param_names, "param_names")?;
+    let name_refs: Option<Vec<&str>> = pnames
+        .as_ref()
+        .map(|ns| ns.iter().map(String::as_str).collect());
+    let cfg = BhCalibrationConfig {
+        q: validate_scalar_f64(q, "q")?,
+        max_r_hat: validate_scalar_f64(max_r_hat, "max_r_hat")?,
+        min_ess: validate_scalar_f64(min_ess, "min_ess")?,
+    };
+    let res =
+        ess_adjusted_bh_test_from_draws(&idata.idata, &reference.idata, name_refs.as_deref(), &cfg)
+            .map_err(so_err)?;
+    bh_calibration_result_to_r(res)
 }

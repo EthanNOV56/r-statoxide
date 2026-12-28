@@ -237,6 +237,7 @@ so <- make_locked_env(list(
     sparse_csc_spmv = function(...) so_sparse_csc_spmv(...),
     sparse_csc_solve_spd_cg = function(...) so_sparse_csc_solve_spd_cg(...),
     sparse_csc_solve_spd_cholesky = function(...) so_sparse_csc_solve_spd_cholesky(...),
+    sparse_spd_trace_ainv_b = function(...) so_sparse_spd_trace_ainv_b(...),
     hdfe_demean = function(...) so_hdfe_demean(...)
   )),
 
@@ -1306,6 +1307,21 @@ so <- make_locked_env(list(
     mcse_sd = function(...) so_mcse_sd(...),
     hdi = function(...) so_hdi(...),
     eti = function(...) so_eti(...),
-    psis_smooth_log_weights = function(...) so_psis_smooth_log_weights(...)
+    psis_smooth_log_weights = function(...) so_psis_smooth_log_weights(...),
+    eval_marginal_laplace = function(...) so_eval_marginal_laplace(...),
+    fit_marginal_laplace = function(...) so_fit_marginal_laplace(...),
+    formula = function(...) so_bayes_formula(...),
+    fit_formula = function(...) so_fit_bayes_formula(...),
+    eval_pointwise_log_lik = function(...) so_eval_pointwise_log_lik(...),
+    sample_posterior_predictive = function(...) so_sample_posterior_predictive(...),
+    sbc_from_ranks = function(...) so_sbc_from_ranks(...),
+    sbc_from_draws = function(...) so_sbc_from_draws(...),
+    sbc_check = function(...) so_sbc_check(...),
+    loo_pit = function(...) so_loo_pit(...),
+    loo_pit_continuous = function(...) so_loo_pit_continuous(...),
+    loo_pit_discrete = function(...) so_loo_pit_discrete(...),
+    loo_pit_discrete_cdf = function(...) so_loo_pit_discrete_cdf(...),
+    ess_adjusted_bh_test = function(...) so_ess_adjusted_bh_test(...),
+    idata_to_arrow = function(...) so_idata_to_arrow(...)
   ))
 ))

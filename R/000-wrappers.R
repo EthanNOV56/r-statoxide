@@ -48,6 +48,19 @@ NULL
 }
 
 
+`rs_bayes_ess_adjusted_bh_test_draws` <- function(`idata`, `reference`, `q`, `max_r_hat`, `min_ess`, `param_names` = NULL) {
+  `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+  `reference` <- .savvy_extract_ptr(`reference`, "statoxide::BayesIdataHandle")
+  .Call(savvy_rs_bayes_ess_adjusted_bh_test_draws__impl, `idata`, `reference`, `q`, `max_r_hat`, `min_ess`, `param_names`)
+}
+
+
+`rs_bayes_ess_adjusted_bh_test_moments` <- function(`idata`, `ref_names`, `ref_means`, `ref_sds`, `ref_mean_mcse`, `ref_second_moment_mcse`, `q`, `max_r_hat`, `min_ess`) {
+  `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+  .Call(savvy_rs_bayes_ess_adjusted_bh_test_moments__impl, `idata`, `ref_names`, `ref_means`, `ref_sds`, `ref_mean_mcse`, `ref_second_moment_mcse`, `q`, `max_r_hat`, `min_ess`)
+}
+
+
 `rs_bayes_ess_bulk` <- function(`chains`) {
   .Call(savvy_rs_bayes_ess_bulk__impl, `chains`)
 }
@@ -93,6 +106,26 @@ NULL
 }
 
 
+`rs_bayes_loo_pit` <- function(`y`, `y_rep`, `log_lik`, `discrete`, `alpha`, `max_eval_bins`, `seed`) {
+  .Call(savvy_rs_bayes_loo_pit__impl, `y`, `y_rep`, `log_lik`, `discrete`, `alpha`, `max_eval_bins`, `seed`)
+}
+
+
+`rs_bayes_loo_pit_continuous` <- function(`y`, `y_rep`, `log_lik`, `alpha`) {
+  .Call(savvy_rs_bayes_loo_pit_continuous__impl, `y`, `y_rep`, `log_lik`, `alpha`)
+}
+
+
+`rs_bayes_loo_pit_discrete` <- function(`y`, `y_rep`, `log_lik`, `seed`, `alpha`) {
+  .Call(savvy_rs_bayes_loo_pit_discrete__impl, `y`, `y_rep`, `log_lik`, `seed`, `alpha`)
+}
+
+
+`rs_bayes_loo_pit_discrete_cdf` <- function(`cdf_lower`, `cdf_upper`, `log_lik`, `seed`, `alpha`) {
+  .Call(savvy_rs_bayes_loo_pit_discrete_cdf__impl, `cdf_lower`, `cdf_upper`, `log_lik`, `seed`, `alpha`)
+}
+
+
 `rs_bayes_mcse_mean` <- function(`chains`) {
   .Call(savvy_rs_bayes_mcse_mean__impl, `chains`)
 }
@@ -120,6 +153,21 @@ NULL
 
 `rs_bayes_savage_dickey_bf` <- function(`posterior_draws`, `prior_density_at_null`, `null_value`) {
   .Call(savvy_rs_bayes_savage_dickey_bf__impl, `posterior_draws`, `prior_density_at_null`, `null_value`)
+}
+
+
+`rs_bayes_sbc_check` <- function(`prior_draws_list`, `posterior_draws_list`, `alpha`, `max_eval_bins`, `seed`, `param_names` = NULL, `n_post_draws` = NULL) {
+  .Call(savvy_rs_bayes_sbc_check__impl, `prior_draws_list`, `posterior_draws_list`, `alpha`, `max_eval_bins`, `seed`, `param_names`, `n_post_draws`)
+}
+
+
+`rs_bayes_sbc_from_draws` <- function(`prior_draws`, `posterior_draws`, `alpha`, `max_eval_bins`, `seed`, `param_names` = NULL, `n_post_draws` = NULL) {
+  .Call(savvy_rs_bayes_sbc_from_draws__impl, `prior_draws`, `posterior_draws`, `alpha`, `max_eval_bins`, `seed`, `param_names`, `n_post_draws`)
+}
+
+
+`rs_bayes_sbc_from_ranks` <- function(`ranks`, `max_rank`, `alpha`, `max_eval_bins`, `param_names` = NULL) {
+  .Call(savvy_rs_bayes_sbc_from_ranks__impl, `ranks`, `max_rank`, `alpha`, `max_eval_bins`, `param_names`)
 }
 
 
@@ -515,6 +563,11 @@ NULL
 
 `rs_linalg_sparse_csc_spmv` <- function(`nrows`, `ncols`, `col_ptr`, `row_idx`, `values`, `x`) {
   .Call(savvy_rs_linalg_sparse_csc_spmv__impl, `nrows`, `ncols`, `col_ptr`, `row_idx`, `values`, `x`)
+}
+
+
+`rs_linalg_sparse_spd_trace_ainv_b` <- function(`n`, `a_col_ptr`, `a_row_idx`, `a_values`, `b_col_ptr`, `b_row_idx`, `b_values`) {
+  .Call(savvy_rs_linalg_sparse_spd_trace_ainv_b__impl, `n`, `a_col_ptr`, `a_row_idx`, `a_values`, `b_col_ptr`, `b_row_idx`, `b_values`)
 }
 
 
@@ -2831,6 +2884,19 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
   }
 }
 
+`BayesCompiledModelHandle_eval_marginal_laplace` <- function(self) {
+  function(`theta`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `u_init` = NULL) {
+    .Call(savvy_BayesCompiledModelHandle_eval_marginal_laplace__impl, `self`, `theta`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `u_init`)
+  }
+}
+
+`BayesCompiledModelHandle_eval_pointwise_log_lik` <- function(self) {
+  function(`idata`) {
+    `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+    .Call(savvy_BayesCompiledModelHandle_eval_pointwise_log_lik__impl, `self`, `idata`)
+  }
+}
+
 `BayesCompiledModelHandle_fit_advi` <- function(self) {
   function(`mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`) {
     .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_fit_advi__impl, `self`, `mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`))
@@ -2840,6 +2906,12 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
 `BayesCompiledModelHandle_fit_laplace` <- function(self) {
   function(`max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
     .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesCompiledModelHandle_fit_laplace__impl, `self`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesCompiledModelHandle_fit_marginal_laplace` <- function(self) {
+  function(`theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `init_theta` = NULL, `init_u` = NULL) {
+    .Call(savvy_BayesCompiledModelHandle_fit_marginal_laplace__impl, `self`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `init_theta`, `init_u`)
   }
 }
 
@@ -2940,8 +3012,11 @@ class(`BSplineBasisHandle`) <- c("statoxide::BSplineBasisHandle__bundle", "savvy
   e$`constrain_draw` <- `BayesCompiledModelHandle_constrain_draw`(ptr)
   e$`eval_logp` <- `BayesCompiledModelHandle_eval_logp`(ptr)
   e$`eval_logp_and_grad` <- `BayesCompiledModelHandle_eval_logp_and_grad`(ptr)
+  e$`eval_marginal_laplace` <- `BayesCompiledModelHandle_eval_marginal_laplace`(ptr)
+  e$`eval_pointwise_log_lik` <- `BayesCompiledModelHandle_eval_pointwise_log_lik`(ptr)
   e$`fit_advi` <- `BayesCompiledModelHandle_fit_advi`(ptr)
   e$`fit_laplace` <- `BayesCompiledModelHandle_fit_laplace`(ptr)
+  e$`fit_marginal_laplace` <- `BayesCompiledModelHandle_fit_marginal_laplace`(ptr)
   e$`fit_pathfinder` <- `BayesCompiledModelHandle_fit_pathfinder`(ptr)
   e$`n_obs` <- `BayesCompiledModelHandle_n_obs`(ptr)
   e$`obs_names` <- `BayesCompiledModelHandle_obs_names`(ptr)
@@ -2977,6 +3052,260 @@ class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bun
   cat('statoxide::BayesCompiledModelHandle\n')
 }
 
+### wrapper functions for BayesFormulaModelHandle
+
+`BayesFormulaModelHandle_binomial_trials` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_binomial_trials__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_centered_predictors` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_centered_predictors__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_compiled` <- function(self) {
+  function() {
+    .savvy_wrap_BayesCompiledModelHandle(.Call(savvy_BayesFormulaModelHandle_compiled__impl, `self`))
+  }
+}
+
+`BayesFormulaModelHandle_eval_marginal_laplace` <- function(self) {
+  function(`theta`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `theta_indices` = NULL, `latent_indices` = NULL, `u_init` = NULL) {
+    .Call(savvy_BayesFormulaModelHandle_eval_marginal_laplace__impl, `self`, `theta`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `theta_indices`, `latent_indices`, `u_init`)
+  }
+}
+
+`BayesFormulaModelHandle_eval_pointwise_log_lik` <- function(self) {
+  function(`idata`) {
+    `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+    .Call(savvy_BayesFormulaModelHandle_eval_pointwise_log_lik__impl, `self`, `idata`)
+  }
+}
+
+`BayesFormulaModelHandle_family` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_family__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_fit_advi` <- function(self) {
+  function(`mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_fit_advi__impl, `self`, `mode`, `max_iter`, `learning_rate`, `mc_samples`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_fit_laplace` <- function(self) {
+  function(`max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_fit_laplace__impl, `self`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_fit_marginal_laplace` <- function(self) {
+  function(`inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `theta_indices` = NULL, `latent_indices` = NULL, `init_theta` = NULL, `init_u` = NULL) {
+    .Call(savvy_BayesFormulaModelHandle_fit_marginal_laplace__impl, `self`, `inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `theta_indices`, `latent_indices`, `init_theta`, `init_u`)
+  }
+}
+
+`BayesFormulaModelHandle_fit_pathfinder` <- function(self) {
+  function(`n_paths`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_fit_pathfinder__impl, `self`, `n_paths`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_fixed_effect_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_fixed_effect_names__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_has_intercept` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_has_intercept__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_kept_rows` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_kept_rows__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_n_obs` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_n_obs__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_param_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_param_names__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_predictor_means` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_predictor_means__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_predictor_sds` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_predictor_sds__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_random_effect_blocks` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_random_effect_blocks__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_random_effects_param` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_random_effects_param__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_response` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_response__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_sample_hmc` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_hmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `n_leapfrog`, `target_accept`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_mclmc` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size` = NULL, `init_l` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_mclmc__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_eevpd`, `max_eevpd`, `adapt_mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `init_step_size`, `init_l`, `init`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_metropolis` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_metropolis__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_scale`, `target_accept`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_nuts` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_nuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `mass_matrix`, `compute_log_lik`, `seed`, `max_rank`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_posterior_predictive` <- function(self) {
+  function(`idata`, `seed`) {
+    `idata` <- .savvy_extract_ptr(`idata`, "statoxide::BayesIdataHandle")
+    .Call(savvy_BayesFormulaModelHandle_sample_posterior_predictive__impl, `self`, `idata`, `seed`)
+  }
+}
+
+`BayesFormulaModelHandle_sample_slice` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_slice__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `initial_width`, `max_stepping_out`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_smc` <- function(self) {
+  function(`n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_smc__impl, `self`, `n_chains`, `n_particles`, `ess_threshold`, `n_rejuvenation_steps`, `kernel`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesFormulaModelHandle_sample_walnuts` <- function(self) {
+  function(`n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank` = NULL, `init_step_size` = NULL, `init` = NULL) {
+    .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesFormulaModelHandle_sample_walnuts__impl, `self`, `n_chains`, `n_warmup`, `n_draws`, `target_accept`, `max_treedepth`, `max_delta_h`, `max_halving_level`, `micro_energy_tol`, `max_stop_prob`, `mass_matrix`, `init_radius`, `compute_log_lik`, `seed`, `max_rank`, `init_step_size`, `init`))
+  }
+}
+
+`BayesFormulaModelHandle_theta_indices` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_theta_indices__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_u_indices` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_u_indices__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_unconstrained_dim` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_unconstrained_dim__impl, `self`)
+  }
+}
+
+`BayesFormulaModelHandle_unconstrained_names` <- function(self) {
+  function() {
+    .Call(savvy_BayesFormulaModelHandle_unconstrained_names__impl, `self`)
+  }
+}
+
+`.savvy_wrap_BayesFormulaModelHandle` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`binomial_trials` <- `BayesFormulaModelHandle_binomial_trials`(ptr)
+  e$`centered_predictors` <- `BayesFormulaModelHandle_centered_predictors`(ptr)
+  e$`compiled` <- `BayesFormulaModelHandle_compiled`(ptr)
+  e$`eval_marginal_laplace` <- `BayesFormulaModelHandle_eval_marginal_laplace`(ptr)
+  e$`eval_pointwise_log_lik` <- `BayesFormulaModelHandle_eval_pointwise_log_lik`(ptr)
+  e$`family` <- `BayesFormulaModelHandle_family`(ptr)
+  e$`fit_advi` <- `BayesFormulaModelHandle_fit_advi`(ptr)
+  e$`fit_laplace` <- `BayesFormulaModelHandle_fit_laplace`(ptr)
+  e$`fit_marginal_laplace` <- `BayesFormulaModelHandle_fit_marginal_laplace`(ptr)
+  e$`fit_pathfinder` <- `BayesFormulaModelHandle_fit_pathfinder`(ptr)
+  e$`fixed_effect_names` <- `BayesFormulaModelHandle_fixed_effect_names`(ptr)
+  e$`has_intercept` <- `BayesFormulaModelHandle_has_intercept`(ptr)
+  e$`kept_rows` <- `BayesFormulaModelHandle_kept_rows`(ptr)
+  e$`n_obs` <- `BayesFormulaModelHandle_n_obs`(ptr)
+  e$`param_names` <- `BayesFormulaModelHandle_param_names`(ptr)
+  e$`predictor_means` <- `BayesFormulaModelHandle_predictor_means`(ptr)
+  e$`predictor_sds` <- `BayesFormulaModelHandle_predictor_sds`(ptr)
+  e$`random_effect_blocks` <- `BayesFormulaModelHandle_random_effect_blocks`(ptr)
+  e$`random_effects_param` <- `BayesFormulaModelHandle_random_effects_param`(ptr)
+  e$`response` <- `BayesFormulaModelHandle_response`(ptr)
+  e$`sample_hmc` <- `BayesFormulaModelHandle_sample_hmc`(ptr)
+  e$`sample_mclmc` <- `BayesFormulaModelHandle_sample_mclmc`(ptr)
+  e$`sample_metropolis` <- `BayesFormulaModelHandle_sample_metropolis`(ptr)
+  e$`sample_nuts` <- `BayesFormulaModelHandle_sample_nuts`(ptr)
+  e$`sample_posterior_predictive` <- `BayesFormulaModelHandle_sample_posterior_predictive`(ptr)
+  e$`sample_slice` <- `BayesFormulaModelHandle_sample_slice`(ptr)
+  e$`sample_smc` <- `BayesFormulaModelHandle_sample_smc`(ptr)
+  e$`sample_walnuts` <- `BayesFormulaModelHandle_sample_walnuts`(ptr)
+  e$`theta_indices` <- `BayesFormulaModelHandle_theta_indices`(ptr)
+  e$`u_indices` <- `BayesFormulaModelHandle_u_indices`(ptr)
+  e$`unconstrained_dim` <- `BayesFormulaModelHandle_unconstrained_dim`(ptr)
+  e$`unconstrained_names` <- `BayesFormulaModelHandle_unconstrained_names`(ptr)
+
+  class(e) <- c("statoxide::BayesFormulaModelHandle", "BayesFormulaModelHandle", "savvy_statoxide__sealed")
+  e
+}
+
+
+
+`BayesFormulaModelHandle` <- new.env(parent = emptyenv())
+
+### associated functions for BayesFormulaModelHandle
+
+`BayesFormulaModelHandle`$`new` <- function(`formula`, `data`, `family`, `missing`, `random_effects_param`, `center_predictors`, `scale_prior`, `prior_scale_multiplier`, `lkj_eta`, `binomial_trials_col` = NULL, `binomial_trials` = NULL, `offset_col` = NULL) {
+  .savvy_wrap_BayesFormulaModelHandle(.Call(savvy_BayesFormulaModelHandle_new__impl, `formula`, `data`, `family`, `missing`, `random_effects_param`, `center_predictors`, `scale_prior`, `prior_scale_multiplier`, `lkj_eta`, `binomial_trials_col`, `binomial_trials`, `offset_col`))
+}
+
+
+class(`BayesFormulaModelHandle`) <- c("statoxide::BayesFormulaModelHandle__bundle", "savvy_statoxide__sealed")
+
+#' @export
+`print.statoxide::BayesFormulaModelHandle__bundle` <- function(x, ...) {
+  cat('statoxide::BayesFormulaModelHandle\n')
+}
+
 ### wrapper functions for BayesIdataHandle
 
 `BayesIdataHandle_bfmi` <- function(self) {
@@ -2994,6 +3323,12 @@ class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bun
 `BayesIdataHandle_draws_matrix` <- function(self) {
   function(`param` = NULL) {
     .Call(savvy_BayesIdataHandle_draws_matrix__impl, `self`, `param`)
+  }
+}
+
+`BayesIdataHandle_draws_table` <- function(self) {
+  function() {
+    .Call(savvy_BayesIdataHandle_draws_table__impl, `self`)
   }
 }
 
@@ -3039,6 +3374,7 @@ class(`BayesCompiledModelHandle`) <- c("statoxide::BayesCompiledModelHandle__bun
   e$`bfmi` <- `BayesIdataHandle_bfmi`(ptr)
   e$`diagnostics` <- `BayesIdataHandle_diagnostics`(ptr)
   e$`draws_matrix` <- `BayesIdataHandle_draws_matrix`(ptr)
+  e$`draws_table` <- `BayesIdataHandle_draws_table`(ptr)
   e$`log_likelihood` <- `BayesIdataHandle_log_likelihood`(ptr)
   e$`mclmc_diagnostics` <- `BayesIdataHandle_mclmc_diagnostics`(ptr)
   e$`param_names` <- `BayesIdataHandle_param_names`(ptr)
@@ -3121,6 +3457,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   }
 }
 
+`BayesModelHandle_eval_marginal_laplace` <- function(self) {
+  function(`theta`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `u_init` = NULL) {
+    .Call(savvy_BayesModelHandle_eval_marginal_laplace__impl, `self`, `theta`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `max_lm_damping`, `u_init`)
+  }
+}
+
 `BayesModelHandle_exponential` <- function(self) {
   function(`name`, `rate`) {
     .Call(savvy_BayesModelHandle_exponential__impl, `self`, `name`, `rate`)
@@ -3142,6 +3484,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
 `BayesModelHandle_fit_laplace` <- function(self) {
   function(`max_iter`, `n_draws`, `compute_log_lik`, `seed`) {
     .savvy_wrap_BayesIdataHandle(.Call(savvy_BayesModelHandle_fit_laplace__impl, `self`, `max_iter`, `n_draws`, `compute_log_lik`, `seed`))
+  }
+}
+
+`BayesModelHandle_fit_marginal_laplace` <- function(self) {
+  function(`theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `init_theta` = NULL, `init_u` = NULL) {
+    .Call(savvy_BayesModelHandle_fit_marginal_laplace__impl, `self`, `theta_indices`, `latent_indices`, `inner_max_iter`, `inner_grad_tol`, `outer_max_iter`, `outer_grad_tol`, `compute_outer_hessian`, `fd_step`, `max_lm_damping`, `init_theta`, `init_u`)
   }
 }
 
@@ -3421,10 +3769,12 @@ class(`BayesIdataHandle`) <- c("statoxide::BayesIdataHandle__bundle", "savvy_sta
   e$`dirichlet` <- `BayesModelHandle_dirichlet`(ptr)
   e$`dirichlet_vars` <- `BayesModelHandle_dirichlet_vars`(ptr)
   e$`dot` <- `BayesModelHandle_dot`(ptr)
+  e$`eval_marginal_laplace` <- `BayesModelHandle_eval_marginal_laplace`(ptr)
   e$`exponential` <- `BayesModelHandle_exponential`(ptr)
   e$`exponential_vec` <- `BayesModelHandle_exponential_vec`(ptr)
   e$`fit_advi` <- `BayesModelHandle_fit_advi`(ptr)
   e$`fit_laplace` <- `BayesModelHandle_fit_laplace`(ptr)
+  e$`fit_marginal_laplace` <- `BayesModelHandle_fit_marginal_laplace`(ptr)
   e$`fit_pathfinder` <- `BayesModelHandle_fit_pathfinder`(ptr)
   e$`gamma` <- `BayesModelHandle_gamma`(ptr)
   e$`gamma_vec` <- `BayesModelHandle_gamma_vec`(ptr)

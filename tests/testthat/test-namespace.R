@@ -46,7 +46,8 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   # Exact locked domain binding counts for v0.7.0 unreleased Tier-A parity.
   expect_identical(length(ls(so$special, all.names = TRUE)), 86L)
   expect_identical(length(ls(so$dist, all.names = TRUE)), 21L)
-  expect_identical(length(ls(so$linalg, all.names = TRUE)), 43L)
+  expect_identical(length(ls(so$linalg, all.names = TRUE)), 44L)
+  expect_true(exists("sparse_spd_trace_ainv_b", envir = so$linalg, inherits = FALSE))
   expect_identical(length(ls(so$formula, all.names = TRUE)), 13L)
   expect_true(exists("parse_multi", envir = so$formula, inherits = FALSE))
   expect_identical(length(ls(so$optim, all.names = TRUE)), 26L)
@@ -70,10 +71,18 @@ test_that("dual-layer `so` namespace is locked and active across all 15/15 StatO
   expect_identical(length(ls(so$causal, all.names = TRUE)), 45L)
   expect_identical(length(ls(so$survival, all.names = TRUE)), 18L)
   expect_identical(length(ls(so$multivar, all.names = TRUE)), 38L)
-  expect_identical(length(ls(so$bayes, all.names = TRUE)), 32L)
+  expect_identical(length(ls(so$bayes, all.names = TRUE)), 47L)
   expect_true(exists("posterior_estimate", envir = so$bayes, inherits = FALSE))
   expect_true(exists("sample_walnuts", envir = so$bayes, inherits = FALSE))
   expect_true(exists("sample_mclmc", envir = so$bayes, inherits = FALSE))
+  expect_true(all(c(
+    "eval_marginal_laplace", "fit_marginal_laplace",
+    "formula", "fit_formula",
+    "eval_pointwise_log_lik", "sample_posterior_predictive",
+    "sbc_from_ranks", "sbc_from_draws", "sbc_check",
+    "loo_pit", "loo_pit_continuous", "loo_pit_discrete", "loo_pit_discrete_cdf",
+    "ess_adjusted_bh_test", "idata_to_arrow"
+  ) %in% ls(so$bayes, all.names = TRUE)))
 
   # Layer 1 and Layer 2 parity checks
   f1 <- so_ols(mpg ~ wt + hp, data = mtcars)

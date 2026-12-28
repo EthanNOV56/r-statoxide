@@ -49,6 +49,16 @@ SEXP savvy_rs_bayes_compare_models__impl(SEXP c_arg__models, SEXP c_arg__method,
     return handle_result(res);
 }
 
+SEXP savvy_rs_bayes_ess_adjusted_bh_test_draws__impl(SEXP c_arg__idata, SEXP c_arg__reference, SEXP c_arg__q, SEXP c_arg__max_r_hat, SEXP c_arg__min_ess, SEXP c_arg__param_names) {
+    SEXP res = savvy_rs_bayes_ess_adjusted_bh_test_draws__ffi(c_arg__idata, c_arg__reference, c_arg__q, c_arg__max_r_hat, c_arg__min_ess, c_arg__param_names);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_ess_adjusted_bh_test_moments__impl(SEXP c_arg__idata, SEXP c_arg__ref_names, SEXP c_arg__ref_means, SEXP c_arg__ref_sds, SEXP c_arg__ref_mean_mcse, SEXP c_arg__ref_second_moment_mcse, SEXP c_arg__q, SEXP c_arg__max_r_hat, SEXP c_arg__min_ess) {
+    SEXP res = savvy_rs_bayes_ess_adjusted_bh_test_moments__ffi(c_arg__idata, c_arg__ref_names, c_arg__ref_means, c_arg__ref_sds, c_arg__ref_mean_mcse, c_arg__ref_second_moment_mcse, c_arg__q, c_arg__max_r_hat, c_arg__min_ess);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_bayes_ess_bulk__impl(SEXP c_arg__chains) {
     SEXP res = savvy_rs_bayes_ess_bulk__ffi(c_arg__chains);
     return handle_result(res);
@@ -94,6 +104,26 @@ SEXP savvy_rs_bayes_logit__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__fit_in
     return handle_result(res);
 }
 
+SEXP savvy_rs_bayes_loo_pit__impl(SEXP c_arg__y, SEXP c_arg__y_rep, SEXP c_arg__log_lik, SEXP c_arg__discrete, SEXP c_arg__alpha, SEXP c_arg__max_eval_bins, SEXP c_arg__seed) {
+    SEXP res = savvy_rs_bayes_loo_pit__ffi(c_arg__y, c_arg__y_rep, c_arg__log_lik, c_arg__discrete, c_arg__alpha, c_arg__max_eval_bins, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_loo_pit_continuous__impl(SEXP c_arg__y, SEXP c_arg__y_rep, SEXP c_arg__log_lik, SEXP c_arg__alpha) {
+    SEXP res = savvy_rs_bayes_loo_pit_continuous__ffi(c_arg__y, c_arg__y_rep, c_arg__log_lik, c_arg__alpha);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_loo_pit_discrete__impl(SEXP c_arg__y, SEXP c_arg__y_rep, SEXP c_arg__log_lik, SEXP c_arg__seed, SEXP c_arg__alpha) {
+    SEXP res = savvy_rs_bayes_loo_pit_discrete__ffi(c_arg__y, c_arg__y_rep, c_arg__log_lik, c_arg__seed, c_arg__alpha);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_loo_pit_discrete_cdf__impl(SEXP c_arg__cdf_lower, SEXP c_arg__cdf_upper, SEXP c_arg__log_lik, SEXP c_arg__seed, SEXP c_arg__alpha) {
+    SEXP res = savvy_rs_bayes_loo_pit_discrete_cdf__ffi(c_arg__cdf_lower, c_arg__cdf_upper, c_arg__log_lik, c_arg__seed, c_arg__alpha);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_bayes_mcse_mean__impl(SEXP c_arg__chains) {
     SEXP res = savvy_rs_bayes_mcse_mean__ffi(c_arg__chains);
     return handle_result(res);
@@ -121,6 +151,21 @@ SEXP savvy_rs_bayes_rhat__impl(SEXP c_arg__chains) {
 
 SEXP savvy_rs_bayes_savage_dickey_bf__impl(SEXP c_arg__posterior_draws, SEXP c_arg__prior_density_at_null, SEXP c_arg__null_value) {
     SEXP res = savvy_rs_bayes_savage_dickey_bf__ffi(c_arg__posterior_draws, c_arg__prior_density_at_null, c_arg__null_value);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_sbc_check__impl(SEXP c_arg__prior_draws_list, SEXP c_arg__posterior_draws_list, SEXP c_arg__alpha, SEXP c_arg__max_eval_bins, SEXP c_arg__seed, SEXP c_arg__param_names, SEXP c_arg__n_post_draws) {
+    SEXP res = savvy_rs_bayes_sbc_check__ffi(c_arg__prior_draws_list, c_arg__posterior_draws_list, c_arg__alpha, c_arg__max_eval_bins, c_arg__seed, c_arg__param_names, c_arg__n_post_draws);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_sbc_from_draws__impl(SEXP c_arg__prior_draws, SEXP c_arg__posterior_draws, SEXP c_arg__alpha, SEXP c_arg__max_eval_bins, SEXP c_arg__seed, SEXP c_arg__param_names, SEXP c_arg__n_post_draws) {
+    SEXP res = savvy_rs_bayes_sbc_from_draws__ffi(c_arg__prior_draws, c_arg__posterior_draws, c_arg__alpha, c_arg__max_eval_bins, c_arg__seed, c_arg__param_names, c_arg__n_post_draws);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_bayes_sbc_from_ranks__impl(SEXP c_arg__ranks, SEXP c_arg__max_rank, SEXP c_arg__alpha, SEXP c_arg__max_eval_bins, SEXP c_arg__param_names) {
+    SEXP res = savvy_rs_bayes_sbc_from_ranks__ffi(c_arg__ranks, c_arg__max_rank, c_arg__alpha, c_arg__max_eval_bins, c_arg__param_names);
     return handle_result(res);
 }
 
@@ -516,6 +561,11 @@ SEXP savvy_rs_linalg_sparse_csc_solve_spd_cholesky__impl(SEXP c_arg__nrows, SEXP
 
 SEXP savvy_rs_linalg_sparse_csc_spmv__impl(SEXP c_arg__nrows, SEXP c_arg__ncols, SEXP c_arg__col_ptr, SEXP c_arg__row_idx, SEXP c_arg__values, SEXP c_arg__x) {
     SEXP res = savvy_rs_linalg_sparse_csc_spmv__ffi(c_arg__nrows, c_arg__ncols, c_arg__col_ptr, c_arg__row_idx, c_arg__values, c_arg__x);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_linalg_sparse_spd_trace_ainv_b__impl(SEXP c_arg__n, SEXP c_arg__a_col_ptr, SEXP c_arg__a_row_idx, SEXP c_arg__a_values, SEXP c_arg__b_col_ptr, SEXP c_arg__b_row_idx, SEXP c_arg__b_values) {
+    SEXP res = savvy_rs_linalg_sparse_spd_trace_ainv_b__ffi(c_arg__n, c_arg__a_col_ptr, c_arg__a_row_idx, c_arg__a_values, c_arg__b_col_ptr, c_arg__b_row_idx, c_arg__b_values);
     return handle_result(res);
 }
 
@@ -2694,6 +2744,16 @@ SEXP savvy_BayesCompiledModelHandle_eval_logp_and_grad__impl(SEXP self__, SEXP c
     return handle_result(res);
 }
 
+SEXP savvy_BayesCompiledModelHandle_eval_marginal_laplace__impl(SEXP self__, SEXP c_arg__theta, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__max_lm_damping, SEXP c_arg__u_init) {
+    SEXP res = savvy_BayesCompiledModelHandle_eval_marginal_laplace__ffi(self__, c_arg__theta, c_arg__theta_indices, c_arg__latent_indices, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__max_lm_damping, c_arg__u_init);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesCompiledModelHandle_eval_pointwise_log_lik__impl(SEXP self__, SEXP c_arg__idata) {
+    SEXP res = savvy_BayesCompiledModelHandle_eval_pointwise_log_lik__ffi(self__, c_arg__idata);
+    return handle_result(res);
+}
+
 SEXP savvy_BayesCompiledModelHandle_fit_advi__impl(SEXP self__, SEXP c_arg__mode, SEXP c_arg__max_iter, SEXP c_arg__learning_rate, SEXP c_arg__mc_samples, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
     SEXP res = savvy_BayesCompiledModelHandle_fit_advi__ffi(self__, c_arg__mode, c_arg__max_iter, c_arg__learning_rate, c_arg__mc_samples, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
     return handle_result(res);
@@ -2701,6 +2761,11 @@ SEXP savvy_BayesCompiledModelHandle_fit_advi__impl(SEXP self__, SEXP c_arg__mode
 
 SEXP savvy_BayesCompiledModelHandle_fit_laplace__impl(SEXP self__, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
     SEXP res = savvy_BayesCompiledModelHandle_fit_laplace__ffi(self__, c_arg__max_iter, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesCompiledModelHandle_fit_marginal_laplace__impl(SEXP self__, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__outer_max_iter, SEXP c_arg__outer_grad_tol, SEXP c_arg__compute_outer_hessian, SEXP c_arg__fd_step, SEXP c_arg__max_lm_damping, SEXP c_arg__init_theta, SEXP c_arg__init_u) {
+    SEXP res = savvy_BayesCompiledModelHandle_fit_marginal_laplace__ffi(self__, c_arg__theta_indices, c_arg__latent_indices, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__outer_max_iter, c_arg__outer_grad_tol, c_arg__compute_outer_hessian, c_arg__fd_step, c_arg__max_lm_damping, c_arg__init_theta, c_arg__init_u);
     return handle_result(res);
 }
 
@@ -2779,6 +2844,171 @@ SEXP savvy_BayesCompiledModelHandle_unconstrained_names__impl(SEXP self__) {
     return handle_result(res);
 }
 
+SEXP savvy_BayesFormulaModelHandle_binomial_trials__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_binomial_trials__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_centered_predictors__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_centered_predictors__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_compiled__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_compiled__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_eval_marginal_laplace__impl(SEXP self__, SEXP c_arg__theta, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__max_lm_damping, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__u_init) {
+    SEXP res = savvy_BayesFormulaModelHandle_eval_marginal_laplace__ffi(self__, c_arg__theta, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__max_lm_damping, c_arg__theta_indices, c_arg__latent_indices, c_arg__u_init);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_eval_pointwise_log_lik__impl(SEXP self__, SEXP c_arg__idata) {
+    SEXP res = savvy_BayesFormulaModelHandle_eval_pointwise_log_lik__ffi(self__, c_arg__idata);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_family__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_family__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_fit_advi__impl(SEXP self__, SEXP c_arg__mode, SEXP c_arg__max_iter, SEXP c_arg__learning_rate, SEXP c_arg__mc_samples, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_fit_advi__ffi(self__, c_arg__mode, c_arg__max_iter, c_arg__learning_rate, c_arg__mc_samples, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_fit_laplace__impl(SEXP self__, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_fit_laplace__ffi(self__, c_arg__max_iter, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_fit_marginal_laplace__impl(SEXP self__, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__outer_max_iter, SEXP c_arg__outer_grad_tol, SEXP c_arg__compute_outer_hessian, SEXP c_arg__fd_step, SEXP c_arg__max_lm_damping, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__init_theta, SEXP c_arg__init_u) {
+    SEXP res = savvy_BayesFormulaModelHandle_fit_marginal_laplace__ffi(self__, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__outer_max_iter, c_arg__outer_grad_tol, c_arg__compute_outer_hessian, c_arg__fd_step, c_arg__max_lm_damping, c_arg__theta_indices, c_arg__latent_indices, c_arg__init_theta, c_arg__init_u);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_fit_pathfinder__impl(SEXP self__, SEXP c_arg__n_paths, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_fit_pathfinder__ffi(self__, c_arg__n_paths, c_arg__max_iter, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_fixed_effect_names__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_fixed_effect_names__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_has_intercept__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_has_intercept__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_kept_rows__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_kept_rows__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_n_obs__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_n_obs__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_new__impl(SEXP c_arg__formula, SEXP c_arg__data, SEXP c_arg__family, SEXP c_arg__missing, SEXP c_arg__random_effects_param, SEXP c_arg__center_predictors, SEXP c_arg__scale_prior, SEXP c_arg__prior_scale_multiplier, SEXP c_arg__lkj_eta, SEXP c_arg__binomial_trials_col, SEXP c_arg__binomial_trials, SEXP c_arg__offset_col) {
+    SEXP res = savvy_BayesFormulaModelHandle_new__ffi(c_arg__formula, c_arg__data, c_arg__family, c_arg__missing, c_arg__random_effects_param, c_arg__center_predictors, c_arg__scale_prior, c_arg__prior_scale_multiplier, c_arg__lkj_eta, c_arg__binomial_trials_col, c_arg__binomial_trials, c_arg__offset_col);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_param_names__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_param_names__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_predictor_means__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_predictor_means__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_predictor_sds__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_predictor_sds__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_random_effect_blocks__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_random_effect_blocks__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_random_effects_param__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_random_effects_param__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_response__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_response__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_hmc__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__n_leapfrog, SEXP c_arg__target_accept, SEXP c_arg__mass_matrix, SEXP c_arg__compute_log_lik, SEXP c_arg__seed, SEXP c_arg__max_rank) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_hmc__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__n_leapfrog, c_arg__target_accept, c_arg__mass_matrix, c_arg__compute_log_lik, c_arg__seed, c_arg__max_rank);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_mclmc__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__target_eevpd, SEXP c_arg__max_eevpd, SEXP c_arg__adapt_mass_matrix, SEXP c_arg__init_radius, SEXP c_arg__compute_log_lik, SEXP c_arg__seed, SEXP c_arg__init_step_size, SEXP c_arg__init_l, SEXP c_arg__init) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_mclmc__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__target_eevpd, c_arg__max_eevpd, c_arg__adapt_mass_matrix, c_arg__init_radius, c_arg__compute_log_lik, c_arg__seed, c_arg__init_step_size, c_arg__init_l, c_arg__init);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_metropolis__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__initial_scale, SEXP c_arg__target_accept, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_metropolis__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__initial_scale, c_arg__target_accept, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_nuts__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__target_accept, SEXP c_arg__max_treedepth, SEXP c_arg__mass_matrix, SEXP c_arg__compute_log_lik, SEXP c_arg__seed, SEXP c_arg__max_rank) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_nuts__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__target_accept, c_arg__max_treedepth, c_arg__mass_matrix, c_arg__compute_log_lik, c_arg__seed, c_arg__max_rank);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_posterior_predictive__impl(SEXP self__, SEXP c_arg__idata, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_posterior_predictive__ffi(self__, c_arg__idata, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_slice__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__initial_width, SEXP c_arg__max_stepping_out, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_slice__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__initial_width, c_arg__max_stepping_out, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_smc__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_particles, SEXP c_arg__ess_threshold, SEXP c_arg__n_rejuvenation_steps, SEXP c_arg__kernel, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_smc__ffi(self__, c_arg__n_chains, c_arg__n_particles, c_arg__ess_threshold, c_arg__n_rejuvenation_steps, c_arg__kernel, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_sample_walnuts__impl(SEXP self__, SEXP c_arg__n_chains, SEXP c_arg__n_warmup, SEXP c_arg__n_draws, SEXP c_arg__target_accept, SEXP c_arg__max_treedepth, SEXP c_arg__max_delta_h, SEXP c_arg__max_halving_level, SEXP c_arg__micro_energy_tol, SEXP c_arg__max_stop_prob, SEXP c_arg__mass_matrix, SEXP c_arg__init_radius, SEXP c_arg__compute_log_lik, SEXP c_arg__seed, SEXP c_arg__max_rank, SEXP c_arg__init_step_size, SEXP c_arg__init) {
+    SEXP res = savvy_BayesFormulaModelHandle_sample_walnuts__ffi(self__, c_arg__n_chains, c_arg__n_warmup, c_arg__n_draws, c_arg__target_accept, c_arg__max_treedepth, c_arg__max_delta_h, c_arg__max_halving_level, c_arg__micro_energy_tol, c_arg__max_stop_prob, c_arg__mass_matrix, c_arg__init_radius, c_arg__compute_log_lik, c_arg__seed, c_arg__max_rank, c_arg__init_step_size, c_arg__init);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_theta_indices__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_theta_indices__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_u_indices__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_u_indices__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_unconstrained_dim__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_unconstrained_dim__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesFormulaModelHandle_unconstrained_names__impl(SEXP self__) {
+    SEXP res = savvy_BayesFormulaModelHandle_unconstrained_names__ffi(self__);
+    return handle_result(res);
+}
+
 SEXP savvy_BayesIdataHandle_bfmi__impl(SEXP self__) {
     SEXP res = savvy_BayesIdataHandle_bfmi__ffi(self__);
     return handle_result(res);
@@ -2791,6 +3021,11 @@ SEXP savvy_BayesIdataHandle_diagnostics__impl(SEXP self__) {
 
 SEXP savvy_BayesIdataHandle_draws_matrix__impl(SEXP self__, SEXP c_arg__param) {
     SEXP res = savvy_BayesIdataHandle_draws_matrix__ffi(self__, c_arg__param);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesIdataHandle_draws_table__impl(SEXP self__) {
+    SEXP res = savvy_BayesIdataHandle_draws_table__ffi(self__);
     return handle_result(res);
 }
 
@@ -2869,6 +3104,11 @@ SEXP savvy_BayesModelHandle_dot__impl(SEXP self__, SEXP c_arg__name, SEXP c_arg_
     return handle_result(res);
 }
 
+SEXP savvy_BayesModelHandle_eval_marginal_laplace__impl(SEXP self__, SEXP c_arg__theta, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__max_lm_damping, SEXP c_arg__u_init) {
+    SEXP res = savvy_BayesModelHandle_eval_marginal_laplace__ffi(self__, c_arg__theta, c_arg__theta_indices, c_arg__latent_indices, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__max_lm_damping, c_arg__u_init);
+    return handle_result(res);
+}
+
 SEXP savvy_BayesModelHandle_exponential__impl(SEXP self__, SEXP c_arg__name, SEXP c_arg__rate) {
     SEXP res = savvy_BayesModelHandle_exponential__ffi(self__, c_arg__name, c_arg__rate);
     return handle_result(res);
@@ -2886,6 +3126,11 @@ SEXP savvy_BayesModelHandle_fit_advi__impl(SEXP self__, SEXP c_arg__mode, SEXP c
 
 SEXP savvy_BayesModelHandle_fit_laplace__impl(SEXP self__, SEXP c_arg__max_iter, SEXP c_arg__n_draws, SEXP c_arg__compute_log_lik, SEXP c_arg__seed) {
     SEXP res = savvy_BayesModelHandle_fit_laplace__ffi(self__, c_arg__max_iter, c_arg__n_draws, c_arg__compute_log_lik, c_arg__seed);
+    return handle_result(res);
+}
+
+SEXP savvy_BayesModelHandle_fit_marginal_laplace__impl(SEXP self__, SEXP c_arg__theta_indices, SEXP c_arg__latent_indices, SEXP c_arg__inner_max_iter, SEXP c_arg__inner_grad_tol, SEXP c_arg__outer_max_iter, SEXP c_arg__outer_grad_tol, SEXP c_arg__compute_outer_hessian, SEXP c_arg__fd_step, SEXP c_arg__max_lm_damping, SEXP c_arg__init_theta, SEXP c_arg__init_u) {
+    SEXP res = savvy_BayesModelHandle_fit_marginal_laplace__ffi(self__, c_arg__theta_indices, c_arg__latent_indices, c_arg__inner_max_iter, c_arg__inner_grad_tol, c_arg__outer_max_iter, c_arg__outer_grad_tol, c_arg__compute_outer_hessian, c_arg__fd_step, c_arg__max_lm_damping, c_arg__init_theta, c_arg__init_u);
     return handle_result(res);
 }
 
@@ -6268,6 +6513,8 @@ SEXP savvy_XLearnerHandle_fit__impl(SEXP c_arg__y, SEXP c_arg__treat, SEXP c_arg
 static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_bayes_bfmi_per_chain__impl", (DL_FUNC) &savvy_rs_bayes_bfmi_per_chain__impl, 1},
     {"savvy_rs_bayes_compare_models__impl", (DL_FUNC) &savvy_rs_bayes_compare_models__impl, 4},
+    {"savvy_rs_bayes_ess_adjusted_bh_test_draws__impl", (DL_FUNC) &savvy_rs_bayes_ess_adjusted_bh_test_draws__impl, 6},
+    {"savvy_rs_bayes_ess_adjusted_bh_test_moments__impl", (DL_FUNC) &savvy_rs_bayes_ess_adjusted_bh_test_moments__impl, 9},
     {"savvy_rs_bayes_ess_bulk__impl", (DL_FUNC) &savvy_rs_bayes_ess_bulk__impl, 1},
     {"savvy_rs_bayes_ess_tail__impl", (DL_FUNC) &savvy_rs_bayes_ess_tail__impl, 1},
     {"savvy_rs_bayes_eti__impl", (DL_FUNC) &savvy_rs_bayes_eti__impl, 2},
@@ -6277,12 +6524,19 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_bayes_hierarchical_normal_model__impl", (DL_FUNC) &savvy_rs_bayes_hierarchical_normal_model__impl, 6},
     {"savvy_rs_bayes_lm__impl", (DL_FUNC) &savvy_rs_bayes_lm__impl, 8},
     {"savvy_rs_bayes_logit__impl", (DL_FUNC) &savvy_rs_bayes_logit__impl, 8},
+    {"savvy_rs_bayes_loo_pit__impl", (DL_FUNC) &savvy_rs_bayes_loo_pit__impl, 7},
+    {"savvy_rs_bayes_loo_pit_continuous__impl", (DL_FUNC) &savvy_rs_bayes_loo_pit_continuous__impl, 4},
+    {"savvy_rs_bayes_loo_pit_discrete__impl", (DL_FUNC) &savvy_rs_bayes_loo_pit_discrete__impl, 5},
+    {"savvy_rs_bayes_loo_pit_discrete_cdf__impl", (DL_FUNC) &savvy_rs_bayes_loo_pit_discrete_cdf__impl, 5},
     {"savvy_rs_bayes_mcse_mean__impl", (DL_FUNC) &savvy_rs_bayes_mcse_mean__impl, 1},
     {"savvy_rs_bayes_mcse_sd__impl", (DL_FUNC) &savvy_rs_bayes_mcse_sd__impl, 1},
     {"savvy_rs_bayes_psis_loo__impl", (DL_FUNC) &savvy_rs_bayes_psis_loo__impl, 1},
     {"savvy_rs_bayes_psis_smooth_log_weights__impl", (DL_FUNC) &savvy_rs_bayes_psis_smooth_log_weights__impl, 2},
     {"savvy_rs_bayes_rhat__impl", (DL_FUNC) &savvy_rs_bayes_rhat__impl, 1},
     {"savvy_rs_bayes_savage_dickey_bf__impl", (DL_FUNC) &savvy_rs_bayes_savage_dickey_bf__impl, 3},
+    {"savvy_rs_bayes_sbc_check__impl", (DL_FUNC) &savvy_rs_bayes_sbc_check__impl, 7},
+    {"savvy_rs_bayes_sbc_from_draws__impl", (DL_FUNC) &savvy_rs_bayes_sbc_from_draws__impl, 7},
+    {"savvy_rs_bayes_sbc_from_ranks__impl", (DL_FUNC) &savvy_rs_bayes_sbc_from_ranks__impl, 5},
     {"savvy_rs_bayes_waic__impl", (DL_FUNC) &savvy_rs_bayes_waic__impl, 1},
     {"savvy_rs_causal_benchmark_confounder_from_stats__impl", (DL_FUNC) &savvy_rs_causal_benchmark_confounder_from_stats__impl, 9},
     {"savvy_rs_causal_blp_test__impl", (DL_FUNC) &savvy_rs_causal_blp_test__impl, 4},
@@ -6362,6 +6616,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_linalg_sparse_csc_solve_spd_cg__impl", (DL_FUNC) &savvy_rs_linalg_sparse_csc_solve_spd_cg__impl, 8},
     {"savvy_rs_linalg_sparse_csc_solve_spd_cholesky__impl", (DL_FUNC) &savvy_rs_linalg_sparse_csc_solve_spd_cholesky__impl, 6},
     {"savvy_rs_linalg_sparse_csc_spmv__impl", (DL_FUNC) &savvy_rs_linalg_sparse_csc_spmv__impl, 6},
+    {"savvy_rs_linalg_sparse_spd_trace_ainv_b__impl", (DL_FUNC) &savvy_rs_linalg_sparse_spd_trace_ainv_b__impl, 7},
     {"savvy_rs_linalg_svd__impl", (DL_FUNC) &savvy_rs_linalg_svd__impl, 1},
     {"savvy_rs_linalg_svd_cond__impl", (DL_FUNC) &savvy_rs_linalg_svd_cond__impl, 1},
     {"savvy_rs_linalg_svd_pinv__impl", (DL_FUNC) &savvy_rs_linalg_svd_pinv__impl, 2},
@@ -6797,8 +7052,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_BayesCompiledModelHandle_constrain_draw__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_constrain_draw__impl, 2},
     {"savvy_BayesCompiledModelHandle_eval_logp__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_eval_logp__impl, 2},
     {"savvy_BayesCompiledModelHandle_eval_logp_and_grad__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_eval_logp_and_grad__impl, 2},
+    {"savvy_BayesCompiledModelHandle_eval_marginal_laplace__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_eval_marginal_laplace__impl, 8},
+    {"savvy_BayesCompiledModelHandle_eval_pointwise_log_lik__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_eval_pointwise_log_lik__impl, 2},
     {"savvy_BayesCompiledModelHandle_fit_advi__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_fit_advi__impl, 8},
     {"savvy_BayesCompiledModelHandle_fit_laplace__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_fit_laplace__impl, 5},
+    {"savvy_BayesCompiledModelHandle_fit_marginal_laplace__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_fit_marginal_laplace__impl, 12},
     {"savvy_BayesCompiledModelHandle_fit_pathfinder__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_fit_pathfinder__impl, 6},
     {"savvy_BayesCompiledModelHandle_n_obs__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_n_obs__impl, 1},
     {"savvy_BayesCompiledModelHandle_obs_names__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_obs_names__impl, 1},
@@ -6814,9 +7072,43 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_BayesCompiledModelHandle_sample_walnuts__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_sample_walnuts__impl, 17},
     {"savvy_BayesCompiledModelHandle_unconstrained_dim__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_unconstrained_dim__impl, 1},
     {"savvy_BayesCompiledModelHandle_unconstrained_names__impl", (DL_FUNC) &savvy_BayesCompiledModelHandle_unconstrained_names__impl, 1},
+    {"savvy_BayesFormulaModelHandle_binomial_trials__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_binomial_trials__impl, 1},
+    {"savvy_BayesFormulaModelHandle_centered_predictors__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_centered_predictors__impl, 1},
+    {"savvy_BayesFormulaModelHandle_compiled__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_compiled__impl, 1},
+    {"savvy_BayesFormulaModelHandle_eval_marginal_laplace__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_eval_marginal_laplace__impl, 8},
+    {"savvy_BayesFormulaModelHandle_eval_pointwise_log_lik__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_eval_pointwise_log_lik__impl, 2},
+    {"savvy_BayesFormulaModelHandle_family__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_family__impl, 1},
+    {"savvy_BayesFormulaModelHandle_fit_advi__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_fit_advi__impl, 8},
+    {"savvy_BayesFormulaModelHandle_fit_laplace__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_fit_laplace__impl, 5},
+    {"savvy_BayesFormulaModelHandle_fit_marginal_laplace__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_fit_marginal_laplace__impl, 12},
+    {"savvy_BayesFormulaModelHandle_fit_pathfinder__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_fit_pathfinder__impl, 6},
+    {"savvy_BayesFormulaModelHandle_fixed_effect_names__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_fixed_effect_names__impl, 1},
+    {"savvy_BayesFormulaModelHandle_has_intercept__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_has_intercept__impl, 1},
+    {"savvy_BayesFormulaModelHandle_kept_rows__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_kept_rows__impl, 1},
+    {"savvy_BayesFormulaModelHandle_n_obs__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_n_obs__impl, 1},
+    {"savvy_BayesFormulaModelHandle_new__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_new__impl, 12},
+    {"savvy_BayesFormulaModelHandle_param_names__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_param_names__impl, 1},
+    {"savvy_BayesFormulaModelHandle_predictor_means__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_predictor_means__impl, 1},
+    {"savvy_BayesFormulaModelHandle_predictor_sds__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_predictor_sds__impl, 1},
+    {"savvy_BayesFormulaModelHandle_random_effect_blocks__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_random_effect_blocks__impl, 1},
+    {"savvy_BayesFormulaModelHandle_random_effects_param__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_random_effects_param__impl, 1},
+    {"savvy_BayesFormulaModelHandle_response__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_response__impl, 1},
+    {"savvy_BayesFormulaModelHandle_sample_hmc__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_hmc__impl, 10},
+    {"savvy_BayesFormulaModelHandle_sample_mclmc__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_mclmc__impl, 13},
+    {"savvy_BayesFormulaModelHandle_sample_metropolis__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_metropolis__impl, 8},
+    {"savvy_BayesFormulaModelHandle_sample_nuts__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_nuts__impl, 10},
+    {"savvy_BayesFormulaModelHandle_sample_posterior_predictive__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_posterior_predictive__impl, 3},
+    {"savvy_BayesFormulaModelHandle_sample_slice__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_slice__impl, 8},
+    {"savvy_BayesFormulaModelHandle_sample_smc__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_smc__impl, 8},
+    {"savvy_BayesFormulaModelHandle_sample_walnuts__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_sample_walnuts__impl, 17},
+    {"savvy_BayesFormulaModelHandle_theta_indices__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_theta_indices__impl, 1},
+    {"savvy_BayesFormulaModelHandle_u_indices__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_u_indices__impl, 1},
+    {"savvy_BayesFormulaModelHandle_unconstrained_dim__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_unconstrained_dim__impl, 1},
+    {"savvy_BayesFormulaModelHandle_unconstrained_names__impl", (DL_FUNC) &savvy_BayesFormulaModelHandle_unconstrained_names__impl, 1},
     {"savvy_BayesIdataHandle_bfmi__impl", (DL_FUNC) &savvy_BayesIdataHandle_bfmi__impl, 1},
     {"savvy_BayesIdataHandle_diagnostics__impl", (DL_FUNC) &savvy_BayesIdataHandle_diagnostics__impl, 1},
     {"savvy_BayesIdataHandle_draws_matrix__impl", (DL_FUNC) &savvy_BayesIdataHandle_draws_matrix__impl, 2},
+    {"savvy_BayesIdataHandle_draws_table__impl", (DL_FUNC) &savvy_BayesIdataHandle_draws_table__impl, 1},
     {"savvy_BayesIdataHandle_log_likelihood__impl", (DL_FUNC) &savvy_BayesIdataHandle_log_likelihood__impl, 1},
     {"savvy_BayesIdataHandle_mclmc_diagnostics__impl", (DL_FUNC) &savvy_BayesIdataHandle_mclmc_diagnostics__impl, 1},
     {"savvy_BayesIdataHandle_param_names__impl", (DL_FUNC) &savvy_BayesIdataHandle_param_names__impl, 1},
@@ -6832,10 +7124,12 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_BayesModelHandle_dirichlet__impl", (DL_FUNC) &savvy_BayesModelHandle_dirichlet__impl, 3},
     {"savvy_BayesModelHandle_dirichlet_vars__impl", (DL_FUNC) &savvy_BayesModelHandle_dirichlet_vars__impl, 3},
     {"savvy_BayesModelHandle_dot__impl", (DL_FUNC) &savvy_BayesModelHandle_dot__impl, 4},
+    {"savvy_BayesModelHandle_eval_marginal_laplace__impl", (DL_FUNC) &savvy_BayesModelHandle_eval_marginal_laplace__impl, 8},
     {"savvy_BayesModelHandle_exponential__impl", (DL_FUNC) &savvy_BayesModelHandle_exponential__impl, 3},
     {"savvy_BayesModelHandle_exponential_vec__impl", (DL_FUNC) &savvy_BayesModelHandle_exponential_vec__impl, 4},
     {"savvy_BayesModelHandle_fit_advi__impl", (DL_FUNC) &savvy_BayesModelHandle_fit_advi__impl, 8},
     {"savvy_BayesModelHandle_fit_laplace__impl", (DL_FUNC) &savvy_BayesModelHandle_fit_laplace__impl, 5},
+    {"savvy_BayesModelHandle_fit_marginal_laplace__impl", (DL_FUNC) &savvy_BayesModelHandle_fit_marginal_laplace__impl, 12},
     {"savvy_BayesModelHandle_fit_pathfinder__impl", (DL_FUNC) &savvy_BayesModelHandle_fit_pathfinder__impl, 6},
     {"savvy_BayesModelHandle_gamma__impl", (DL_FUNC) &savvy_BayesModelHandle_gamma__impl, 4},
     {"savvy_BayesModelHandle_gamma_vec__impl", (DL_FUNC) &savvy_BayesModelHandle_gamma_vec__impl, 5},
