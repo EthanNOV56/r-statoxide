@@ -319,9 +319,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "so-autodiff"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75d3404e2bd97978eaf6ce9335b514f1dc83a99d6752bc0e76c6f35b296f9442"
+checksum = "3de0c91cc56328fc73ce67afa040c7893451901599c3475d425d3cb4e13d563b"
 dependencies = [
  "so-core",
  "so-linalg",
@@ -330,9 +330,9 @@ dependencies = [
 
 [[package]]
 name = "so-bayes"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a8e514025c3f72bc076b3eab41a179876b1f62141f68dadcd7d34054b30f633"
+checksum = "40cd275d53d66b7416619fa4bacb812354d2faa212e0ac2322f6bf5fd2122712"
 dependencies = [
  "rayon",
  "serde",
@@ -348,9 +348,9 @@ dependencies = [
 
 [[package]]
 name = "so-causal"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3400fe3746b35d9268fc1de0dea0fde4fb4e465136e00cba168666a96b7f699b"
+checksum = "18e1f56d7221760007570e14c21349b21a32065b9c2760cfdb6f959ee1afaa39"
 dependencies = [
  "indexmap",
  "rayon",
@@ -365,9 +365,9 @@ dependencies = [
 
 [[package]]
 name = "so-core"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54d25e67ed9ec6fb504af12da565b6637166592b4954b015c94ac15cdead7e56"
+checksum = "ee2035226afd93784b13c96b1021183d2accbb4e4adde18ccb9035783c05d18a"
 dependencies = [
  "indexmap",
  "serde",
@@ -376,9 +376,9 @@ dependencies = [
 
 [[package]]
 name = "so-dist"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2215b4a528f97d7d5d02f6d87b74e1235bf42fef9147a488570249c3f8851aa5"
+checksum = "fa4c5983a009ccb669337b554b0c5eee13ed2a0badaa27ff1cce2ecd7c44ed9b"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -389,9 +389,9 @@ dependencies = [
 
 [[package]]
 name = "so-formula"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87755b7b0198704b8724c380e63672b6c9082775ae5f0cb28817e3de3d27d37b"
+checksum = "23268aeed6d97735ae7c3211dcb12da6a21290e4d2ffa34b386123abd1b1a385"
 dependencies = [
  "indexmap",
  "serde",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "so-infer"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c3287671150404684c01f427ee7170fa238ab659ff8261d5265c65f5f2dd4f7"
+checksum = "878e24da9c03f6daaaac6c102a4de656b8959f07008c9d67aec8d2637437fff0"
 dependencies = [
  "indexmap",
  "serde",
@@ -418,9 +418,9 @@ dependencies = [
 
 [[package]]
 name = "so-learners"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3222cade2817fbe0defecf3400a37597924d05bdd846d414be33a9e78b8e1954"
+checksum = "321f2fd713cc9d3153894265bc9ef4d88c4dce1bb6af56a8d9cfa2dc8edfdd75"
 dependencies = [
  "arborsum-core",
  "arborsum-forest",
@@ -437,9 +437,9 @@ dependencies = [
 
 [[package]]
 name = "so-linalg"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9aba19f7234e1835df631884732cc10a7f0e8de53c0febf5e101b7566031247"
+checksum = "c94af9d8d199e2d2c9f5244c56fe3c3a66166033e60d12307fad68c8aab30ae3"
 dependencies = [
  "linearspan",
  "so-core",
@@ -447,9 +447,9 @@ dependencies = [
 
 [[package]]
 name = "so-multivar"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4c2c6351ea52d1c46afead4f9496bd42979b46fe5491680539b2a54f037156a"
+checksum = "1ee944e9d94437d45a9cbee68b42002ee7f7034a410ec5e5511bb3f5702a3752"
 dependencies = [
  "indexmap",
  "rayon",
@@ -464,9 +464,9 @@ dependencies = [
 
 [[package]]
 name = "so-optim"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d36117557e271c5baf819393e4d06af0ff7e93596359c5cf6dda9197ef259e65"
+checksum = "90d068533d5d9a4748a72cac58af51d631dc11b9bb7bd0d31c9ac093a1eff363"
 dependencies = [
  "serde",
  "so-core",
@@ -475,9 +475,9 @@ dependencies = [
 
 [[package]]
 name = "so-panel"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e78dda7fbdedd10f1be14b08c56571ef423790ee1be5d0b6fc9ca22966cf4df"
+checksum = "3149ce0ded5462974163431b82ef65f32016a8ecff542979581441bd700cef9e"
 dependencies = [
  "rayon",
  "serde",
@@ -493,9 +493,9 @@ dependencies = [
 
 [[package]]
 name = "so-reg"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c2f7eb59ac7ca9bef0b7683f932d70923036261bfad2dd722ed602024cedd1d"
+checksum = "7708b1ff9ee9519a764fe7edd5e4c4e065184865726578da5aac8c4d7a1edddc"
 dependencies = [
  "rayon",
  "serde",
@@ -511,18 +511,18 @@ dependencies = [
 
 [[package]]
 name = "so-special"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2866e93ace4b32b51ba280696a52de7d99d9c74f41a522053f60c04e5329e09b"
+checksum = "9e96a694faa0e802621c232b0d68be037ace67240136b5844cc0b3ab64a888bf"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "so-stats"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ef789d1ce67ce42e01945e52c83489d0166cc19b3cf0c3ed10dd60da68ce91b"
+checksum = "57913c638fa4ac2cb688028627fd73c377f65e02f021aac654dc4e6f25208bea"
 dependencies = [
  "rayon",
  "serde",
@@ -536,9 +536,9 @@ dependencies = [
 
 [[package]]
 name = "so-survival"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "023dce80850e49ad9723d711c6fd9717b230d194db25f26ebfae60d4593127a6"
+checksum = "4404a3a4752a4df8012db1916bc687ed1cef426118c31246786e0f7cc2a64d63"
 dependencies = [
  "serde",
  "so-autodiff",
@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "so-tsa"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4683c1fda48cdf0abee02256d394f7d852aaebbe63e4ce76b285c89443de3fb"
+checksum = "04edd0e02dce74d8f801db734b4493c9df0c32ac9c3e8d96ccee6606c86ae565"
 dependencies = [
  "rayon",
  "serde",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "statoxide_r"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "indexmap",
  "savvy",

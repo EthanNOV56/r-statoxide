@@ -1,3 +1,14 @@
+# statoxide 0.8.1 (2026-12-29)
+
+* **Upgraded Pure-Rust StatOxide Core to `0.8.1` (crates.io):**
+  * Bumped all 17 crates.io `so-*` dependencies (`so-core` through `so-bayes`) to `0.8.1`, bringing in analytical LM-damped Newton-Raphson AFT (`5.6x` Weibull/LogNormal/LogLogistic speedup, `10.99x` vs R `survival::survreg`), portable safe SIMD `so-stats` (`12.7x` `t_test_ind`, `7.9x` $O(n)$ `levene_test`, `1.7x` radix `adjust_pvalues`), zero-allocation `weighted_mean_estimate` (`4.1x`), Cluster-Gram OLS bootstrap (`10.4x` 4T / `39.6x` 1T), and parallel single-pass Sterbenz-anchored LOWESS (`21.7x` 4T).
+* **Zero-Copy `so_ols_fit()` Matrix Borrowing (GH `#1`):**
+  * Eliminated eager `8.4 MB` design-matrix and response copies plus redundant finiteness pre-scans in `so_ols_fit()` under `missing = "raise"` by borrowing R's column-major `SEXP` buffers directly as `MatRef` and forwarding `.x_mat` on demand to post-fit VCOV overrides (`vcov`, `summary`, `confint`, `so_tidy`, `so$post`) and zero-copy `predict()`.
+  * Quiet-host `50k x 20` matrix OLS speedup: `12.61 -> 4.63 ms` (**`2.72x`**, **`3.28x`** vs `stats::lm.fit`) at 4T and `14.37 -> 7.40 ms` (**`1.94x`**, **`2.07x`** vs `stats::lm.fit`) at 1T (`1.95x` faster than `so_ols()` at 4T).
+* **Windows Rust `>= 1.101` + Rtools45 Compatibility Fix:**
+  * Updated `configure.win` and `src/Makevars.win.in` to detect `x86_64-pc-windows-gnu` with `rustc >= 1.101` and Rtools GNU `ld < 2.44` (native Windows PE `.tls$`/`SECREL` bug, sourceware 31092) and automatically link with Rust's bundled `ld.lld.exe`, while pinning prebuilt Windows staticlibs in `release-binaries.yml` to Rust `1.100.1` so users without Rust/lld can still link via Rtools45.
+  * Archived `v0.8.0` Windows `x86_64` 4T & 1T R-vs-R benchmark baselines under `benches/results/`.
+
 # statoxide 0.8.0 (2026-12-28)
 
 * **Upgraded Pure-Rust StatOxide Core to `0.8.0` (`LinearSpan 0.1.6` + `ArborSum 0.3.0`):**

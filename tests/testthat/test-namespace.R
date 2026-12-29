@@ -5,11 +5,11 @@ test_that("dual-layer `so` namespace is locked and active across all 16/16 StatO
   expect_error(so$injected <- 123)
   expect_error(so$infer <- new.env(parent = emptyenv()))
 
-  expect_equal(so$version(), "0.8.0")
-  expect_equal(so_version(), "0.8.0")
+  expect_equal(so$version(), "0.8.1")
+  expect_equal(so_version(), "0.8.1")
 
   info <- so$info()
-  expect_equal(info$version, "0.8.0")
+  expect_equal(info$version, "0.8.1")
   expect_equal(info$wave, "Waves 1-5")
   expect_equal(info$binding, "savvy")
   expect_true(all(c(
