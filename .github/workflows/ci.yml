@@ -58,7 +58,7 @@ jobs:
       matrix:
         config:
           - { os: ubuntu-latest, r: release }
-          - { os: macos-latest, r: release }
+          - { os: macos-15, r: release }
           - { os: windows-latest, r: release }
     steps:
       - uses: actions/checkout@v4
