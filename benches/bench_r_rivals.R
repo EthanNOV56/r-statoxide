@@ -172,6 +172,22 @@ read_cpu_info <- function() {
         }
       }
     }
+  } else if (identical(.Platform$OS.type, "windows")) {
+    out <- tryCatch(
+      system2(
+        "powershell.exe",
+        args = c(
+          "-NoProfile", "-NonInteractive", "-Command",
+          "(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)"
+        ),
+        stdout = TRUE,
+        stderr = FALSE
+      ),
+      error = function(e) character(0)
+    )
+    if (length(out) > 0L && nzchar(trimws(out[1L]))) {
+      model <- trimws(out[1L])
+    }
   }
   if (is.na(logical_cpus) || logical_cpus < 1L) {
     logical_cpus <- tryCatch(parallel::detectCores(logical = TRUE), error = function(e) NA_integer_)
@@ -188,6 +204,23 @@ read_ram_gib <- function() {
       if (is.finite(kb) && kb > 0) {
         return(round(kb / (1024 * 1024), 1))
       }
+    }
+  } else if (identical(.Platform$OS.type, "windows")) {
+    out <- tryCatch(
+      system2(
+        "powershell.exe",
+        args = c(
+          "-NoProfile", "-NonInteractive", "-Command",
+          "[math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)"
+        ),
+        stdout = TRUE,
+        stderr = FALSE
+      ),
+      error = function(e) character(0)
+    )
+    if (length(out) > 0L) {
+      val <- suppressWarnings(as.numeric(trimws(out[1L])))
+      if (is.finite(val) && val > 0) return(val)
     }
   }
   NA_real_
