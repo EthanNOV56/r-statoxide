@@ -340,8 +340,12 @@ pub(crate) fn extract_matrix_for_policy<'a>(
     }
 }
 
-/// Borrow an R column-major numeric `matrix` zero-copy into a validated `so_linalg::MatRef<'_, f64>`.
-pub(crate) fn real_matrix_as_mat_ref<'a>(
+/// Borrow an R column-major numeric `matrix` zero-copy into a `so_linalg::MatRef<'_, f64>`
+/// after validating 2D positive dimensions, without pre-scanning elements for finiteness.
+///
+/// Callers MUST ensure downstream estimation validates finiteness (e.g., `MissingPolicy::Raise`)
+/// and invoke [`validate_finite_real_slice`] on error to preserve exact R sentinel diagnostics.
+pub(crate) fn real_matrix_as_mat_ref_raw<'a>(
     x: &'a RealSexp,
     name: &str,
 ) -> savvy::Result<MatRef<'a, f64>> {
@@ -368,8 +372,17 @@ pub(crate) fn real_matrix_as_mat_ref<'a>(
     let ncol = usize::try_from(ncol_i)
         .map_err(|_| savvy::Error::new(format!("`{name}` has invalid column count {ncol_i}")))?;
 
-    let slice = validate_finite_real_slice(name, x.as_slice())?;
-    mat_ref_col_major(slice, nrow, ncol).map_err(so_err)
+    mat_ref_col_major(x.as_slice(), nrow, ncol).map_err(so_err)
+}
+
+/// Borrow an R column-major numeric `matrix` zero-copy into a validated `so_linalg::MatRef<'_, f64>`.
+pub(crate) fn real_matrix_as_mat_ref<'a>(
+    x: &'a RealSexp,
+    name: &str,
+) -> savvy::Result<MatRef<'a, f64>> {
+    let mat = real_matrix_as_mat_ref_raw(x, name)?;
+    validate_finite_real_slice(name, x.as_slice())?;
+    Ok(mat)
 }
 
 /// Extract optional column names from an R matrix's `dimnames` attribute (`dimnames[[2]]`).

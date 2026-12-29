@@ -2166,6 +2166,7 @@ impl PostTargetHandle {
         time_ids: Option<Sexp>,
         small_sample_correction: Option<bool>,
         clip_psd: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<Self> {
         let fit = match vcov {
             Some(vt) => handle.fit_with_vcov(
@@ -2176,6 +2177,7 @@ impl PostTargetHandle {
                 time_ids,
                 small_sample_correction,
                 clip_psd,
+                x_mat,
             )?,
             None => handle.fit_ref().clone(),
         };

@@ -132,7 +132,8 @@ as_post_target <- function(model, allow_post = FALSE, vcov = NULL, dots = list()
       dots$cluster,
       dots$time_ids,
       ssc_bool,
-      clip_bool
+      clip_bool,
+      if (is.null(vcov_chr)) NULL else model$.x_mat
     ))
   }
   if (inherits(model, "so_feols")) {

@@ -5749,8 +5749,8 @@ SEXP savvy_OlsHandle_coef__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_coef_table__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
-    SEXP res = savvy_OlsHandle_coef_table__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
+SEXP savvy_OlsHandle_coef_table__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction, SEXP c_arg__x_mat) {
+    SEXP res = savvy_OlsHandle_coef_table__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction, c_arg__x_mat);
     return handle_result(res);
 }
 
@@ -5759,8 +5759,8 @@ SEXP savvy_OlsHandle_col_names__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_confint__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
-    SEXP res = savvy_OlsHandle_confint__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
+SEXP savvy_OlsHandle_confint__impl(SEXP self__, SEXP c_arg__level, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction, SEXP c_arg__x_mat) {
+    SEXP res = savvy_OlsHandle_confint__ffi(self__, c_arg__level, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction, c_arg__x_mat);
     return handle_result(res);
 }
 
@@ -5799,13 +5799,13 @@ SEXP savvy_OlsHandle_residuals__impl(SEXP self__) {
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_summary_text__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
-    SEXP res = savvy_OlsHandle_summary_text__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
+SEXP savvy_OlsHandle_summary_text__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction, SEXP c_arg__x_mat) {
+    SEXP res = savvy_OlsHandle_summary_text__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction, c_arg__x_mat);
     return handle_result(res);
 }
 
-SEXP savvy_OlsHandle_vcov_matrix__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction) {
-    SEXP res = savvy_OlsHandle_vcov_matrix__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction);
+SEXP savvy_OlsHandle_vcov_matrix__impl(SEXP self__, SEXP c_arg__vcov_type, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__small_sample_correction, SEXP c_arg__x_mat) {
+    SEXP res = savvy_OlsHandle_vcov_matrix__ffi(self__, c_arg__vcov_type, c_arg__lags, c_arg__cluster, c_arg__small_sample_correction, c_arg__x_mat);
     return handle_result(res);
 }
 
@@ -6104,8 +6104,8 @@ SEXP savvy_PostTargetHandle_from_iv__impl(SEXP c_arg__handle) {
     return handle_result(res);
 }
 
-SEXP savvy_PostTargetHandle_from_ols__impl(SEXP c_arg__handle, SEXP c_arg__vcov, SEXP c_arg__hac_kernel, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__time_ids, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd) {
-    SEXP res = savvy_PostTargetHandle_from_ols__ffi(c_arg__handle, c_arg__vcov, c_arg__hac_kernel, c_arg__lags, c_arg__cluster, c_arg__time_ids, c_arg__small_sample_correction, c_arg__clip_psd);
+SEXP savvy_PostTargetHandle_from_ols__impl(SEXP c_arg__handle, SEXP c_arg__vcov, SEXP c_arg__hac_kernel, SEXP c_arg__lags, SEXP c_arg__cluster, SEXP c_arg__time_ids, SEXP c_arg__small_sample_correction, SEXP c_arg__clip_psd, SEXP c_arg__x_mat) {
+    SEXP res = savvy_PostTargetHandle_from_ols__ffi(c_arg__handle, c_arg__vcov, c_arg__hac_kernel, c_arg__lags, c_arg__cluster, c_arg__time_ids, c_arg__small_sample_correction, c_arg__clip_psd, c_arg__x_mat);
     return handle_result(res);
 }
 
@@ -7653,9 +7653,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_NonParamDmlHandle_effect__impl", (DL_FUNC) &savvy_NonParamDmlHandle_effect__impl, 2},
     {"savvy_NonParamDmlHandle_fit__impl", (DL_FUNC) &savvy_NonParamDmlHandle_fit__impl, 10},
     {"savvy_OlsHandle_coef__impl", (DL_FUNC) &savvy_OlsHandle_coef__impl, 1},
-    {"savvy_OlsHandle_coef_table__impl", (DL_FUNC) &savvy_OlsHandle_coef_table__impl, 6},
+    {"savvy_OlsHandle_coef_table__impl", (DL_FUNC) &savvy_OlsHandle_coef_table__impl, 7},
     {"savvy_OlsHandle_col_names__impl", (DL_FUNC) &savvy_OlsHandle_col_names__impl, 1},
-    {"savvy_OlsHandle_confint__impl", (DL_FUNC) &savvy_OlsHandle_confint__impl, 6},
+    {"savvy_OlsHandle_confint__impl", (DL_FUNC) &savvy_OlsHandle_confint__impl, 7},
     {"savvy_OlsHandle_diagnostics__impl", (DL_FUNC) &savvy_OlsHandle_diagnostics__impl, 1},
     {"savvy_OlsHandle_fit_formula__impl", (DL_FUNC) &savvy_OlsHandle_fit_formula__impl, 9},
     {"savvy_OlsHandle_fit_matrix__impl", (DL_FUNC) &savvy_OlsHandle_fit_matrix__impl, 10},
@@ -7663,8 +7663,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_OlsHandle_predict_df__impl", (DL_FUNC) &savvy_OlsHandle_predict_df__impl, 4},
     {"savvy_OlsHandle_predict_matrix__impl", (DL_FUNC) &savvy_OlsHandle_predict_matrix__impl, 4},
     {"savvy_OlsHandle_residuals__impl", (DL_FUNC) &savvy_OlsHandle_residuals__impl, 1},
-    {"savvy_OlsHandle_summary_text__impl", (DL_FUNC) &savvy_OlsHandle_summary_text__impl, 5},
-    {"savvy_OlsHandle_vcov_matrix__impl", (DL_FUNC) &savvy_OlsHandle_vcov_matrix__impl, 5},
+    {"savvy_OlsHandle_summary_text__impl", (DL_FUNC) &savvy_OlsHandle_summary_text__impl, 6},
+    {"savvy_OlsHandle_vcov_matrix__impl", (DL_FUNC) &savvy_OlsHandle_vcov_matrix__impl, 6},
     {"savvy_PanelFeolsMultiHandle_fit_multi__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_fit_multi__impl, 19},
     {"savvy_PanelFeolsMultiHandle_get__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_get__impl, 2},
     {"savvy_PanelFeolsMultiHandle_len__impl", (DL_FUNC) &savvy_PanelFeolsMultiHandle_len__impl, 1},
@@ -7724,7 +7724,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_PostTargetHandle_from_feols__impl", (DL_FUNC) &savvy_PostTargetHandle_from_feols__impl, 8},
     {"savvy_PostTargetHandle_from_glm__impl", (DL_FUNC) &savvy_PostTargetHandle_from_glm__impl, 1},
     {"savvy_PostTargetHandle_from_iv__impl", (DL_FUNC) &savvy_PostTargetHandle_from_iv__impl, 1},
-    {"savvy_PostTargetHandle_from_ols__impl", (DL_FUNC) &savvy_PostTargetHandle_from_ols__impl, 8},
+    {"savvy_PostTargetHandle_from_ols__impl", (DL_FUNC) &savvy_PostTargetHandle_from_ols__impl, 9},
     {"savvy_PostTargetHandle_from_post__impl", (DL_FUNC) &savvy_PostTargetHandle_from_post__impl, 1},
     {"savvy_PostTargetHandle_hypotheses__impl", (DL_FUNC) &savvy_PostTargetHandle_hypotheses__impl, 6},
     {"savvy_PostTargetHandle_predictions__impl", (DL_FUNC) &savvy_PostTargetHandle_predictions__impl, 13},

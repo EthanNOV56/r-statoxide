@@ -176,6 +176,7 @@ so_ols_fit <- function(
   structure(
     list(
       .handle = handle,
+      .x_mat = x_mat,
       call = match.call(),
       formula = NULL
     ),

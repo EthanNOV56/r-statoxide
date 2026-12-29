@@ -51,9 +51,9 @@ use crate::convert::{
 use crate::na_bridge::{
     extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, extract_r_table,
     extract_real_vec_for_policy, is_r_na_int, parse_missing_policy, process_real_slice,
-    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice,
-    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
-    validate_scalar_f64, validate_seed,
+    real_matrix_as_mat_ref, real_matrix_as_mat_ref_raw, validate_bool_event_sexp,
+    validate_finite_real_slice, validate_nonneg_usize, validate_nonneg_usize_sexp,
+    validate_positive_usize, validate_scalar_f64, validate_seed,
 };
 
 // ============================================================================
@@ -282,7 +282,7 @@ fn apply_linear_vcov(
 )]
 fn apply_ols_vcov_ext(
     base_fit: &LinearFit,
-    x_design: &Mat<f64>,
+    x_design: MatRef<'_, f64>,
     vcov_type: &str,
     hac_kernel: Option<&str>,
     lags: Option<i32>,
@@ -312,7 +312,7 @@ fn apply_ols_vcov_ext(
         .map(Vec::as_slice);
     apply_linear_vcov(
         base_fit.clone(),
-        x_design.as_ref(),
+        x_design,
         kind,
         cluster_ways,
         time_ids,
@@ -323,7 +323,7 @@ fn apply_ols_vcov_ext(
 
 fn apply_ols_vcov(
     base_fit: &LinearFit,
-    x_design: &Mat<f64>,
+    x_design: MatRef<'_, f64>,
     vcov_type: &str,
     lags: Option<i32>,
     cluster_ways: Option<&[Vec<usize>]>,
@@ -982,19 +982,17 @@ fn quantreg_fit_to_r(fit: QuantRegFit, predicted: Option<Vec<f64>>) -> savvy::Re
 
 fn ols_prediction_to_r(
     fit: &LinearFit,
-    x_new: &Mat<f64>,
+    x_new: MatRef<'_, f64>,
     interval: &str,
     level: f64,
 ) -> savvy::Result<Sexp> {
     let mode = interval.to_ascii_lowercase();
     if mode == "none" {
-        let pred = fit.predict(x_new.as_ref()).map_err(so_err)?;
+        let pred = fit.predict(x_new).map_err(so_err)?;
         return Ok(OwnedRealSexp::try_from_slice(&pred)?.into());
     }
     let alpha = level_to_alpha(level)?;
-    let pred = fit
-        .predict_with_intervals(x_new.as_ref(), alpha)
-        .map_err(so_err)?;
+    let pred = fit.predict_with_intervals(x_new, alpha).map_err(so_err)?;
     let (lwr, upr) = match mode.as_str() {
         "confidence" => (&pred.ci_lower, &pred.ci_upper),
         "prediction" => (&pred.pi_lower, &pred.pi_upper),
@@ -1029,7 +1027,7 @@ fn ols_prediction_to_r(
 #[savvy]
 pub(crate) struct OlsHandle {
     fit: LinearFit,
-    x_design: Mat<f64>,
+    x_design: Option<Mat<f64>>,
     encoding: Option<FormulaEncoding>,
     kept_rows: Option<Vec<usize>>,
     orig_nrows: usize,
@@ -1038,6 +1036,29 @@ pub(crate) struct OlsHandle {
 impl OlsHandle {
     pub(crate) fn fit_ref(&self) -> &LinearFit {
         &self.fit
+    }
+
+    fn resolve_x_ref<'a>(&'a self, x_mat: Option<&'a RealSexp>) -> savvy::Result<MatRef<'a, f64>> {
+        if let Some(ref x_owned) = self.x_design {
+            return Ok(x_owned.as_ref());
+        }
+        let x_sexp = x_mat.ok_or_else(|| {
+            savvy::Error::new(
+                "design matrix unavailable for post-fit VCOV recomputation on matrix-fitted OLS model",
+            )
+        })?;
+        let x_ref = real_matrix_as_mat_ref(x_sexp, "x")?;
+        let p = self.fit.coefficients.len();
+        if x_ref.nrows() != self.fit.n_obs || x_ref.ncols() != p {
+            return Err(savvy::Error::new(format!(
+                "stored design matrix dimensions ({}x{}) do not match fitted model ({}x{})",
+                x_ref.nrows(),
+                x_ref.ncols(),
+                self.fit.n_obs,
+                p
+            )));
+        }
+        Ok(x_ref)
     }
 
     #[allow(
@@ -1053,7 +1074,9 @@ impl OlsHandle {
         time_ids: Option<Sexp>,
         small_sample_correction: Option<bool>,
         clip_psd: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<LinearFit> {
+        let x_ref = self.resolve_x_ref(x_mat.as_ref())?;
         let cluster_ways = subset_cluster_ways(
             cluster,
             self.kept_rows.as_deref(),
@@ -1068,7 +1091,7 @@ impl OlsHandle {
         )?;
         apply_ols_vcov_ext(
             &self.fit,
-            &self.x_design,
+            x_ref,
             vcov_type,
             hac_kernel,
             lags,
@@ -1168,7 +1191,7 @@ impl OlsHandle {
 
         Ok(Self {
             fit,
-            x_design: dm.x,
+            x_design: Some(dm.x),
             encoding: Some(dm.encoding),
             kept_rows: Some(dm.kept_rows),
             orig_nrows,
@@ -1191,13 +1214,7 @@ impl OlsHandle {
         policy
             .validate_for_estimation("so_ols_fit")
             .map_err(so_err)?;
-        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
-        let x_ref = x_mat.as_mat_ref();
-        let orig_nrows = x_ref.nrows();
-        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
         let typed_weights = extract_opt_weights(weights, weight_type, policy)?;
-        let names =
-            opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let cluster_ways = extract_opt_cluster_ways(cluster, "cluster")?;
         let lags_u = opt_nonneg_usize(lags, "lags")?;
         let n_groups = count_first_way_groups(cluster_ways.as_deref());
@@ -1227,6 +1244,43 @@ impl OlsHandle {
             true,
             false,
         )?;
+
+        if policy == MissingPolicy::Raise {
+            let x_ref = real_matrix_as_mat_ref_raw(&x, "x")?;
+            let orig_nrows = x_ref.nrows();
+            let y_slice = y.as_slice();
+            let names =
+                opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
+            let fit = match OlsModel::fit_with_options(
+                x_ref,
+                y_slice,
+                &typed_weights,
+                policy,
+                Some(&req),
+                names.as_deref(),
+            ) {
+                Ok(fit) => fit,
+                Err(err) => {
+                    validate_finite_real_slice("x", x.as_slice())?;
+                    validate_finite_real_slice("y", y_slice)?;
+                    return Err(so_err(err));
+                }
+            };
+            return Ok(Self {
+                fit,
+                x_design: None,
+                encoding: None,
+                kept_rows: None,
+                orig_nrows,
+            });
+        }
+
+        let x_mat = extract_matrix_for_policy(&x, "x", policy)?;
+        let x_ref = x_mat.as_mat_ref();
+        let orig_nrows = x_ref.nrows();
+        let y_vec = extract_real_vec_for_policy(&y, "y", policy)?;
+        let names =
+            opt_string_vec(col_names).or_else(|| extract_matrix_colnames(&x, x_ref.ncols()));
         let fit = OlsModel::fit_with_options(
             x_ref,
             &y_vec,
@@ -1236,18 +1290,18 @@ impl OlsHandle {
             names.as_deref(),
         )
         .map_err(so_err)?;
-        let (x_owned, kept_rows) = if policy == MissingPolicy::Omit && fit.n_obs < orig_nrows {
+        let (x_design, kept_rows) = if policy == MissingPolicy::Omit && fit.n_obs < orig_nrows {
             let kept = compute_matrix_kept_rows(x_ref, &y_vec, &typed_weights, policy)?;
             let p = x_ref.ncols();
             let x_sub = Mat::from_fn(kept.len(), p, |r, j| x_ref[(kept[r], j)]);
-            (x_sub, Some(kept))
+            (Some(x_sub), Some(kept))
         } else {
-            (x_ref.to_owned_mat(), None)
+            (None, None)
         };
 
         Ok(Self {
             fit,
-            x_design: x_owned,
+            x_design,
             encoding: None,
             kept_rows,
             orig_nrows,
@@ -1268,26 +1322,29 @@ impl OlsHandle {
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<Sexp> {
-        let active = match vcov_type {
+        let recomputed = match vcov_type {
             Some(vt) => {
+                let x_ref = self.resolve_x_ref(x_mat.as_ref())?;
                 let cluster_ways = subset_cluster_ways(
                     cluster,
                     self.kept_rows.as_deref(),
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(
+                Some(apply_ols_vcov(
                     &self.fit,
-                    &self.x_design,
+                    x_ref,
                     vt,
                     lags,
                     cluster_ways.as_deref(),
                     small_sample_correction,
-                )?
+                )?)
             }
-            None => self.fit.clone(),
+            None => None,
         };
+        let active = recomputed.as_ref().unwrap_or(&self.fit);
         mat_to_r_matrix(
             active.vcov.as_ref(),
             Some(&active.col_names),
@@ -1302,27 +1359,30 @@ impl OlsHandle {
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<Sexp> {
         let alpha = level_to_alpha(level)?;
-        let active = match vcov_type {
+        let recomputed = match vcov_type {
             Some(vt) => {
+                let x_ref = self.resolve_x_ref(x_mat.as_ref())?;
                 let cluster_ways = subset_cluster_ways(
                     cluster,
                     self.kept_rows.as_deref(),
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(
+                Some(apply_ols_vcov(
                     &self.fit,
-                    &self.x_design,
+                    x_ref,
                     vt,
                     lags,
                     cluster_ways.as_deref(),
                     small_sample_correction,
-                )?
+                )?)
             }
-            None => self.fit.clone(),
+            None => None,
         };
+        let active = recomputed.as_ref().unwrap_or(&self.fit);
         let crit = if active.df_resid.is_finite() && active.df_resid > 0.0 {
             StudentT::new(active.df_resid)
                 .map_err(so_err)?
@@ -1386,27 +1446,30 @@ impl OlsHandle {
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<Sexp> {
         let alpha = level_to_alpha(level)?;
-        let active = match vcov_type {
+        let recomputed = match vcov_type {
             Some(vt) => {
+                let x_ref = self.resolve_x_ref(x_mat.as_ref())?;
                 let cluster_ways = subset_cluster_ways(
                     cluster,
                     self.kept_rows.as_deref(),
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(
+                Some(apply_ols_vcov(
                     &self.fit,
-                    &self.x_design,
+                    x_ref,
                     vt,
                     lags,
                     cluster_ways.as_deref(),
                     small_sample_correction,
-                )?
+                )?)
             }
-            None => self.fit.clone(),
+            None => None,
         };
+        let active = recomputed.as_ref().unwrap_or(&self.fit);
         let crit = if active.df_resid.is_finite() && active.df_resid > 0.0 {
             StudentT::new(active.df_resid)
                 .map_err(so_err)?
@@ -1533,26 +1596,29 @@ impl OlsHandle {
         lags: Option<i32>,
         cluster: Option<Sexp>,
         small_sample_correction: Option<bool>,
+        x_mat: Option<RealSexp>,
     ) -> savvy::Result<Sexp> {
-        let active = match vcov_type {
+        let recomputed = match vcov_type {
             Some(vt) => {
+                let x_ref = self.resolve_x_ref(x_mat.as_ref())?;
                 let cluster_ways = subset_cluster_ways(
                     cluster,
                     self.kept_rows.as_deref(),
                     self.orig_nrows,
                     self.fit.n_obs,
                 )?;
-                apply_ols_vcov(
+                Some(apply_ols_vcov(
                     &self.fit,
-                    &self.x_design,
+                    x_ref,
                     vt,
                     lags,
                     cluster_ways.as_deref(),
                     small_sample_correction,
-                )?
+                )?)
             }
-            None => self.fit.clone(),
+            None => None,
         };
+        let active = recomputed.as_ref().unwrap_or(&self.fit);
         let text = active.summary().to_string();
         Ok(OwnedStringSexp::try_from_scalar(&text)?.into())
     }
@@ -1572,13 +1638,12 @@ impl OlsHandle {
         let dm = pred_enc
             .transform_with_policy(&view, MissingPolicy::Raise)
             .map_err(so_err)?;
-        ols_prediction_to_r(&self.fit, &dm.x, interval, level)
+        ols_prediction_to_r(&self.fit, dm.x.as_ref(), interval, level)
     }
 
     fn predict_matrix(&self, x_new: RealSexp, interval: &str, level: f64) -> savvy::Result<Sexp> {
         let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
-        let x_owned = x_ref.to_owned_mat();
-        ols_prediction_to_r(&self.fit, &x_owned, interval, level)
+        ols_prediction_to_r(&self.fit, x_ref, interval, level)
     }
 }
 

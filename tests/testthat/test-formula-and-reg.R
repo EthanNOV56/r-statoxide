@@ -111,6 +111,70 @@ test_that("so_ols robust vcov (HC0-HC3, HAC, Cluster) and matrix escape hatch ma
   v_cl <- vcov(fit_cl)
   expect_equal(v_cl, t(v_cl), tolerance = 1e-13)
   expect_equal(unname(vcov(fit_f, type = "Cluster", cluster = mtcars$cyl)), unname(v_cl), tolerance = 1e-12)
+
+  # Matrix-fitted zero-copy OLS supports all post-fit VCOV overrides identically to formula OLS
+  expect_equal(unname(vcov(fit_m, type = "HC0")), unname(hc0_ref), tolerance = 1e-11)
+  expect_equal(unname(vcov(fit_m, type = "HC1")), unname(hc1_ref), tolerance = 1e-11)
+  expect_equal(unname(vcov(fit_m, type = "HC2")), unname(hc2_ref), tolerance = 1e-11)
+  expect_equal(unname(vcov(fit_m, type = "HC3")), unname(hc3_ref), tolerance = 1e-11)
+  expect_equal(unname(vcov(fit_m, type = "HAC", lags = 2L)), unname(v_hac), tolerance = 1e-12)
+  expect_equal(unname(vcov(fit_m, type = "Cluster", cluster = mtcars$cyl)), unname(v_cl), tolerance = 1e-12)
+
+  sm_f <- summary(fit_f, vcov = "HC3")
+  sm_m <- summary(fit_m, vcov = "HC3")
+  expect_equal(unname(sm_m$coefficients), unname(sm_f$coefficients), tolerance = 1e-11)
+  expect_equal(unname(sm_m$confint), unname(sm_f$confint), tolerance = 1e-11)
+  expect_equal(
+    unname(confint(fit_m, vcov = "HC3")),
+    unname(confint(fit_f, vcov = "HC3")),
+    tolerance = 1e-11
+  )
+  td_m <- so_tidy(fit_m, conf.int = TRUE, vcov = "HC3")
+  td_f <- so_tidy(fit_f, conf.int = TRUE, vcov = "HC3")
+  expect_equal(td_m$std.error, td_f$std.error, tolerance = 1e-11)
+  expect_equal(td_m$conf.low, td_f$conf.low, tolerance = 1e-11)
+
+  # Post-estimation (so_hypotheses) VCOV override works on matrix-fitted OLS
+  hyp_f <- so_hypotheses(fit_f, "wt = 0", vcov = "HC3")
+  hyp_m <- so_hypotheses(fit_m, "wt = 0", vcov = "HC3")
+  expect_equal(hyp_m$estimates, hyp_f$estimates, tolerance = 1e-11)
+  expect_equal(hyp_m$std_errors, hyp_f$std_errors, tolerance = 1e-11)
+
+  # Copy-on-modify safety: mutating caller's X after so_ols_fit() does NOT corrupt post-fit VCOV
+  X_mut <- X
+  fit_mut <- so_ols_fit(X_mut, y)
+  X_mut[1L, 2L] <- 999999.0
+  expect_equal(unname(vcov(fit_mut, type = "HC3")), unname(hc3_ref), tolerance = 1e-11)
+  expect_equal(unname(predict(fit_mut, newdata = X[1:5, , drop = FALSE])), unname(fitted(fit_f)[1:5]), tolerance = 1e-11)
+  expect_equal(
+    unname(predict(fit_mut, newdata = X[1:5, , drop = FALSE], interval = "confidence")),
+    unname(predict(fit_f, newdata = mtcars[1:5, ], interval = "confidence")),
+    tolerance = 1e-11
+  )
+
+  # Missing-value sentinel diagnostics under default missing = "raise" and omit path
+  X_na <- X
+  X_na[2L, 2L] <- NA_real_
+  expect_error(so_ols_fit(X_na, y), "found NA_real_")
+  X_nan <- X
+  X_nan[2L, 2L] <- NaN
+  expect_error(so_ols_fit(X_nan, y), "found NaN")
+  X_inf <- X
+  X_inf[2L, 2L] <- Inf
+  expect_error(so_ols_fit(X_inf, y), "found Inf/-Inf")
+  y_na <- y
+  y_na[3L] <- NA_real_
+  expect_error(so_ols_fit(X, y_na), "found NA_real_")
+
+  fit_omit_clean <- so_ols_fit(X, y, missing = "omit")
+  expect_equal(unname(vcov(fit_omit_clean, type = "HC3")), unname(hc3_ref), tolerance = 1e-11)
+  fit_omit_na <- so_ols_fit(X_na, y, missing = "omit")
+  expect_equal(nobs(fit_omit_na), nrow(X) - 1L)
+  expect_equal(
+    unname(vcov(fit_omit_na, type = "HC3")),
+    unname(vcov(so_ols_fit(X[-2L, , drop = FALSE], y[-2L]), type = "HC3")),
+    tolerance = 1e-11
+  )
 })
 
 test_that("so_glm matches CRAN stats::glm for binomial, poisson, gaussian, and gamma", {

@@ -34,8 +34,9 @@ summary.so_fit <- function(
 ) {
   if (inherits(object, "so_ols")) {
     ssc <- as_opt_bool(small_sample_correction, "small_sample_correction")
-    ct <- object$.handle$coef_table(level, vcov, as_opt_int(lags, "lags"), cluster, ssc)
-    txt <- object$.handle$summary_text(vcov, as_opt_int(lags, "lags"), cluster, ssc)
+    x_mat <- if (is.null(vcov)) NULL else object$.x_mat
+    ct <- object$.handle$coef_table(level, vcov, as_opt_int(lags, "lags"), cluster, ssc, x_mat)
+    txt <- object$.handle$summary_text(vcov, as_opt_int(lags, "lags"), cluster, ssc, x_mat)
     diag <- object$.handle$diagnostics()
     stat_col <- "t value"
     p_col <- "Pr(>|t|)"
@@ -233,7 +234,8 @@ vcov.so_fit <- function(
       type,
       as_opt_int(lags, "lags"),
       cluster,
-      as_opt_bool(small_sample_correction, "small_sample_correction")
+      as_opt_bool(small_sample_correction, "small_sample_correction"),
+      if (is.null(type)) NULL else object$.x_mat
     ))
   }
   if (inherits(object, c("so_feols", "so_feglm", "so_fenegbin"))) {
@@ -290,7 +292,8 @@ confint.so_fit <- function(object, parm, level = 0.95, ...) {
       dots$vcov,
       as_opt_int(dots$lags, "lags"),
       dots$cluster,
-      as_opt_bool(dots$small_sample_correction, "small_sample_correction")
+      as_opt_bool(dots$small_sample_correction, "small_sample_correction"),
+      if (is.null(dots$vcov)) NULL else object$.x_mat
     )
   } else if (inherits(object, c("so_feols", "so_feglm", "so_fenegbin"))) {
     dots <- list(...)

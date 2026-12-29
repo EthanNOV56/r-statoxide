@@ -8265,8 +8265,8 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_coef_table` <- function(self) {
-  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-    .Call(savvy_OlsHandle_coef_table__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
+  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `x_mat` = NULL) {
+    .Call(savvy_OlsHandle_coef_table__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`, `x_mat`)
   }
 }
 
@@ -8277,8 +8277,8 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_confint` <- function(self) {
-  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-    .Call(savvy_OlsHandle_confint__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
+  function(`level`, `vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `x_mat` = NULL) {
+    .Call(savvy_OlsHandle_confint__impl, `self`, `level`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`, `x_mat`)
   }
 }
 
@@ -8313,14 +8313,14 @@ class(`NonParamDmlHandle`) <- c("statoxide::NonParamDmlHandle__bundle", "savvy_s
 }
 
 `OlsHandle_summary_text` <- function(self) {
-  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-    .Call(savvy_OlsHandle_summary_text__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
+  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `x_mat` = NULL) {
+    .Call(savvy_OlsHandle_summary_text__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`, `x_mat`)
   }
 }
 
 `OlsHandle_vcov_matrix` <- function(self) {
-  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL) {
-    .Call(savvy_OlsHandle_vcov_matrix__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`)
+  function(`vcov_type` = NULL, `lags` = NULL, `cluster` = NULL, `small_sample_correction` = NULL, `x_mat` = NULL) {
+    .Call(savvy_OlsHandle_vcov_matrix__impl, `self`, `vcov_type`, `lags`, `cluster`, `small_sample_correction`, `x_mat`)
   }
 }
 
@@ -8991,9 +8991,9 @@ class(`PostResultHandle`) <- c("statoxide::PostResultHandle__bundle", "savvy_sta
   .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_iv__impl, `handle`))
 }
 
-`PostTargetHandle`$`from_ols` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `lags` = NULL, `cluster` = NULL, `time_ids` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL) {
+`PostTargetHandle`$`from_ols` <- function(`handle`, `vcov` = NULL, `hac_kernel` = NULL, `lags` = NULL, `cluster` = NULL, `time_ids` = NULL, `small_sample_correction` = NULL, `clip_psd` = NULL, `x_mat` = NULL) {
   `handle` <- .savvy_extract_ptr(`handle`, "statoxide::OlsHandle")
-  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_ols__impl, `handle`, `vcov`, `hac_kernel`, `lags`, `cluster`, `time_ids`, `small_sample_correction`, `clip_psd`))
+  .savvy_wrap_PostTargetHandle(.Call(savvy_PostTargetHandle_from_ols__impl, `handle`, `vcov`, `hac_kernel`, `lags`, `cluster`, `time_ids`, `small_sample_correction`, `clip_psd`, `x_mat`))
 }
 
 `PostTargetHandle`$`from_post` <- function(`handle`) {

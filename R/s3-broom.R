@@ -41,7 +41,8 @@ tidy.so_fit <- function(
       vcov,
       as_opt_int(lags, "lags"),
       cluster,
-      as_opt_bool(ssc_arg, "small_sample_correction")
+      as_opt_bool(ssc_arg, "small_sample_correction"),
+      if (is.null(vcov)) NULL else x$.x_mat
     )
   } else if (inherits(x, c("so_feols", "so_feglm", "so_fenegbin"))) {
     ssc_arg <- dots$small_sample_correction
