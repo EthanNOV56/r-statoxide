@@ -1,36 +1,44 @@
 //! Panel econometrics, multi-equation systems, staggered DiD, synthetic DiD/ASCM,
 //! and panel/IV/RDD diagnostic tests (`so-panel`) via `savvy`.
 
+#![forbid(unsafe_code)]
 #![allow(
     clippy::too_many_arguments,
     reason = "savvy proc-macro expands flat C-ABI FFI shims with full panel configuration options"
 )]
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexSet;
 use savvy::{
-    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
-    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
+    savvy, FunctionArgs, FunctionSexp, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp,
+    OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp,
+    TypedSexp,
 };
-use so_core::{ConfInt, MissingPolicy, OwnedColumn, Table, WeightKind, Weights};
+use so_core::{ConfInt, MissingPolicy, OwnedColumn, SoError, SoResult, Table, WeightKind, Weights};
 use so_dist::{ContinuousDist, StudentT};
 use so_formula::{Factor, Formula, FormulaEncoding};
 use so_linalg::{HdfeSpec, Mat, MatRef};
+use so_optim::OptimConfig;
 use so_panel::{
-    c_statistic, endogeneity_c_statistic, feglm_multi, fenegbin_multi, feols_multi, fepois_multi,
-    hausman_test, pesaran_cd_test, rdd_density_test, ritest_feols, ritest_ols, AugSynthConfig,
-    AugSynthFit, AugmentedSynth, BetweenModel, BorusyakConfig, BorusyakFit, BorusyakImputation,
-    DynamicPanelConfig, DynamicPanelGmm, DynamicPanelGmmFit, DynamicPanelMethod, EquationFit,
-    EventStudy, EventStudyConfig, EventStudyFit, EventTimeEstimate, FamaMacBeth, FamaMacBethConfig,
+    c_statistic, el_mean_ci, empirical_likelihood_estimating_eq, empirical_likelihood_mean,
+    empirical_likelihood_mean_1d, endogeneity_c_statistic, feglm_multi, fenegbin_multi,
+    feols_multi, fepois_multi, hausman_test, pesaran_cd_test, rdd_density_test, ritest_feols,
+    ritest_ols, AugSynthConfig, AugSynthFit, AugmentedSynth, BetweenModel, BorusyakConfig,
+    BorusyakFit, BorusyakImputation, DynamicPanelConfig, DynamicPanelGmm, DynamicPanelGmmFit,
+    DynamicPanelMethod, ElConfig, EmpiricalLikelihoodResult, EquationFit, EventStudy,
+    EventStudyConfig, EventStudyFit, EventTimeEstimate, FamaMacBeth, FamaMacBethConfig,
     FamaMacBethFit, FamaMacBethSeMethod, FeGlmConfig, FeGlmFit, FeGlmModel, FeNegBinFit,
     FeNegBinModel, FeOlsConfig, FeOlsFit, FeOlsModel, FePoissonModel, FirstDifferenceModel,
-    FixestMulti, HonestDidMethod, HonestDidResult, HonestDidSensitivity, IvConfig, IvEstimator,
-    IvFit, IvModel, MultiSplitMode, PanelLinearConfig, PanelLinearFit, PanelVcovSpec,
-    PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit, RandomEffectsModel,
-    ReVarianceMethod, RiPermutationScheme, RiStatKind, RiTestConfig, RiTestResult, SdidConfig,
-    SdidFit, SdidSeMethod, SeparationCheck, SunAbraham, SunAbrahamConfig, SunAbrahamFit, SurConfig,
-    SurFit, SurModel, SyntheticDid, SystemEquation, ThreeSlsFit, ThreeSlsModel,
+    FixestMulti, GmmMomentCov, GmmMomentFunction, GmmWeighting, HonestDidMethod, HonestDidResult,
+    HonestDidSensitivity, IvConfig, IvEstimator, IvFit, IvModel, MultiSplitMode,
+    NonlinearGmmConfig, NonlinearGmmFit, NonlinearGmmModel, PanelLinearConfig, PanelLinearFit,
+    PanelVcovSpec, PooledOlsModel, PreparedFeOls, RandomEffectsConfig, RandomEffectsFit,
+    RandomEffectsModel, ReVarianceMethod, RiPermutationScheme, RiStatKind, RiTestConfig,
+    RiTestResult, SdidConfig, SdidFit, SdidSeMethod, SeparationCheck, SunAbraham, SunAbrahamConfig,
+    SunAbrahamFit, SurConfig, SurFit, SurModel, SyntheticDid, SystemEquation, ThreeSlsFit,
+    ThreeSlsModel,
 };
 use so_special::norm_isf;
 
@@ -3930,9 +3938,7 @@ fn parse_ri_scheme_for_policy(
         }
         "within_strata_and_cluster" | "within-strata-and-cluster" | "strata_cluster" => {
             let st_sexp = strata_opt.ok_or_else(|| {
-                savvy::Error::new(
-                    "scheme = 'within_strata_and_cluster' requires non-NULL `strata`",
-                )
+                savvy::Error::new("scheme = 'within_strata_and_cluster' requires non-NULL `strata`")
             })?;
             let cl_sexp = perm_cl_opt.ok_or_else(|| {
                 savvy::Error::new(
@@ -4406,8 +4412,7 @@ fn build_panel_vcov_for_policy(
                 )
             })?;
             let raw_tids = extract_time_ids_with_na(sexp, "time_ids")?;
-            let tids =
-                resolve_ids_for_policy(raw_tids, n_rows, "time_ids", policy, missing_rows)?;
+            let tids = resolve_ids_for_policy(raw_tids, n_rows, "time_ids", policy, missing_rows)?;
             Ok(PanelVcovSpec::DriscollKraay {
                 time_ids: tids,
                 lags: lags_u,
@@ -4587,8 +4592,7 @@ fn build_panel_vcov_for_active_fit(
                 && active_indices.len() == n_obs
                 && raw_tids.len() == n_obs_input
             {
-                let sub: Vec<Option<usize>> =
-                    active_indices.iter().map(|&i| raw_tids[i]).collect();
+                let sub: Vec<Option<usize>> = active_indices.iter().map(|&i| raw_tids[i]).collect();
                 unwrap_non_na_ids(&sub, Some(&active_indices), "time_ids")?
             } else {
                 unwrap_non_na_ids(&raw_tids, None, "time_ids")?
@@ -7252,6 +7256,720 @@ fn rs_panel_ritest_ols(
     };
     let res = ritest_ols(&y_vec, x_ref, &cfg).map_err(so_err)?;
     ri_test_result_to_r(res)
+}
+
+// ============================================================================
+// Track 4: Nonlinear GMM (`NonlinearGmmModel`) & Owen (2001) Empirical Likelihood
+// ============================================================================
+
+fn gmm_weighting_label(w: GmmWeighting) -> &'static str {
+    match w {
+        GmmWeighting::OneStep => "one_step",
+        GmmWeighting::TwoStep => "two_step",
+        GmmWeighting::Iterated { .. } => "iterated",
+        GmmWeighting::Cue => "cue",
+    }
+}
+
+fn parse_gmm_weighting(
+    name: &str,
+    iterated_max_iter: usize,
+    iterated_tol: f64,
+) -> savvy::Result<GmmWeighting> {
+    match name.to_ascii_lowercase().as_str() {
+        "one_step" | "one-step" | "1step" | "onestep" => Ok(GmmWeighting::OneStep),
+        "two_step" | "two-step" | "2step" | "twostep" => Ok(GmmWeighting::TwoStep),
+        "iterated" | "iterative" | "iter" => Ok(GmmWeighting::Iterated {
+            max_iter: iterated_max_iter,
+            tol: iterated_tol,
+        }),
+        "cue" | "continuous" | "continuously_updated" => Ok(GmmWeighting::Cue),
+        other => Err(savvy::Error::new(format!(
+            "invalid GMM weighting `{other}` (expected 'one_step', 'two_step', 'iterated', or 'cue')"
+        ))),
+    }
+}
+
+fn parse_gmm_moment_cov(
+    name: &str,
+    clusters: Option<Sexp>,
+    newey_west_lags: Option<usize>,
+) -> savvy::Result<GmmMomentCov> {
+    match name.to_ascii_lowercase().as_str() {
+        "hc0" | "white" | "iid" | "heteroskedastic" => Ok(GmmMomentCov::Hc0),
+        "cluster" | "clustered" | "cl" => {
+            let cl_sexp = clusters.filter(|s| !s.is_null()).ok_or_else(|| {
+                savvy::Error::new("moment_cov = 'cluster' requires non-NULL `clusters`")
+            })?;
+            let cl = extract_group_ids(cl_sexp, "clusters")?;
+            Ok(GmmMomentCov::Cluster { clusters: cl })
+        }
+        "newey_west" | "newey-west" | "nw" | "hac" => Ok(GmmMomentCov::NeweyWest {
+            bandwidth: newey_west_lags,
+        }),
+        other => Err(savvy::Error::new(format!(
+            "invalid GMM moment_cov `{other}` (expected 'hc0', 'cluster', or 'newey_west')"
+        ))),
+    }
+}
+
+fn extract_2d_or_1d_mat_panel(x: &RealSexp, name: &str) -> savvy::Result<Mat<f64>> {
+    if x.get_dim().is_some() {
+        Ok(real_matrix_as_mat_ref(x, name)?.to_owned_mat())
+    } else {
+        let s = validate_finite_real_slice(name, x.as_slice())?;
+        if s.is_empty() {
+            return Err(savvy::Error::new(format!("`{name}` must not be empty")));
+        }
+        Ok(Mat::from_fn(s.len(), 1, |i, _| s[i]))
+    }
+}
+
+struct GmmCallbackSlots {
+    moments_fn: FunctionSexp,
+    jac_fn: Option<FunctionSexp>,
+}
+
+thread_local! {
+    static GMM_CALLBACKS: RefCell<Option<GmmCallbackSlots>> = const { RefCell::new(None) };
+}
+
+struct GmmCallbackGuard;
+
+impl GmmCallbackGuard {
+    fn install(moments_fn: FunctionSexp, jac_fn: Option<FunctionSexp>) -> Self {
+        GMM_CALLBACKS.with(|slot| {
+            *slot.borrow_mut() = Some(GmmCallbackSlots { moments_fn, jac_fn });
+        });
+        Self
+    }
+}
+
+impl Drop for GmmCallbackGuard {
+    fn drop(&mut self) {
+        GMM_CALLBACKS.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    }
+}
+
+fn copy_r_moment_mat(sexp: Sexp, n: usize, q: usize, g_out: &mut Mat<f64>) -> SoResult<()> {
+    match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            if let Some(dim) = r.get_dim() {
+                if dim.len() != 2 {
+                    return Err(SoError::InvalidInput(format!(
+                        "moments_fn must return a 2D numeric matrix ({n} x {q}), got {}-D array",
+                        dim.len()
+                    )));
+                }
+                let nrow = usize::try_from(dim[0]).unwrap_or(0);
+                let ncol = usize::try_from(dim[1]).unwrap_or(0);
+                if nrow != n || ncol != q {
+                    return Err(SoError::DimensionMismatch {
+                        context: format!(
+                            "moments_fn output shape (expected ({n}, {q}), got ({nrow}, {ncol}))"
+                        ),
+                        expected: n * q,
+                        actual: nrow * ncol,
+                    });
+                }
+                let slice = r.as_slice();
+                for j in 0..q {
+                    for i in 0..n {
+                        let v = slice[j * n + i];
+                        if !v.is_finite() {
+                            return Err(SoError::NumericalInstability(format!(
+                                "moments_fn returned non-finite value at ({i}, {j})"
+                            )));
+                        }
+                        g_out[(i, j)] = v;
+                    }
+                }
+                Ok(())
+            } else if q == 1 {
+                let slice = r.as_slice();
+                if slice.len() != n {
+                    return Err(SoError::DimensionMismatch {
+                        context: "moments_fn 1D output length".to_owned(),
+                        expected: n,
+                        actual: slice.len(),
+                    });
+                }
+                for (i, &v) in slice.iter().enumerate() {
+                    if !v.is_finite() {
+                        return Err(SoError::NumericalInstability(format!(
+                            "moments_fn returned non-finite value at ({i}, 0)"
+                        )));
+                    }
+                    g_out[(i, 0)] = v;
+                }
+                Ok(())
+            } else {
+                Err(SoError::InvalidInput(format!(
+                    "moments_fn must return a ({n} x {q}) numeric matrix"
+                )))
+            }
+        }
+        _ => Err(SoError::InvalidInput(format!(
+            "moments_fn must return a numeric matrix of shape ({n}, {q})"
+        ))),
+    }
+}
+
+struct RMainThreadGmmAdapter {
+    n_moments: usize,
+    has_jac: bool,
+}
+
+impl GmmMomentFunction for RMainThreadGmmAdapter {
+    fn n_moments(&self) -> usize {
+        self.n_moments
+    }
+
+    fn eval_moments(
+        &self,
+        data: MatRef<'_, f64>,
+        theta: &[f64],
+        g_out: &mut Mat<f64>,
+    ) -> SoResult<()> {
+        let n = data.nrows();
+        let q = self.n_moments;
+        if g_out.nrows() != n || g_out.ncols() != q {
+            return Err(SoError::DimensionMismatch {
+                context: "RMainThreadGmmAdapter::eval_moments g_out".to_owned(),
+                expected: n * q,
+                actual: g_out.nrows() * g_out.ncols(),
+            });
+        }
+        GMM_CALLBACKS.with(|slot| -> SoResult<()> {
+            let borrow = slot.borrow();
+            let cb = borrow.as_ref().ok_or_else(|| {
+                SoError::InvalidInput(
+                    "NonlinearGmm R callback must execute on the R main thread".to_owned(),
+                )
+            })?;
+            let data_sexp = mat_to_r_matrix(data, None, None)
+                .map_err(|e| SoError::InvalidInput(format!("moments_fn data error: {e}")))?;
+            let theta_sexp = OwnedRealSexp::try_from_slice(theta)
+                .map_err(|e| SoError::InvalidInput(format!("moments_fn theta error: {e}")))?;
+            let mut args = FunctionArgs::new();
+            args.add("", data_sexp)
+                .map_err(|e| SoError::InvalidInput(format!("moments_fn args error: {e}")))?;
+            args.add("", theta_sexp)
+                .map_err(|e| SoError::InvalidInput(format!("moments_fn args error: {e}")))?;
+            let res = cb
+                .moments_fn
+                .call(args)
+                .map_err(|e| SoError::InvalidInput(format!("moments_fn evaluation failed: {e}")))?;
+            let sexp = Sexp(res.inner());
+            let copy_res = copy_r_moment_mat(sexp, n, q, g_out);
+            drop(res);
+            copy_res
+        })
+    }
+
+    fn eval_moment_jacobians(
+        &self,
+        data: MatRef<'_, f64>,
+        theta: &[f64],
+        g_out: &mut Mat<f64>,
+        g_jac_out: &mut [Mat<f64>],
+    ) -> SoResult<()> {
+        let n = data.nrows();
+        let q = self.n_moments;
+        let p = theta.len();
+        if g_jac_out.len() != p {
+            return Err(SoError::DimensionMismatch {
+                context: "RMainThreadGmmAdapter::eval_moment_jacobians g_jac_out".to_owned(),
+                expected: p,
+                actual: g_jac_out.len(),
+            });
+        }
+        self.eval_moments(data, theta, g_out)?;
+        if !self.has_jac {
+            let scale = f64::EPSILON.cbrt();
+            let mut work = theta.to_vec();
+            let mut g_plus = Mat::<f64>::zeros(n, q);
+            let mut g_minus = Mat::<f64>::zeros(n, q);
+            for (k, jac_k) in g_jac_out.iter_mut().enumerate() {
+                let tk = theta[k];
+                let hk = scale * tk.abs().max(1.0);
+                let tp = tk + hk;
+                let tm = tk - hk;
+                let span = tp - tm;
+                work[k] = tp;
+                self.eval_moments(data, &work, &mut g_plus)?;
+                work[k] = tm;
+                self.eval_moments(data, &work, &mut g_minus)?;
+                work[k] = tk;
+                for m in 0..q {
+                    for i in 0..n {
+                        let d = (g_plus[(i, m)] - g_minus[(i, m)]) / span;
+                        if !d.is_finite() {
+                            return Err(SoError::NumericalInstability(format!(
+                                "NonlinearGmm FD Jacobian non-finite at ({i}, {m}, {k})"
+                            )));
+                        }
+                        jac_k[(i, m)] = d;
+                    }
+                }
+            }
+            return Ok(());
+        }
+        GMM_CALLBACKS.with(|slot| -> SoResult<()> {
+            let borrow = slot.borrow();
+            let cb = borrow.as_ref().ok_or_else(|| {
+                SoError::InvalidInput(
+                    "NonlinearGmm jac_fn R callback must execute on the R main thread".to_owned(),
+                )
+            })?;
+            let jf = cb.jac_fn.as_ref().ok_or_else(|| {
+                SoError::InvalidInput("NonlinearGmm jac_fn callback not installed".to_owned())
+            })?;
+            let data_sexp = mat_to_r_matrix(data, None, None)
+                .map_err(|e| SoError::InvalidInput(format!("jac_fn data error: {e}")))?;
+            let theta_sexp = OwnedRealSexp::try_from_slice(theta)
+                .map_err(|e| SoError::InvalidInput(format!("jac_fn theta error: {e}")))?;
+            let mut args = FunctionArgs::new();
+            args.add("", data_sexp)
+                .map_err(|e| SoError::InvalidInput(format!("jac_fn args error: {e}")))?;
+            args.add("", theta_sexp)
+                .map_err(|e| SoError::InvalidInput(format!("jac_fn args error: {e}")))?;
+            let res = jf
+                .call(args)
+                .map_err(|e| SoError::InvalidInput(format!("jac_fn evaluation failed: {e}")))?;
+            let sexp = Sexp(res.inner());
+            let parse_res: SoResult<()> = match sexp.into_typed() {
+                TypedSexp::List(lst) => {
+                    if lst.len() != p {
+                        Err(SoError::DimensionMismatch {
+                            context: "jac_fn list length (must equal n_params)".to_owned(),
+                            expected: p,
+                            actual: lst.len(),
+                        })
+                    } else {
+                        for (k, (_, elem)) in lst.iter().enumerate() {
+                            copy_r_moment_mat(elem, n, q, &mut g_jac_out[k])?;
+                        }
+                        Ok(())
+                    }
+                }
+                TypedSexp::Real(r) => {
+                    if let Some(dim) = r.get_dim() {
+                        if dim.len() == 3
+                            && usize::try_from(dim[0]).unwrap_or(0) == p
+                            && usize::try_from(dim[1]).unwrap_or(0) == n
+                            && usize::try_from(dim[2]).unwrap_or(0) == q
+                        {
+                            let slice = r.as_slice();
+                            for m in 0..q {
+                                for i in 0..n {
+                                    for k in 0..p {
+                                        let v = slice[k + p * (i + n * m)];
+                                        if !v.is_finite() {
+                                            return Err(SoError::NumericalInstability(format!(
+                                                "jac_fn returned non-finite value at ({k}, {i}, {m})"
+                                            )));
+                                        }
+                                        g_jac_out[k][(i, m)] = v;
+                                    }
+                                }
+                            }
+                            Ok(())
+                        } else {
+                            Err(SoError::InvalidInput(format!(
+                                "jac_fn must return a list of {p} ({n} x {q}) matrices or a ({p}, {n}, {q}) 3D array"
+                            )))
+                        }
+                    } else {
+                        Err(SoError::InvalidInput(format!(
+                            "jac_fn must return a list of {p} ({n} x {q}) matrices or a ({p}, {n}, {q}) 3D array"
+                        )))
+                    }
+                }
+                _ => Err(SoError::InvalidInput(format!(
+                    "jac_fn must return a list of {p} ({n} x {q}) matrices or a ({p}, {n}, {q}) 3D array"
+                ))),
+            };
+            drop(res);
+            parse_res
+        })
+    }
+}
+
+fn probe_n_moments_r(
+    moments_fn: &FunctionSexp,
+    data: MatRef<'_, f64>,
+    theta: &[f64],
+) -> savvy::Result<usize> {
+    let data_sexp = mat_to_r_matrix(data, None, None)?;
+    let theta_sexp = OwnedRealSexp::try_from_slice(theta)?;
+    let mut args = FunctionArgs::new();
+    args.add("", data_sexp)?;
+    args.add("", theta_sexp)?;
+    let res = moments_fn.call(args)?;
+    let sexp = Sexp(res.inner());
+    let q_res = match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            if let Some(dim) = r.get_dim() {
+                if dim.len() != 2 {
+                    Err(savvy::Error::new(
+                        "`moments_fn` must return a 1D vector or 2D numeric matrix",
+                    ))
+                } else {
+                    validate_positive_usize(dim[1], "n_moments")
+                }
+            } else {
+                Ok(1)
+            }
+        }
+        _ => Err(savvy::Error::new(
+            "`moments_fn` must return a 1D vector or 2D numeric matrix",
+        )),
+    };
+    drop(res);
+    q_res
+}
+
+fn nonlinear_gmm_fit_to_r(fit: &NonlinearGmmFit, level: f64) -> savvy::Result<Sexp> {
+    let summary_text = fit.summary().to_string();
+    let mut out = OwnedListSexp::new(23, true)?;
+    out.set_name_and_value(0, "params", named_real_vec(&fit.params, &fit.param_names)?)?;
+    out.set_name_and_value(
+        1,
+        "coefficients",
+        named_real_vec(&fit.params, &fit.param_names)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "vcov",
+        mat_to_r_matrix(
+            fit.vcov.as_ref(),
+            Some(&fit.param_names),
+            Some(&fit.param_names),
+        )?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "std_errors",
+        named_real_vec(&fit.std_errors, &fit.param_names)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "z_values",
+        named_real_vec(&fit.z_values, &fit.param_names)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "p_values",
+        named_real_vec(&fit.p_values, &fit.param_names)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "conf_int",
+        conf_ints_to_r_matrix(&fit.param_names, &fit.conf_int, level)?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "objective_value",
+        OwnedRealSexp::try_from_scalar(fit.objective_value)?,
+    )?;
+    match &fit.j_test {
+        Some(jt) => out.set_name_and_value(8, "j_test", hypothesis_test_to_r(jt.clone())?)?,
+        None => out.set_name_and_value(8, "j_test", NullSexp)?,
+    }
+    out.set_name_and_value(
+        9,
+        "mean_moments",
+        OwnedRealSexp::try_from_slice(&fit.mean_moments)?,
+    )?;
+    out.set_name_and_value(
+        10,
+        "jacobian",
+        mat_to_r_matrix(fit.jacobian.as_ref(), None, Some(&fit.param_names))?,
+    )?;
+    out.set_name_and_value(
+        11,
+        "moment_cov",
+        mat_to_r_matrix(fit.moment_cov.as_ref(), None, None)?,
+    )?;
+    out.set_name_and_value(
+        12,
+        "weight_matrix",
+        mat_to_r_matrix(fit.weight_matrix.as_ref(), None, None)?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "nobs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_obs))?,
+    )?;
+    out.set_name_and_value(
+        14,
+        "n_moments",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_moments))?,
+    )?;
+    out.set_name_and_value(
+        15,
+        "weighting",
+        OwnedStringSexp::try_from_scalar(gmm_weighting_label(fit.weighting))?,
+    )?;
+    out.set_name_and_value(
+        16,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.iterations))?,
+    )?;
+    out.set_name_and_value(17, "converged", scalar_bool(fit.converged)?)?;
+    out.set_name_and_value(
+        18,
+        "param_names",
+        OwnedStringSexp::try_from_slice(&fit.param_names)?,
+    )?;
+    match fit.newey_west_lags {
+        Some(l) => out.set_name_and_value(
+            19,
+            "newey_west_lags",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(l))?,
+        )?,
+        None => out.set_name_and_value(19, "newey_west_lags", NullSexp)?,
+    }
+    out.set_name_and_value(
+        20,
+        "summary",
+        OwnedStringSexp::try_from_scalar(summary_text)?,
+    )?;
+    out.set_name_and_value(21, "level", OwnedRealSexp::try_from_scalar(level)?)?;
+    out.set_name_and_value(22, "stat_kind", OwnedStringSexp::try_from_scalar("z")?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct NonlinearGmmHandle {
+    fit: NonlinearGmmFit,
+    level: f64,
+}
+
+#[savvy]
+impl NonlinearGmmHandle {
+    fn fit(
+        data: RealSexp,
+        moments_fn: Sexp,
+        theta_init: RealSexp,
+        weighting: &str,
+        moment_cov: &str,
+        centered_moment_cov: bool,
+        efficient_vcov: bool,
+        iterated_max_iter: i32,
+        iterated_tol: f64,
+        max_iter: i32,
+        tol: f64,
+        level: f64,
+        n_moments: Option<i32>,
+        clusters: Option<Sexp>,
+        newey_west_lags: Option<i32>,
+        init_weight: Option<RealSexp>,
+        jac_fn: Option<Sexp>,
+        param_names: Option<StringSexp>,
+    ) -> savvy::Result<Self> {
+        let data_mat = extract_2d_or_1d_mat_panel(&data, "data")?;
+        let theta_vec = validate_finite_real_slice("theta_init", theta_init.as_slice())?.to_vec();
+        let mf = FunctionSexp::try_from(moments_fn)?;
+        let jf = match jac_fn {
+            Some(s) if !s.is_null() => Some(FunctionSexp::try_from(s)?),
+            _ => None,
+        };
+        let q = match parse_opt_positive_usize(n_moments, "n_moments")? {
+            Some(q_val) => q_val,
+            None => probe_n_moments_r(&mf, data_mat.as_ref(), &theta_vec)?,
+        };
+        let init_w = match init_weight {
+            Some(w) => Some(real_matrix_as_mat_ref(&w, "init_weight")?.to_owned_mat()),
+            None => None,
+        };
+        let iter_max = validate_positive_usize(iterated_max_iter, "iterated_max_iter")?;
+        let iter_tol = validate_scalar_f64(iterated_tol, "iterated_tol")?;
+        let max_it = validate_positive_usize(max_iter, "max_iter")?;
+        let tol_v = validate_scalar_f64(tol, "tol")?;
+        let nw_lags = parse_opt_nonneg_usize(newey_west_lags, "newey_west_lags")?;
+        let cfg = NonlinearGmmConfig {
+            weighting: parse_gmm_weighting(weighting, iter_max, iter_tol)?,
+            moment_cov: parse_gmm_moment_cov(moment_cov, clusters, nw_lags)?,
+            centered_moment_cov,
+            efficient_vcov,
+            init_weight: init_w,
+            optim: OptimConfig {
+                max_iter: max_it,
+                grad_tol: tol_v,
+                f_tol: tol_v * 1e-4,
+                x_tol: tol_v * 1e-4,
+            },
+            alpha: level_to_alpha(level)?,
+        };
+        let pnames = opt_string_vec(param_names);
+        let has_jac = jf.is_some();
+        let _guard = GmmCallbackGuard::install(mf, jf);
+        let adapter = RMainThreadGmmAdapter {
+            n_moments: q,
+            has_jac,
+        };
+        let fit = NonlinearGmmModel::fit(
+            data_mat.as_ref(),
+            &adapter,
+            &theta_vec,
+            &cfg,
+            pnames.as_deref(),
+        )
+        .map_err(so_err)?;
+        Ok(Self { fit, level })
+    }
+
+    fn to_list(&self) -> savvy::Result<Sexp> {
+        nonlinear_gmm_fit_to_r(&self.fit, self.level)
+    }
+
+    fn c_test(
+        &self,
+        data: RealSexp,
+        suspect_moment_indices: Sexp,
+        moments_fn: Sexp,
+        jac_fn: Option<Sexp>,
+    ) -> savvy::Result<Sexp> {
+        let data_mat = extract_2d_or_1d_mat_panel(&data, "data")?;
+        let suspect = validate_positive_1based_indices(
+            suspect_moment_indices,
+            "suspect_moment_indices",
+            self.fit.n_moments,
+        )?;
+        let mf = FunctionSexp::try_from(moments_fn)?;
+        let jf = match jac_fn {
+            Some(s) if !s.is_null() => Some(FunctionSexp::try_from(s)?),
+            _ => None,
+        };
+        let has_jac = jf.is_some();
+        let _guard = GmmCallbackGuard::install(mf, jf);
+        let adapter = RMainThreadGmmAdapter {
+            n_moments: self.fit.n_moments,
+            has_jac,
+        };
+        let ht = self
+            .fit
+            .c_test(data_mat.as_ref(), &adapter, &suspect)
+            .map_err(so_err)?;
+        hypothesis_test_to_r(ht)
+    }
+}
+
+fn el_result_to_r(res: EmpiricalLikelihoodResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(11, true)?;
+    out.set_name_and_value(
+        0,
+        "neg_two_log_r",
+        OwnedRealSexp::try_from_scalar(res.neg_two_log_r)?,
+    )?;
+    match res.neg_two_log_r_bartlett {
+        Some(v) => out.set_name_and_value(
+            1,
+            "neg_two_log_r_bartlett",
+            OwnedRealSexp::try_from_scalar(v)?,
+        )?,
+        None => out.set_name_and_value(1, "neg_two_log_r_bartlett", NullSexp)?,
+    }
+    match res.bartlett_factor {
+        Some(v) => {
+            out.set_name_and_value(2, "bartlett_factor", OwnedRealSexp::try_from_scalar(v)?)?
+        }
+        None => out.set_name_and_value(2, "bartlett_factor", NullSexp)?,
+    }
+    out.set_name_and_value(3, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+    out.set_name_and_value(
+        4,
+        "df",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.df))?,
+    )?;
+    out.set_name_and_value(5, "lambda", OwnedRealSexp::try_from_slice(&res.lambda)?)?;
+    out.set_name_and_value(6, "weights", OwnedRealSexp::try_from_slice(&res.weights)?)?;
+    out.set_name_and_value(7, "in_convex_hull", scalar_bool(res.in_convex_hull)?)?;
+    out.set_name_and_value(
+        8,
+        "moment_residual",
+        OwnedRealSexp::try_from_scalar(res.moment_residual)?,
+    )?;
+    out.set_name_and_value(
+        9,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.iterations))?,
+    )?;
+    out.set_name_and_value(10, "converged", scalar_bool(res.converged)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_panel_el_estimating_eq(
+    g: RealSexp,
+    max_iter: i32,
+    tol: f64,
+    bartlett: bool,
+) -> savvy::Result<Sexp> {
+    let g_mat = extract_2d_or_1d_mat_panel(&g, "g")?;
+    let cfg = ElConfig {
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        bartlett,
+    };
+    let res = empirical_likelihood_estimating_eq(g_mat.as_ref(), &cfg).map_err(so_err)?;
+    el_result_to_r(res)
+}
+
+#[savvy]
+fn rs_panel_el_mean(
+    x: RealSexp,
+    mu0: RealSexp,
+    max_iter: i32,
+    tol: f64,
+    bartlett: bool,
+) -> savvy::Result<Sexp> {
+    let x_mat = extract_2d_or_1d_mat_panel(&x, "x")?;
+    let mu_s = validate_finite_real_slice("mu0", mu0.as_slice())?;
+    let cfg = ElConfig {
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        bartlett,
+    };
+    let res = empirical_likelihood_mean(x_mat.as_ref(), mu_s, &cfg).map_err(so_err)?;
+    el_result_to_r(res)
+}
+
+#[savvy]
+fn rs_panel_el_mean_1d(
+    x: RealSexp,
+    mu0: f64,
+    max_iter: i32,
+    tol: f64,
+    bartlett: bool,
+) -> savvy::Result<Sexp> {
+    let xs = validate_finite_real_slice("x", x.as_slice())?;
+    let mu = validate_scalar_f64(mu0, "mu0")?;
+    let cfg = ElConfig {
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        bartlett,
+    };
+    let res = empirical_likelihood_mean_1d(xs, mu, &cfg).map_err(so_err)?;
+    el_result_to_r(res)
+}
+
+#[savvy]
+fn rs_panel_el_mean_ci(x: RealSexp, level: f64, bartlett: bool) -> savvy::Result<Sexp> {
+    let xs = validate_finite_real_slice("x", x.as_slice())?;
+    let alpha = level_to_alpha(level)?;
+    let ci = el_mean_ci(xs, alpha, bartlett).map_err(so_err)?;
+    let mut out = OwnedListSexp::new(5, true)?;
+    out.set_name_and_value(0, "lower", OwnedRealSexp::try_from_scalar(ci.lower)?)?;
+    out.set_name_and_value(1, "upper", OwnedRealSexp::try_from_scalar(ci.upper)?)?;
+    out.set_name_and_value(2, "level", OwnedRealSexp::try_from_scalar(ci.level)?)?;
+    out.set_name_and_value(3, "bartlett", scalar_bool(bartlett)?)?;
+    out.set_name_and_value(4, "conf_int", conf_int_to_r(ci)?)?;
+    Ok(out.into())
 }
 
 #[cfg(test)]

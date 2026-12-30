@@ -1,18 +1,21 @@
 //! Probability distribution primitives, multivariate families, deterministic samplers,
 //! and unconstrained parameter bijectors (`so-dist`) exposed to R via `savvy`.
 
-use savvy::{savvy, ListSexp, NullSexp, OwnedListSexp, OwnedRealSexp, RealSexp, Sexp, TypedSexp};
+use savvy::{
+    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedListSexp, OwnedRealSexp, RealSexp, Sexp,
+    TypedSexp,
+};
 use so_core::{SoResult, SoRng};
 use so_dist::{
-    Bernoulli, Beta, BetaBinomial, BetaPrime, Bijector, Binomial, Categorical, Cauchy, ChiSquared,
-    ContinuousDist, ConwayMaxwellPoisson, Dirichlet, DiscreteDist, DiscreteUniform, Exponential,
-    FisherF, Gamma, GeneralizedError, GeneralizedExtremeValue, GeneralizedGamma, GeneralizedPareto,
-    Geometric, Gompertz, Gumbel, HalfNormal, HansenSkewT, Hypergeometric, InverseGamma,
-    InverseGaussian, InverseWishart, Laplace, LkjCorr, LogLogistic, LogNormal, Logistic,
-    MatrixNormal, Multinomial, MultivariateDist, MultivariateNormal, MultivariateStudentT,
-    NegativeBinomial, NoncentralChiSquared, NoncentralF, NoncentralT, Normal, Pareto, Poisson,
-    Rayleigh, Skellam, SkewNormal, StudentT, TruncatedNormal, Uniform, VonMises, Weibull, Wishart,
-    ZeroInflatedNegBin, ZeroInflatedPoisson, Zipf,
+    Bernoulli, Beta, BetaBinomial, BetaPrime, Bijector, Binomial, Categorical, Cauchy, Censored,
+    ChiSquared, ContinuousDist, ConwayMaxwellPoisson, Dirichlet, DiscreteDist, DiscreteUniform,
+    Exponential, FisherF, Gamma, GeneralizedError, GeneralizedExtremeValue, GeneralizedGamma,
+    GeneralizedPareto, Geometric, Gompertz, Gumbel, HalfNormal, HansenSkewT, Hypergeometric,
+    InverseGamma, InverseGaussian, InverseWishart, Laplace, LkjCorr, LogLogistic, LogNormal,
+    Logistic, MatrixNormal, Mixture, Multinomial, MultivariateDist, MultivariateNormal,
+    MultivariateStudentT, NegativeBinomial, NoncentralChiSquared, NoncentralF, NoncentralT, Normal,
+    Pareto, Poisson, Rayleigh, Skellam, SkewNormal, StudentT, Truncated, TruncatedNormal, Uniform,
+    VonMises, Weibull, Wishart, ZeroInflatedNegBin, ZeroInflatedPoisson, Zipf,
 };
 use so_linalg::Mat;
 
@@ -295,8 +298,200 @@ fn req_mat_f64(params: &ListSexp, keys: &[&str], dist_name: &str) -> savvy::Resu
 }
 
 // ---------------------------------------------------------------------------
-// Distribution Builders (All 33 Continuous, 14 Discrete, 8 Multivariate, 9 Bijectors)
+// Distribution Builders (All 33 Continuous + 3 Combinators, 14 Discrete, 8 Multivariate, 9 Bijectors)
 // ---------------------------------------------------------------------------
+
+struct DynContinuousDist(Box<dyn ContinuousDist>);
+
+impl ContinuousDist for DynContinuousDist {
+    fn pdf(&self, x: f64) -> f64 {
+        self.0.pdf(x)
+    }
+
+    fn log_pdf(&self, x: f64) -> f64 {
+        self.0.log_pdf(x)
+    }
+
+    fn cdf(&self, x: f64) -> f64 {
+        self.0.cdf(x)
+    }
+
+    fn sf(&self, x: f64) -> f64 {
+        self.0.sf(x)
+    }
+
+    fn log_cdf(&self, x: f64) -> f64 {
+        self.0.log_cdf(x)
+    }
+
+    fn log_sf(&self, x: f64) -> f64 {
+        self.0.log_sf(x)
+    }
+
+    fn ppf(&self, p: f64) -> f64 {
+        self.0.ppf(p)
+    }
+
+    fn isf(&self, q: f64) -> f64 {
+        self.0.isf(q)
+    }
+
+    fn mean(&self) -> Option<f64> {
+        self.0.mean()
+    }
+
+    fn variance(&self) -> Option<f64> {
+        self.0.variance()
+    }
+
+    fn skewness(&self) -> Option<f64> {
+        self.0.skewness()
+    }
+
+    fn excess_kurtosis(&self) -> Option<f64> {
+        self.0.excess_kurtosis()
+    }
+
+    fn entropy(&self) -> f64 {
+        self.0.entropy()
+    }
+
+    fn support(&self) -> (f64, f64) {
+        self.0.support()
+    }
+
+    fn sample(&self, rng: &mut SoRng) -> f64 {
+        self.0.sample(rng)
+    }
+
+    fn sample_vec(&self, rng: &mut SoRng, n: usize) -> Vec<f64> {
+        self.0.sample_vec(rng, n)
+    }
+}
+
+fn sexp_to_string(sexp: Sexp, key: &str) -> savvy::Result<String> {
+    match sexp.into_typed() {
+        TypedSexp::String(st) => {
+            if st.len() != 1 {
+                return Err(savvy::Error::new(format!(
+                    "parameter `{key}` must be a length-1 character string, got length {}",
+                    st.len()
+                )));
+            }
+            let val = st.iter().next().unwrap_or("");
+            if val.is_na() {
+                return Err(savvy::Error::new(format!(
+                    "parameter `{key}` must not be NA_character_"
+                )));
+            }
+            Ok(val.to_owned())
+        }
+        _ => Err(savvy::Error::new(format!(
+            "parameter `{key}` must be a character string"
+        ))),
+    }
+}
+
+fn opt_f64_allow_inf(params: &ListSexp, keys: &[&str], default: f64) -> savvy::Result<f64> {
+    for &k in keys {
+        if let Some(s) = params.get(k) {
+            if !s.is_null() {
+                return sexp_to_f64(s, k, true);
+            }
+        }
+    }
+    Ok(default)
+}
+
+fn opt_f64_nullable(params: &ListSexp, keys: &[&str]) -> savvy::Result<Option<f64>> {
+    for &k in keys {
+        if let Some(s) = params.get(k) {
+            if !s.is_null() {
+                return Ok(Some(sexp_to_f64(s, k, false)?));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn validate_bound_allow_inf(v: f64, name: &str) -> savvy::Result<f64> {
+    if is_r_na_real(v) || v.is_nan() {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be finite or +/-Inf (found NA/NaN)"
+        )));
+    }
+    Ok(v)
+}
+
+fn parse_mixture_components(components: &ListSexp) -> savvy::Result<Vec<DynContinuousDist>> {
+    let mut out = Vec::with_capacity(components.len());
+    for (idx, (_, elem)) in components.iter().enumerate() {
+        let comp_list = match elem.into_typed() {
+            TypedSexp::List(l) => l,
+            _ => {
+                return Err(savvy::Error::new(format!(
+                    "mixture component {} must be a list(name = ..., params = list(...)) or 2-element list",
+                    idx + 1
+                )));
+            }
+        };
+        let (comp_name, comp_params) = if let Some(name_sexp) = comp_list.get("name") {
+            let cname = sexp_to_string(name_sexp, "component$name")?;
+            let params_list = match comp_list.get("params") {
+                Some(ps) if !ps.is_null() => match ps.into_typed() {
+                    TypedSexp::List(l) => l,
+                    _ => {
+                        return Err(savvy::Error::new(format!(
+                            "mixture component {} `params` must be a named list",
+                            idx + 1
+                        )));
+                    }
+                },
+                _ => {
+                    return Err(savvy::Error::new(format!(
+                        "mixture component {} requires a `params` list (pass list() for defaults)",
+                        idx + 1
+                    )));
+                }
+            };
+            (cname, params_list)
+        } else if comp_list.len() == 2 {
+            let s0 = comp_list.get_by_index(0).ok_or_else(|| {
+                savvy::Error::new(format!(
+                    "mixture component {} missing distribution name",
+                    idx + 1
+                ))
+            })?;
+            let s1 = comp_list.get_by_index(1).ok_or_else(|| {
+                savvy::Error::new(format!(
+                    "mixture component {} missing parameter list",
+                    idx + 1
+                ))
+            })?;
+            let cname = sexp_to_string(s0, "component[[1]]")?;
+            let params_list = match s1.into_typed() {
+                TypedSexp::List(l) => l,
+                _ => {
+                    return Err(savvy::Error::new(format!(
+                        "mixture component {} second element must be a named parameter list",
+                        idx + 1
+                    )));
+                }
+            };
+            (cname, params_list)
+        } else {
+            return Err(savvy::Error::new(format!(
+                "mixture component {} must be list(name = ..., params = list(...)) or list(name, params)",
+                idx + 1
+            )));
+        };
+        out.push(DynContinuousDist(build_continuous(
+            &comp_name,
+            &comp_params,
+        )?));
+    }
+    Ok(out)
+}
 
 fn build_continuous(name: &str, params: &ListSexp) -> savvy::Result<Box<dyn ContinuousDist>> {
     let key = name.to_ascii_lowercase();
@@ -567,6 +762,64 @@ fn build_continuous(name: &str, params: &ListSexp) -> savvy::Result<Box<dyn Cont
             )
             .map_err(so_err)?,
         ),
+        "truncated" => {
+            let base_name_sexp = params.get("base_name").ok_or_else(|| {
+                savvy::Error::new("distribution `truncated` requires `base_name`")
+            })?;
+            let base_name = sexp_to_string(base_name_sexp, "base_name")?;
+            let base_params_sexp = params.get("base_params").ok_or_else(|| {
+                savvy::Error::new("distribution `truncated` requires `base_params`")
+            })?;
+            let base_params = match base_params_sexp.into_typed() {
+                TypedSexp::List(l) => l,
+                _ => {
+                    return Err(savvy::Error::new(
+                        "distribution `truncated` requires `base_params` to be a list",
+                    ));
+                }
+            };
+            let inner = DynContinuousDist(build_continuous(&base_name, &base_params)?);
+            let lo = opt_f64_allow_inf(params, &["lo", "low", "a"], f64::NEG_INFINITY)?;
+            let hi = opt_f64_allow_inf(params, &["hi", "high", "b"], f64::INFINITY)?;
+            Box::new(Truncated::new(inner, lo, hi).map_err(so_err)?)
+        }
+        "censored" => {
+            let base_name_sexp = params
+                .get("base_name")
+                .ok_or_else(|| savvy::Error::new("distribution `censored` requires `base_name`"))?;
+            let base_name = sexp_to_string(base_name_sexp, "base_name")?;
+            let base_params_sexp = params.get("base_params").ok_or_else(|| {
+                savvy::Error::new("distribution `censored` requires `base_params`")
+            })?;
+            let base_params = match base_params_sexp.into_typed() {
+                TypedSexp::List(l) => l,
+                _ => {
+                    return Err(savvy::Error::new(
+                        "distribution `censored` requires `base_params` to be a list",
+                    ));
+                }
+            };
+            let inner = DynContinuousDist(build_continuous(&base_name, &base_params)?);
+            let lo = opt_f64_nullable(params, &["lo", "low", "a"])?;
+            let hi = opt_f64_nullable(params, &["hi", "high", "b"])?;
+            Box::new(Censored::new(inner, lo, hi).map_err(so_err)?)
+        }
+        "mixture" => {
+            let comps_sexp = params
+                .get("components")
+                .ok_or_else(|| savvy::Error::new("distribution `mixture` requires `components`"))?;
+            let comps_list = match comps_sexp.into_typed() {
+                TypedSexp::List(l) => l,
+                _ => {
+                    return Err(savvy::Error::new(
+                        "distribution `mixture` requires `components` to be a list",
+                    ));
+                }
+            };
+            let comps = parse_mixture_components(&comps_list)?;
+            let weights = req_vec_f64(params, &["weights"], name)?;
+            Box::new(Mixture::new(comps, weights).map_err(so_err)?)
+        }
         other => {
             return Err(savvy::Error::new(format!(
                 "unknown continuous distribution `{other}`"
@@ -975,14 +1228,12 @@ fn rs_dist_f_ppf(p: RealSexp, df1: f64, df2: f64, lower_tail: bool) -> savvy::Re
 // Unified Continuous, Discrete, Multivariate & Bijector Entrypoints
 // ---------------------------------------------------------------------------
 
-#[savvy]
-fn rs_dist_eval_continuous(
-    name: &str,
-    params: ListSexp,
+fn eval_continuous_to_r(
+    dist: &dyn ContinuousDist,
     x: RealSexp,
     probs: Option<RealSexp>,
+    extra_log_normalizer: Option<f64>,
 ) -> savvy::Result<Sexp> {
-    let dist = build_continuous(name, &params)?;
     let xs = x.as_slice();
     let ps_slice: &[f64] = match &probs {
         Some(p) => p.as_slice(),
@@ -999,7 +1250,12 @@ fn rs_dist_eval_continuous(
     let isf = eval_slice_preserving_na(ps_slice, |q| dist.isf(q))?;
     let (sup_lo, sup_hi) = dist.support();
 
-    let mut out = OwnedListSexp::new(14, true)?;
+    let n_fields = if extra_log_normalizer.is_some() {
+        15
+    } else {
+        14
+    };
+    let mut out = OwnedListSexp::new(n_fields, true)?;
     out.set_name_and_value(0, "pdf", pdf)?;
     out.set_name_and_value(1, "log_pdf", log_pdf)?;
     out.set_name_and_value(2, "cdf", cdf)?;
@@ -1026,7 +1282,21 @@ fn rs_dist_eval_continuous(
         "support",
         OwnedRealSexp::try_from_slice([sup_lo, sup_hi])?,
     )?;
+    if let Some(ln_z) = extra_log_normalizer {
+        out.set_name_and_value(14, "log_normalizer", OwnedRealSexp::try_from_scalar(ln_z)?)?;
+    }
     Ok(out.into())
+}
+
+#[savvy]
+fn rs_dist_eval_continuous(
+    name: &str,
+    params: ListSexp,
+    x: RealSexp,
+    probs: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let dist = build_continuous(name, &params)?;
+    eval_continuous_to_r(dist.as_ref(), x, probs, None)
 }
 
 #[savvy]
@@ -1388,4 +1658,123 @@ fn rs_dist_lkj_log_normalizer(dim: i32, eta: f64) -> savvy::Result<Sexp> {
     let eta_v = validate_scalar_f64(eta, "eta")?;
     let dist = LkjCorr::new(d, eta_v).map_err(so_err)?;
     Ok(OwnedRealSexp::try_from_scalar(dist.log_normalizer())?.into())
+}
+
+// ---------------------------------------------------------------------------
+// Track 3 Distribution Combinators: Truncated, Censored, Mixture
+// ---------------------------------------------------------------------------
+
+#[savvy]
+fn rs_dist_eval_truncated(
+    base_name: &str,
+    base_params: ListSexp,
+    lo: f64,
+    hi: f64,
+    x: RealSexp,
+    probs: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let lo_v = validate_bound_allow_inf(lo, "lo")?;
+    let hi_v = validate_bound_allow_inf(hi, "hi")?;
+    let inner = DynContinuousDist(build_continuous(base_name, &base_params)?);
+    let dist = Truncated::new(inner, lo_v, hi_v).map_err(so_err)?;
+    let ln_z = dist.log_normalizer();
+    eval_continuous_to_r(&dist, x, probs, Some(ln_z))
+}
+
+#[savvy]
+fn rs_dist_sample_truncated(
+    base_name: &str,
+    base_params: ListSexp,
+    lo: f64,
+    hi: f64,
+    n: i32,
+    seed: i32,
+) -> savvy::Result<Sexp> {
+    let lo_v = validate_bound_allow_inf(lo, "lo")?;
+    let hi_v = validate_bound_allow_inf(hi, "hi")?;
+    let n_u = validate_nonneg_usize(n, "n")?;
+    let seed_u = validate_seed(seed)?;
+    let inner = DynContinuousDist(build_continuous(base_name, &base_params)?);
+    let dist = Truncated::new(inner, lo_v, hi_v).map_err(so_err)?;
+    let mut rng = SoRng::seed(seed_u);
+    let samples = dist.sample_vec(&mut rng, n_u);
+    Ok(OwnedRealSexp::try_from_slice(&samples)?.into())
+}
+
+#[savvy]
+fn rs_dist_eval_censored(
+    base_name: &str,
+    base_params: ListSexp,
+    x: RealSexp,
+    lo: Option<f64>,
+    hi: Option<f64>,
+    probs: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let lo_opt = match lo {
+        Some(v) => Some(validate_scalar_f64(v, "lo")?),
+        None => None,
+    };
+    let hi_opt = match hi {
+        Some(v) => Some(validate_scalar_f64(v, "hi")?),
+        None => None,
+    };
+    let inner = DynContinuousDist(build_continuous(base_name, &base_params)?);
+    let dist = Censored::new(inner, lo_opt, hi_opt).map_err(so_err)?;
+    eval_continuous_to_r(&dist, x, probs, None)
+}
+
+#[savvy]
+fn rs_dist_sample_censored(
+    base_name: &str,
+    base_params: ListSexp,
+    n: i32,
+    seed: i32,
+    lo: Option<f64>,
+    hi: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let lo_opt = match lo {
+        Some(v) => Some(validate_scalar_f64(v, "lo")?),
+        None => None,
+    };
+    let hi_opt = match hi {
+        Some(v) => Some(validate_scalar_f64(v, "hi")?),
+        None => None,
+    };
+    let n_u = validate_nonneg_usize(n, "n")?;
+    let seed_u = validate_seed(seed)?;
+    let inner = DynContinuousDist(build_continuous(base_name, &base_params)?);
+    let dist = Censored::new(inner, lo_opt, hi_opt).map_err(so_err)?;
+    let mut rng = SoRng::seed(seed_u);
+    let samples = dist.sample_vec(&mut rng, n_u);
+    Ok(OwnedRealSexp::try_from_slice(&samples)?.into())
+}
+
+#[savvy]
+fn rs_dist_eval_mixture(
+    components: ListSexp,
+    weights: RealSexp,
+    x: RealSexp,
+    probs: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let comps = parse_mixture_components(&components)?;
+    let w_slice = validate_finite_real_slice("weights", weights.as_slice())?;
+    let dist = Mixture::new(comps, w_slice.to_vec()).map_err(so_err)?;
+    eval_continuous_to_r(&dist, x, probs, None)
+}
+
+#[savvy]
+fn rs_dist_sample_mixture(
+    components: ListSexp,
+    weights: RealSexp,
+    n: i32,
+    seed: i32,
+) -> savvy::Result<Sexp> {
+    let comps = parse_mixture_components(&components)?;
+    let w_slice = validate_finite_real_slice("weights", weights.as_slice())?;
+    let n_u = validate_nonneg_usize(n, "n")?;
+    let seed_u = validate_seed(seed)?;
+    let dist = Mixture::new(comps, w_slice.to_vec()).map_err(so_err)?;
+    let mut rng = SoRng::seed(seed_u);
+    let samples = dist.sample_vec(&mut rng, n_u);
+    Ok(OwnedRealSexp::try_from_slice(&samples)?.into())
 }

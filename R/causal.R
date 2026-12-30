@@ -539,6 +539,35 @@ so_linear_dml <- function(
   )
 }
 
+wrap_causal_graph_handle <- function(handle) {
+  structure(
+    list(
+      .handle = handle,
+      nodes = function() handle$nodes(),
+      topological_order = function() handle$topological_order(),
+      is_d_separated = function(x, y, z = character(0)) {
+        handle$is_d_separated(as.character(x), as.character(y), as.character(z))
+      },
+      find_backdoor_sets = function(treatment, outcome) {
+        handle$find_backdoor_sets(as.character(treatment)[1L], as.character(outcome)[1L])
+      },
+      find_frontdoor_sets = function(treatment, outcome) {
+        handle$find_frontdoor_sets(as.character(treatment)[1L], as.character(outcome)[1L])
+      },
+      find_ivs = function(treatment, outcome, conditioning = character(0)) {
+        cond <- if (length(conditioning) == 0L) NULL else as.character(conditioning)
+        handle$find_ivs(as.character(treatment)[1L], as.character(outcome)[1L], cond)
+      },
+      identify = function(treatment, outcome) {
+        handle$identify(as.character(treatment)[1L], as.character(outcome)[1L])
+      },
+      directed_adjacency = function() handle$directed_adjacency(),
+      endpoint_matrix = function() handle$endpoint_matrix()
+    ),
+    class = "so_causal_graph"
+  )
+}
+
 #' Structural Causal Model Graph (ADMG) & Shpitser-Pearl ID
 #'
 #' Builds an Acyclic Directed Mixed Graph (`so-causal`) supporting exact
@@ -554,8 +583,9 @@ so_linear_dml <- function(
 #'   `$topological_order()`, `$is_d_separated(x, y, z)`,
 #'   `$find_backdoor_sets(treatment, outcome)`,
 #'   `$find_frontdoor_sets(treatment, outcome)`,
-#'   `$find_ivs(treatment, outcome, conditioning = character(0))`, and
-#'   `$identify(treatment, outcome)`.
+#'   `$find_ivs(treatment, outcome, conditioning = character(0))`,
+#'   `$identify(treatment, outcome)`, `$directed_adjacency()`, and
+#'   `$endpoint_matrix()`.
 #' @export
 so_causal_graph <- function(directed = NULL, bidirected = NULL, dot = NULL) {
   split_edge_pairs <- function(edges, label) {
@@ -581,30 +611,7 @@ so_causal_graph <- function(directed = NULL, bidirected = NULL, dot = NULL) {
     b_edges$to,
     if (is.null(dot)) NULL else as.character(dot)[1L]
   )
-  structure(
-    list(
-      .handle = handle,
-      nodes = function() handle$nodes(),
-      topological_order = function() handle$topological_order(),
-      is_d_separated = function(x, y, z = character(0)) {
-        handle$is_d_separated(as.character(x), as.character(y), as.character(z))
-      },
-      find_backdoor_sets = function(treatment, outcome) {
-        handle$find_backdoor_sets(as.character(treatment)[1L], as.character(outcome)[1L])
-      },
-      find_frontdoor_sets = function(treatment, outcome) {
-        handle$find_frontdoor_sets(as.character(treatment)[1L], as.character(outcome)[1L])
-      },
-      find_ivs = function(treatment, outcome, conditioning = character(0)) {
-        cond <- if (length(conditioning) == 0L) NULL else as.character(conditioning)
-        handle$find_ivs(as.character(treatment)[1L], as.character(outcome)[1L], cond)
-      },
-      identify = function(treatment, outcome) {
-        handle$identify(as.character(treatment)[1L], as.character(outcome)[1L])
-      }
-    ),
-    class = "so_causal_graph"
-  )
+  wrap_causal_graph_handle(handle)
 }
 
 #' @export
@@ -2118,4 +2125,1639 @@ so_benchmark_confounder <- function(
     as.double(q)[1L],
     as.double(level)[1L]
   )
+}
+
+# ============================================================================
+# Wave B4: Propensity Processing & DoubleML+ / EconML+ Suite
+# ============================================================================
+
+wrap_dml_ext_fit <- function(handle, call, extra_class = NULL, extra_fields = list()) {
+  diag <- handle$diagnostics()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = call,
+        method = diag$method,
+        estimate = diag$estimate,
+        se = diag$se,
+        std_error = diag$std_error,
+        t_stat = diag$t_stat,
+        p_value = diag$p_value,
+        conf_int = diag$conf_int,
+        psi = diag$psi,
+        jacobian = diag$jacobian,
+        unit_contributions = diag$unit_contributions,
+        n_obs = diag$nobs,
+        n_units = diag$n_units,
+        alpha = diag$alpha
+      ),
+      extra_fields
+    ),
+    class = unique(c(extra_class, "so_dml_ext", "so_causal", "so_fit"))
+  )
+}
+
+ensure_real_vec_or_mat <- function(x, name) {
+  if (is.matrix(x)) {
+    return(ensure_real_matrix(x, name))
+  }
+  matrix(ensure_real_vec(x, name), ncol = 1L)
+}
+
+#' Propensity-Score Calibration, Overlap Trimming & Kish ESS Diagnostics
+#'
+#' Calibrates raw propensity estimates (uncalibrated, Isotonic PAVA, or Platt
+#' sigmoid, in-sample or cross-fitted), applies overlap trimming (`"none"`,
+#' `"fixed"`, `"quantile"`, or Crump et al. 2009), clips and optionally applies
+#' Hajek IPW normalization, and computes Kish effective sample sizes (`so-causal`).
+#'
+#' @param e_raw Numeric vector of raw propensity scores in `[0, 1]`.
+#' @param d Binary treatment vector (`0`/`1` or logical).
+#' @param calibration `"none"` (default), `"isotonic"`, or `"platt"`.
+#' @param calibration_cv Logical; fit calibration out-of-fold across CV folds?
+#'   Default `FALSE`.
+#' @param trim Overlap trimming rule: `"none"` (default), `"fixed"`,
+#'   `"quantile"`, or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)` for `"fixed"`
+#'   or `"quantile"` trimming (default `NULL`, which uses `0.05` when required).
+#' @param clip Symmetric propensity clipping margin in `(0, 0.5)` (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `FALSE`.
+#' @param folds Optional list of 1-based integer index vectors specifying custom
+#'   CV folds when `calibration_cv = TRUE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_propensity"` containing `raw`,
+#'   `calibrated`, `processed`, `keep_mask`, `n_kept`, `n_trimmed`, `n_extreme`,
+#'   `trim_bounds`, `ess_treated`, `ess_control`, `ess_ate`, `ess_overlap`,
+#'   `platt_params`, and `summary`.
+#' @export
+so_process_propensity <- function(
+  e_raw,
+  d,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  clip = 0.01,
+  normalize_ipw = FALSE,
+  folds = NULL,
+  seed = 42L
+) {
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  res <- rs_causal_process_propensity(
+    ensure_real_vec(e_raw, "e_raw"),
+    d,
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(trim_threshold, "trim_threshold"),
+    folds
+  )
+  structure(res, class = "so_propensity")
+}
+
+#' @export
+print.so_propensity <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' Logistic Partially Linear Regression DoubleML (DML-LPLR)
+#'
+#' Estimates causal log-odds treatment effects for binary outcomes via Liu, Lin
+#' & Chernozhukov (2021) double cross-fitted Logistic Partially Linear
+#' Regression (`so-causal`).
+#'
+#' @param y Binary outcome vector (`0`/`1` or logical).
+#' @param d Numeric treatment vector of length `n`.
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param ml_m_prob Binary classifier for `P(Y = 1 | D, X)` (default `"logit"`).
+#' @param ml_a Regressor for `E[D | X]` (default `"ridge"`).
+#' @param ml_t Regressor for `E[logit(M(D, X)) | X]` (default `"ridge"`).
+#' @param ml_m Regressor for `D` on `X` (default `"ridge"`).
+#' @param score Orthogonal score: `"nuisance_space"` (default) or `"instrument"`.
+#' @param n_folds Outer cross-fitting folds (default `5L`).
+#' @param n_folds_inner Inner cross-fitting folds (default `5L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_lplr <- function(
+  y,
+  d,
+  x,
+  ml_m_prob = "logit",
+  ml_a = "ridge",
+  ml_t = "ridge",
+  ml_m = "ridge",
+  score = c("nuisance_space", "instrument"),
+  n_folds = 5L,
+  n_folds_inner = 5L,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  score <- match.arg(score)
+  handle <- DmlExtHandle$fit_dml_lplr(
+    y,
+    ensure_real_vec(d, "d"),
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_chr(ml_m_prob, "ml_m_prob"),
+    ensure_scalar_chr(ml_a, "ml_a"),
+    ensure_scalar_chr(ml_t, "ml_t"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    score,
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_int(n_folds_inner, "n_folds_inner"),
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    clusters
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Panel Partially Linear Regression DoubleML (DML-PLPR)
+#'
+#' Estimates panel causal effects via Clarke & Polselli (2025) Panel Partially
+#' Linear Regression with unit-clustered cross-fitting and standard errors
+#' (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Numeric treatment vector or matrix (`n x p_d`).
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param unit_ids Unit identifier vector of length `n`.
+#' @param time_ids Integer-valued time period vector of length `n`.
+#' @param ml_l Outcome nuisance regressor (default `"ridge"`).
+#' @param ml_m Treatment nuisance regressor (default `"ridge"`).
+#' @param transform Panel transformation: `"within"` (default), `"first_diff"`,
+#'   `"cre_mundlak"`, or `"cre_normal"`.
+#' @param score Orthogonal PLR score: `"partialling_out"` (default) or
+#'   `"iv_type"`.
+#' @param n_folds Unit-grouped cross-fitting folds (default `5L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_plpr <- function(
+  y,
+  d,
+  x,
+  unit_ids,
+  time_ids,
+  ml_l = "ridge",
+  ml_m = "ridge",
+  transform = c("within", "first_diff", "cre_mundlak", "cre_normal"),
+  score = c("partialling_out", "iv_type"),
+  n_folds = 5L,
+  level = 0.95,
+  seed = 42L
+) {
+  transform <- match.arg(transform)
+  score <- match.arg(score)
+  handle <- DmlExtHandle$fit_dml_plpr(
+    ensure_real_vec(y, "y"),
+    ensure_real_vec_or_mat(d, "d"),
+    ensure_real_matrix(x, "x"),
+    unit_ids,
+    time_ids,
+    ensure_scalar_chr(ml_l, "ml_l"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    transform,
+    score,
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed")
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Potential Quantile DoubleML (DML-PQ)
+#'
+#' Estimates a potential outcome quantile `Q_tau(Y(d))` via DoubleML with
+#' propensity processing and weighted Silverman Gaussian KDE Jacobian
+#' (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Binary treatment vector (`0`/`1` or logical).
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param quantile Target quantile `tau` in `(0, 1)` (default `0.5`).
+#' @param treatment_level Target binary arm (`0L` or `1L`, default `1L`).
+#' @param ml_g Outcome CDF classifier (default `"logit"`).
+#' @param ml_m Propensity classifier (default `"logit"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_pq <- function(
+  y,
+  d,
+  x,
+  quantile = 0.5,
+  treatment_level = 1L,
+  ml_g = "logit",
+  ml_m = "logit",
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  handle <- DmlExtHandle$fit_dml_pq(
+    ensure_real_vec(y, "y"),
+    d,
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_real(quantile, "quantile"),
+    ensure_scalar_int(treatment_level, "treatment_level"),
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(trim_threshold, "trim_threshold"),
+    clusters
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Local Potential Quantile (IV) DoubleML (DML-LPQ)
+#'
+#' Estimates complier potential outcome quantiles under a binary instrument `z`
+#' via DoubleML Local Potential Quantiles (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Binary endogenous treatment vector (`0`/`1` or logical).
+#' @param z Binary instrument vector (`0`/`1` or logical).
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param quantile Target quantile `tau` in `(0, 1)` (default `0.5`).
+#' @param treatment_level Target binary arm (`0L` or `1L`, default `1L`).
+#' @param ml_g Joint outcome-treatment indicator classifier (default `"logit"`).
+#' @param ml_m_z Instrument propensity classifier (default `"logit"`).
+#' @param ml_m_d Treatment compliance classifier (default `"logit"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_lpq <- function(
+  y,
+  d,
+  z,
+  x,
+  quantile = 0.5,
+  treatment_level = 1L,
+  ml_g = "logit",
+  ml_m_z = "logit",
+  ml_m_d = "logit",
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  handle <- DmlExtHandle$fit_dml_lpq(
+    ensure_real_vec(y, "y"),
+    d,
+    z,
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_real(quantile, "quantile"),
+    ensure_scalar_int(treatment_level, "treatment_level"),
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m_z, "ml_m_z"),
+    ensure_scalar_chr(ml_m_d, "ml_m_d"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(trim_threshold, "trim_threshold"),
+    clusters
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Conditional Value-at-Risk DoubleML (DML-CVaR)
+#'
+#' Estimates potential outcome Conditional Value-at-Risk
+#' `CVaR_tau(Y(d)) = E[Y(d) | Y(d) >= Q_tau(Y(d))]` via Rockafellar-Uryasev
+#' orthogonal scoring (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Binary treatment vector (`0`/`1` or logical).
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param quantile Target tail quantile `tau` in `(0, 1)` (default `0.5`).
+#' @param treatment_level Target binary arm (`0L` or `1L`, default `1L`).
+#' @param ml_g Outcome tail regressor (default `"ridge"`).
+#' @param ml_m Propensity classifier (default `"logit"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_cvar <- function(
+  y,
+  d,
+  x,
+  quantile = 0.5,
+  treatment_level = 1L,
+  ml_g = "ridge",
+  ml_m = "logit",
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  handle <- DmlExtHandle$fit_dml_cvar(
+    ensure_real_vec(y, "y"),
+    d,
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_real(quantile, "quantile"),
+    ensure_scalar_int(treatment_level, "treatment_level"),
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(trim_threshold, "trim_threshold"),
+    clusters
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Quantile / Local Quantile / CVaR Treatment Effects DoubleML (DML-QTE)
+#'
+#' Estimates synchronized Quantile Treatment Effects across multiple quantiles
+#' on shared cross-fitting folds with exact joint covariance (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Binary treatment vector (`0`/`1` or logical).
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param quantiles Numeric vector of target quantiles in `(0, 1)` (default
+#'   `c(0.25, 0.5, 0.75)`).
+#' @param method Underlying estimator: `"pq"` (default), `"lpq"`, or `"cvar"`.
+#' @param z Optional binary instrument vector (required when `method = "lpq"`).
+#' @param ml_g Outcome nuisance learner (defaults to `"logit"` for `"pq"`/`"lpq"`,
+#'   or `"ridge"` for `"cvar"`).
+#' @param ml_m Propensity (or instrument propensity for `"lpq"`) classifier
+#'   (default `"logit"`).
+#' @param ml_m_d Treatment compliance classifier for `method = "lpq"` (default
+#'   `"logit"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_qte <- function(
+  y,
+  d,
+  x,
+  quantiles = c(0.25, 0.5, 0.75),
+  method = c("pq", "lpq", "cvar"),
+  z = NULL,
+  ml_g = NULL,
+  ml_m = "logit",
+  ml_m_d = "logit",
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  method <- match.arg(method)
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  if (is.null(ml_g)) {
+    ml_g <- if (identical(method, "cvar")) "ridge" else "logit"
+  }
+  handle <- DmlExtHandle$fit_dml_qte(
+    ensure_real_vec(y, "y"),
+    d,
+    ensure_real_matrix(x, "x"),
+    ensure_real_vec(quantiles, "quantiles"),
+    method,
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    ensure_scalar_chr(ml_m_d, "ml_m_d"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    z,
+    as_opt_real(trim_threshold, "trim_threshold"),
+    clusters
+  )
+  wrap_dml_ext_fit(handle, match.call())
+}
+
+#' Multi-Valued Discrete Average Potential Outcomes DoubleML (DML-APOS)
+#'
+#' Estimates joint Average Potential Outcomes across discrete treatment levels
+#' on shared stratified folds with propensity processing and exact pairwise
+#' causal contrasts (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param d Non-negative integer vector of discrete treatment arms.
+#' @param x Numeric confounder matrix (`n x p`).
+#' @param levels Optional integer vector of treatment levels to evaluate
+#'   (defaults to sorted unique levels of `d`).
+#' @param ml_g Outcome nuisance regressor (default `"ridge"`).
+#' @param ml_m Treatment propensity classifier (default `"logit"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_dml_apos", "so_dml_ext", "so_causal", "so_fit")`
+#'   with `$levels` and `$causal_contrast(ref_level)`.
+#' @export
+so_dml_apos <- function(
+  y,
+  d,
+  x,
+  levels = NULL,
+  ml_g = "ridge",
+  ml_m = "logit",
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  handle <- DmlAposHandle$fit(
+    ensure_real_vec(y, "y"),
+    d,
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    levels,
+    as_opt_real(trim_threshold, "trim_threshold"),
+    clusters
+  )
+  wrap_dml_ext_fit(
+    handle,
+    match.call(),
+    extra_class = "so_dml_apos",
+    extra_fields = list(
+      levels = handle$levels(),
+      causal_contrast = function(ref_level) {
+        c_handle <- handle$causal_contrast(ensure_scalar_int(ref_level, "ref_level"))
+        wrap_dml_ext_fit(c_handle, match.call())
+      }
+    )
+  )
+}
+
+#' Causal Contrasts from a Fitted Multi-Valued DML-APOS Model
+#'
+#' Computes pairwise causal contrasts `theta(d_k) - theta(ref_level)` for all
+#' treatment levels `d_k != ref_level` using exact paired unit contributions.
+#'
+#' @param object An `"so_dml_apos"` object returned by [so_dml_apos()].
+#' @param ref_level Non-negative integer reference treatment level present in
+#'   `object$levels`.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_apos_contrast <- function(object, ref_level) {
+  if (!inherits(object, "so_dml_apos")) {
+    stop("`object` must be an object of class `so_dml_apos`.", call. = FALSE)
+  }
+  c_handle <- object$.handle$causal_contrast(ensure_scalar_int(ref_level, "ref_level"))
+  wrap_dml_ext_fit(c_handle, match.call())
+}
+
+#' Staggered Multi-Period Difference-in-Differences DoubleML (DML-DID-Multi)
+#'
+#' Estimates cohort-time `ATT(g, t)` cells on a balanced panel with propensity
+#' processing and supports event-study, group, and calendar-time aggregations
+#' (`so-causal`).
+#'
+#' @param y Numeric balanced panel outcome matrix (`n_units x n_periods`).
+#' @param time_periods Strictly increasing integer-valued vector of length
+#'   `n_periods`.
+#' @param cohorts Integer-valued vector of length `n_units` giving each unit's
+#'   first treatment period (`NA` or `Inf` for never-treated units).
+#' @param x Numeric pre-treatment covariate matrix (`n_units x p`).
+#' @param ml_g Outcome-change nuisance regressor (default `"ridge"`).
+#' @param ml_m Cohort propensity classifier (default `"logit"`).
+#' @param control_group `"never_treated"` (default) or `"not_yet_treated"`.
+#' @param pre_period_mode `"standard"` (default), `"universal"`, or `"all"`.
+#' @param score `"observational"` (default) or `"experimental"`.
+#' @param anticipation Non-negative anticipation horizon (default `0L`).
+#' @param n_folds Cross-fitting folds per cell (default `5L`).
+#' @param clip Propensity clipping floor (default `0.01`).
+#' @param normalize_ipw Logical; apply Hajek IPW normalization? Default `TRUE`.
+#' @param calibration Propensity calibration: `"none"` (default), `"isotonic"`,
+#'   or `"platt"`.
+#' @param calibration_cv Logical; use out-of-fold calibration? Default `FALSE`.
+#' @param trim Overlap trimming: `"none"` (default), `"fixed"`, `"quantile"`,
+#'   or `"crump"`.
+#' @param trim_threshold Optional trimming threshold in `(0, 0.5)`.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_dml_did_multi", "so_dml_ext", "so_causal", "so_fit")`
+#'   with `$cells` (`data.frame`) and aggregation methods
+#'   `$aggregate_event_study()`, `$aggregate_group()`, and
+#'   `$aggregate_calendar()`.
+#' @export
+so_dml_did_multi <- function(
+  y,
+  time_periods,
+  cohorts,
+  x,
+  ml_g = "ridge",
+  ml_m = "logit",
+  control_group = c("never_treated", "not_yet_treated"),
+  pre_period_mode = c("standard", "universal", "all"),
+  score = c("observational", "experimental"),
+  anticipation = 0L,
+  n_folds = 5L,
+  clip = 0.01,
+  normalize_ipw = TRUE,
+  calibration = c("none", "isotonic", "platt"),
+  calibration_cv = FALSE,
+  trim = c("none", "fixed", "quantile", "crump"),
+  trim_threshold = NULL,
+  level = 0.95,
+  seed = 42L
+) {
+  control_group <- match.arg(control_group)
+  pre_period_mode <- match.arg(pre_period_mode)
+  score <- match.arg(score)
+  calibration <- match.arg(calibration)
+  trim <- match.arg(trim)
+  handle <- DmlDidMultiHandle$fit(
+    ensure_real_matrix(y, "y"),
+    time_periods,
+    cohorts,
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_chr(ml_g, "ml_g"),
+    ensure_scalar_chr(ml_m, "ml_m"),
+    control_group,
+    pre_period_mode,
+    score,
+    ensure_scalar_int(anticipation, "anticipation"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(clip, "clip"),
+    ensure_scalar_bool(normalize_ipw, "normalize_ipw"),
+    calibration,
+    ensure_scalar_bool(calibration_cv, "calibration_cv"),
+    trim,
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(trim_threshold, "trim_threshold")
+  )
+  cells_df <- as.data.frame(handle$cells())
+  wrap_dml_ext_fit(
+    handle,
+    match.call(),
+    extra_class = "so_dml_did_multi",
+    extra_fields = list(
+      cells = cells_df,
+      aggregate_event_study = function() {
+        wrap_dml_ext_fit(handle$aggregate_event_study(), match.call())
+      },
+      aggregate_group = function() {
+        wrap_dml_ext_fit(handle$aggregate_group(), match.call())
+      },
+      aggregate_calendar = function() {
+        wrap_dml_ext_fit(handle$aggregate_calendar(), match.call())
+      }
+    )
+  )
+}
+
+#' Aggregate Staggered Multi-Period DML-DID Estimates
+#'
+#' Aggregates cohort-time `ATT(g, t)` cells from [so_dml_did_multi()] by
+#' relative event time (`"event_study"`), treated cohort (`"group"`), or
+#' calendar period (`"calendar"`).
+#'
+#' @param object An `"so_dml_did_multi"` object returned by [so_dml_did_multi()].
+#' @param type Aggregation scheme: `"event_study"` (default), `"group"`, or
+#'   `"calendar"`.
+#' @returns An S3 object of class `c("so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dml_did_multi_aggregate <- function(
+  object,
+  type = c("event_study", "group", "calendar")
+) {
+  if (!inherits(object, "so_dml_did_multi")) {
+    stop("`object` must be an object of class `so_dml_did_multi`.", call. = FALSE)
+  }
+  type <- match.arg(type)
+  agg_handle <- switch(
+    type,
+    event_study = object$.handle$aggregate_event_study(),
+    group = object$.handle$aggregate_group(),
+    calendar = object$.handle$aggregate_calendar()
+  )
+  wrap_dml_ext_fit(agg_handle, match.call())
+}
+
+#' Orthogonal Instrumental Variable CATE Estimator (OrthoIV)
+#'
+#' Estimates heterogeneous treatment effects under endogeneity via direct
+#' orthogonalization or optimal instrument projection (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param treat Numeric endogenous treatment vector or matrix (`n x d_t`).
+#' @param z Numeric instrument vector or matrix (`n x d_z`, `d_z >= d_t`).
+#' @param x_het Numeric effect-modifier matrix (`n x p_x`).
+#' @param w_ctrl Optional numeric confounder matrix (`n x p_w`).
+#' @param ml_y Outcome nuisance regressor (default `"ridge"`).
+#' @param ml_t Treatment nuisance regressor (default `"ridge"`).
+#' @param ml_z Instrument nuisance regressor (default `"ridge"`).
+#' @param projection Logical; use optimal instrument projection? Default `FALSE`.
+#' @param fit_intercept Logical; include CATE intercept? Default `TRUE`.
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @param clusters Optional cluster identifier vector.
+#' @returns An S3 object of class `c("so_ortho_iv", "so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_ortho_iv <- function(
+  y,
+  treat,
+  z,
+  x_het,
+  w_ctrl = NULL,
+  ml_y = "ridge",
+  ml_t = "ridge",
+  ml_z = "ridge",
+  projection = FALSE,
+  fit_intercept = TRUE,
+  n_folds = 5L,
+  level = 0.95,
+  seed = 42L,
+  clusters = NULL
+) {
+  handle <- OrthoIvHandle$fit(
+    ensure_real_vec(y, "y"),
+    ensure_real_vec_or_mat(treat, "treat"),
+    ensure_real_vec_or_mat(z, "z"),
+    ensure_real_matrix(x_het, "x_het"),
+    ensure_scalar_chr(ml_y, "ml_y"),
+    ensure_scalar_chr(ml_t, "ml_t"),
+    ensure_scalar_chr(ml_z, "ml_z"),
+    ensure_scalar_bool(projection, "projection"),
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed"),
+    if (is.null(w_ctrl)) NULL else ensure_real_matrix(w_ctrl, "w_ctrl"),
+    clusters
+  )
+  meta <- handle$meta()
+  wrap_dml_ext_fit(
+    handle,
+    match.call(),
+    extra_class = "so_ortho_iv",
+    extra_fields = meta
+  )
+}
+
+#' @export
+predict.so_ortho_iv <- function(object, newdata, ...) {
+  if (missing(newdata) || is.null(newdata)) {
+    stop("`newdata` matrix is required for `predict()` on `so_ortho_iv`.", call. = FALSE)
+  }
+  object$.handle$effect(ensure_real_matrix(newdata, "newdata"))
+}
+
+#' Dynamic DoubleML Multi-Period Sequential Orthogonalization
+#'
+#' Estimates dynamic multi-period causal treatment effects across `T` periods
+#' via Lewis & Syrgkanis (2021) sequential orthogonalization (`so-causal`).
+#'
+#' @param y_final Numeric terminal outcome vector of length `n_units`.
+#' @param t_seq List of `T` numeric vectors or matrices (`n_units x d_t`), one
+#'   per period.
+#' @param x_seq List of `T` numeric vectors or matrices (`n_units x p_t`), one
+#'   per period.
+#' @param ml_y Outcome nuisance regressor (default `"ridge"`).
+#' @param ml_t Treatment nuisance regressor (default `"ridge"`).
+#' @param fit_intercept Logical; include intercept in initial-state features?
+#'   Default `TRUE`.
+#' @param n_folds Unit-grouped cross-fitting folds (default `5L`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_dynamic_dml", "so_dml_ext", "so_causal", "so_fit")`.
+#' @export
+so_dynamic_dml <- function(
+  y_final,
+  t_seq,
+  x_seq,
+  ml_y = "ridge",
+  ml_t = "ridge",
+  fit_intercept = TRUE,
+  n_folds = 5L,
+  level = 0.95,
+  seed = 42L
+) {
+  if (!is.list(t_seq) || length(t_seq) == 0L) {
+    stop("`t_seq` must be a non-empty list of numeric vectors or matrices.", call. = FALSE)
+  }
+  if (!is.list(x_seq) || length(x_seq) == 0L) {
+    stop("`x_seq` must be a non-empty list of numeric vectors or matrices.", call. = FALSE)
+  }
+  t_list <- lapply(seq_along(t_seq), function(k) {
+    ensure_real_vec_or_mat(t_seq[[k]], sprintf("t_seq[[%d]]", k))
+  })
+  x_list <- lapply(seq_along(x_seq), function(k) {
+    ensure_real_vec_or_mat(x_seq[[k]], sprintf("x_seq[[%d]]", k))
+  })
+  handle <- DynamicDmlHandle$fit(
+    ensure_real_vec(y_final, "y_final"),
+    t_list,
+    x_list,
+    ensure_scalar_chr(ml_y, "ml_y"),
+    ensure_scalar_chr(ml_t, "ml_t"),
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_real(level, "level"),
+    ensure_scalar_int(seed, "seed")
+  )
+  meta <- handle$meta()
+  wrap_dml_ext_fit(
+    handle,
+    match.call(),
+    extra_class = "so_dynamic_dml",
+    extra_fields = meta
+  )
+}
+
+#' @export
+predict.so_dynamic_dml <- function(object, newdata, period = 1L, ...) {
+  if (missing(newdata) || is.null(newdata)) {
+    stop("`newdata` matrix is required for `predict()` on `so_dynamic_dml`.", call. = FALSE)
+  }
+  object$.handle$period_effect(
+    ensure_scalar_int(period, "period"),
+    ensure_real_matrix(newdata, "newdata")
+  )
+}
+
+#' Nie & Wager (2021) R-Loss CATE Validation Scorer & Ensembler (RScorer)
+#'
+#' Evaluates candidate CATE prediction vectors/matrices using cross-fitted
+#' R-loss (`R_m = 1 - L_m / L_base`), exact standard errors, paired model
+#' difference SEs, and softmax ensemble weights (`so-causal`).
+#'
+#' @param y Numeric outcome vector of length `n`.
+#' @param treat Numeric treatment vector or matrix (`n x d_t`).
+#' @param x Numeric covariate matrix (`n x p`).
+#' @param candidate_cates Named or unnamed list of candidate CATE numeric
+#'   vectors or `(n x d_t)` matrices (or a single numeric vector/matrix).
+#' @param names Optional character vector of candidate model names.
+#' @param ml_y Outcome nuisance regressor (default `"ridge"`).
+#' @param ml_t Treatment nuisance regressor (default `"ridge"`).
+#' @param n_folds Cross-fitting folds (default `5L`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_r_scorer"` with `$scores`, `$losses`,
+#'   `$std_errors`, `$baseline_loss`, `$baseline_tau`, `$best_index` (1-based),
+#'   `$best_model`, `$paired_diff_se(m1, m2)`, and `$softmax_weights(eta = 1.0)`.
+#' @export
+so_r_scorer <- function(
+  y,
+  treat,
+  x,
+  candidate_cates,
+  names = NULL,
+  ml_y = "ridge",
+  ml_t = "ridge",
+  n_folds = 5L,
+  seed = 42L
+) {
+  cand_raw <- if (is.list(candidate_cates)) candidate_cates else list(candidate_cates)
+  if (length(cand_raw) == 0L) {
+    stop("`candidate_cates` must contain at least one candidate CATE array.", call. = FALSE)
+  }
+  cand_list <- lapply(seq_along(cand_raw), function(k) {
+    ensure_real_vec_or_mat(cand_raw[[k]], sprintf("candidate_cates[[%d]]", k))
+  })
+  if (!is.null(names(cand_raw))) {
+    names(cand_list) <- names(cand_raw)
+  }
+  handle <- RScorerHandle$score(
+    ensure_real_vec(y, "y"),
+    ensure_real_vec_or_mat(treat, "treat"),
+    ensure_real_matrix(x, "x"),
+    cand_list,
+    ensure_scalar_chr(ml_y, "ml_y"),
+    ensure_scalar_chr(ml_t, "ml_t"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(names, "names")
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        paired_diff_se = function(m1, m2) {
+          handle$paired_diff_se(
+            ensure_scalar_int(m1, "m1"),
+            ensure_scalar_int(m2, "m2")
+          )
+        },
+        softmax_weights = function(eta = 1.0) {
+          handle$softmax_weights(ensure_scalar_real(eta, "eta"))
+        }
+      ),
+      d
+    ),
+    class = "so_r_scorer"
+  )
+}
+
+#' @export
+print.so_r_scorer <- function(x, ...) {
+  cat(x$.handle$summary_text(), "\n", sep = "")
+  invisible(x)
+}
+
+# ============================================================================
+# Wave C3: Causal Discovery (CI Tests, PC, FCI, GES, DirectLiNGAM, DAGMA)
+# ============================================================================
+
+wrap_discovery_result <- function(handle, call) {
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = call,
+        to_causal_graph = function() {
+          wrap_causal_graph_handle(handle$to_causal_graph())
+        }
+      ),
+      d
+    ),
+    class = "so_discovery"
+  )
+}
+
+#' @export
+print.so_discovery <- function(x, ...) {
+  cat(x$.handle$summary_text(), "\n", sep = "")
+  invisible(x)
+}
+
+resolve_discovery_node_names <- function(x, node_names) {
+  if (!is.null(node_names)) {
+    return(as_opt_chr_vec(node_names, "node_names"))
+  }
+  cn <- colnames(x)
+  if (!is.null(cn) && !anyNA(cn) && all(nzchar(cn))) {
+    return(cn)
+  }
+  NULL
+}
+
+coerce_endpoint_matrix <- function(obj, name) {
+  if (inherits(obj, "so_discovery")) {
+    return(obj$adjacency)
+  }
+  if (inherits(obj, "so_causal_graph")) {
+    return(obj$.handle$endpoint_matrix())
+  }
+  if (!is.matrix(obj) || nrow(obj) != ncol(obj) || nrow(obj) == 0L) {
+    stop(
+      sprintf(
+        "`%s` must be an `so_discovery`, `so_causal_graph`, or non-empty square adjacency matrix.",
+        name
+      ),
+      call. = FALSE
+    )
+  }
+  if (anyNA(obj)) {
+    stop(sprintf("`%s` must not contain NA values.", name), call. = FALSE)
+  }
+  if (is.numeric(obj)) {
+    if (any(!is.finite(obj))) {
+      stop(sprintf("`%s` must contain finite entries.", name), call. = FALSE)
+    }
+    bin <- obj != 0
+  } else if (is.logical(obj)) {
+    bin <- obj
+  } else {
+    stop(sprintf("`%s` must be a logical or numeric square matrix.", name), call. = FALSE)
+  }
+  d <- nrow(bin)
+  ep <- matrix(0L, nrow = d, ncol = d)
+  if (d >= 2L) {
+    for (i in seq_len(d - 1L)) {
+      for (j in seq.int(i + 1L, d)) {
+        ij <- isTRUE(bin[i, j])
+        ji <- isTRUE(bin[j, i])
+        if (ij && !ji) {
+          ep[i, j] <- 2L
+          ep[j, i] <- 1L
+        } else if (!ij && ji) {
+          ep[j, i] <- 2L
+          ep[i, j] <- 1L
+        } else if (ij && ji) {
+          ep[i, j] <- 1L
+          ep[j, i] <- 1L
+        }
+      }
+    }
+  }
+  ep
+}
+
+#' Conditional Independence Test (`FisherZ`, `Gsq`, `Kci`, `Rcit`)
+#'
+#' Tests conditional independence `X_a _|_ X_b | X_cond` on data matrix `x`
+#' using Fisher-z partial correlation, discrete G^2 likelihood ratio, Kernel CI
+#' (Zhang et al. 2011), or Randomized CI (Strobl et al. 2019) (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param a 1-based column index of the first variable.
+#' @param b 1-based column index of the second variable.
+#' @param cond Optional integer vector of 1-based conditioning column indices.
+#' @param test Test kind: `"fisher_z"` (default), `"gsq"`, `"kci"`, or `"rcit"`.
+#' @param gamma Optional RBF precision `gamma` for `test = "kci"`.
+#' @param num_f Number of random Fourier features for `test = "rcit"` (default
+#'   `25L`).
+#' @param seed Deterministic RNG seed for `test = "rcit"` (default `42L`).
+#' @returns A named list with `statistic`, `p_value`, and `df`.
+#' @export
+so_ci_test <- function(
+  x,
+  a,
+  b,
+  cond = NULL,
+  test = c("fisher_z", "gsq", "kci", "rcit"),
+  gamma = NULL,
+  num_f = 25L,
+  seed = 42L
+) {
+  test <- match.arg(test)
+  cond_arg <- if (is.null(cond) || length(cond) == 0L) NULL else ensure_int_vec(cond, "cond")
+  rs_causal_ci_test(
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_int(a, "a"),
+    ensure_scalar_int(b, "b"),
+    test,
+    ensure_scalar_int(num_f, "num_f"),
+    ensure_scalar_int(seed, "seed"),
+    cond_arg,
+    as_opt_real(gamma, "gamma")
+  )
+}
+
+#' Order-Independent Stable-PC Causal Discovery (CPDAG)
+#'
+#' Discovers a Completed Partially Directed Acyclic Graph (CPDAG) via Stable-PC
+#' skeleton discovery and Meek R1-R4 orientation rules (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param node_names Optional character vector of variable names (defaults to
+#'   `colnames(x)` if present).
+#' @param ci_test Conditional independence test: `"fisher_z"` (default),
+#'   `"gsq"`, `"kci"`, or `"rcit"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param max_cond_set Optional maximum conditioning set size.
+#' @param standardize_inputs Logical; z-score columns before discovery? Default
+#'   `FALSE`.
+#' @param gamma Optional RBF precision for `ci_test = "kci"`.
+#' @param num_f Number of random Fourier features for `ci_test = "rcit"`
+#'   (default `25L`).
+#' @param seed Deterministic RNG seed for `ci_test = "rcit"` (default `42L`).
+#' @returns An S3 object of class `"so_discovery"`.
+#' @export
+so_discover_pc <- function(
+  x,
+  node_names = NULL,
+  ci_test = c("fisher_z", "gsq", "kci", "rcit"),
+  alpha = 0.05,
+  max_cond_set = NULL,
+  standardize_inputs = FALSE,
+  gamma = NULL,
+  num_f = 25L,
+  seed = 42L
+) {
+  ci_test <- match.arg(ci_test)
+  x_mat <- ensure_real_matrix(x, "x")
+  handle <- DiscoveryResultHandle$fit_pc(
+    x_mat,
+    ci_test,
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_bool(standardize_inputs, "standardize_inputs"),
+    ensure_scalar_int(num_f, "num_f"),
+    ensure_scalar_int(seed, "seed"),
+    resolve_discovery_node_names(x_mat, node_names),
+    as_opt_int(max_cond_set, "max_cond_set"),
+    as_opt_real(gamma, "gamma")
+  )
+  wrap_discovery_result(handle, match.call())
+}
+
+#' Fast Causal Inference (FCI) Discovery (PAG)
+#'
+#' Discovers a Partial Ancestral Graph (PAG) allowing latent confounders via
+#' Possible-D-Sep pruning and Zhang (2008) R0-R10 orientation rules
+#' (`so-causal`).
+#'
+#' @inheritParams so_discover_pc
+#' @param max_cond_set Optional maximum conditioning set size (default `3L`).
+#' @returns An S3 object of class `"so_discovery"`.
+#' @export
+so_discover_fci <- function(
+  x,
+  node_names = NULL,
+  ci_test = c("fisher_z", "gsq", "kci", "rcit"),
+  alpha = 0.05,
+  max_cond_set = 3L,
+  standardize_inputs = FALSE,
+  gamma = NULL,
+  num_f = 25L,
+  seed = 42L
+) {
+  ci_test <- match.arg(ci_test)
+  x_mat <- ensure_real_matrix(x, "x")
+  handle <- DiscoveryResultHandle$fit_fci(
+    x_mat,
+    ci_test,
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_bool(standardize_inputs, "standardize_inputs"),
+    ensure_scalar_int(num_f, "num_f"),
+    ensure_scalar_int(seed, "seed"),
+    resolve_discovery_node_names(x_mat, node_names),
+    as_opt_int(max_cond_set, "max_cond_set"),
+    as_opt_real(gamma, "gamma")
+  )
+  wrap_discovery_result(handle, match.call())
+}
+
+#' Greedy Equivalence Search (GES) Causal Discovery (CPDAG)
+#'
+#' Discovers a Markov equivalence class CPDAG via Chickering (2002) forward and
+#' backward Greedy Equivalence Search with Gaussian BIC or discrete BDeu score
+#' (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param node_names Optional character vector of variable names.
+#' @param score Local decomposable score: `"bic"` (default) or `"bdeu"`.
+#' @param penalty_discount BIC penalty multiplier `> 0` (default `0.5`).
+#' @param ess BDeu equivalent sample size `> 0` (default `10.0`).
+#' @param max_parents Optional maximum parent set size per node.
+#' @param standardize_inputs Logical; z-score columns before discovery? Default
+#'   `FALSE`.
+#' @returns An S3 object of class `"so_discovery"`.
+#' @export
+so_discover_ges <- function(
+  x,
+  node_names = NULL,
+  score = c("bic", "bdeu"),
+  penalty_discount = 0.5,
+  ess = 10.0,
+  max_parents = NULL,
+  standardize_inputs = FALSE
+) {
+  score <- match.arg(score)
+  x_mat <- ensure_real_matrix(x, "x")
+  handle <- DiscoveryResultHandle$fit_ges(
+    x_mat,
+    score,
+    ensure_scalar_real(penalty_discount, "penalty_discount"),
+    ensure_scalar_real(ess, "ess"),
+    ensure_scalar_bool(standardize_inputs, "standardize_inputs"),
+    resolve_discovery_node_names(x_mat, node_names),
+    as_opt_int(max_parents, "max_parents")
+  )
+  wrap_discovery_result(handle, match.call())
+}
+
+#' DirectLiNGAM Linear Non-Gaussian Causal Discovery (DAG)
+#'
+#' Discovers a fully oriented weighted DAG via Shimizu et al. (2011) and
+#' Hyvarinen-Smith (2013) pairwise likelihood causal ordering with BIC-selected
+#' Adaptive Lasso pruning (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param node_names Optional character vector of variable names.
+#' @param weight_threshold Edge-weight pruning threshold (default `1e-4`).
+#' @param n_lambdas Number of Adaptive Lasso penalty grid points (default `25L`).
+#' @param standardize_inputs Logical; standardize columns prior to final weight
+#'   estimation? Default `FALSE`.
+#' @returns An S3 object of class `"so_discovery"` with `$weights` and 1-based
+#'   `$causal_order`.
+#' @export
+so_discover_direct_lingam <- function(
+  x,
+  node_names = NULL,
+  weight_threshold = 1e-4,
+  n_lambdas = 25L,
+  standardize_inputs = FALSE
+) {
+  x_mat <- ensure_real_matrix(x, "x")
+  handle <- DiscoveryResultHandle$fit_direct_lingam(
+    x_mat,
+    ensure_scalar_real(weight_threshold, "weight_threshold"),
+    ensure_scalar_int(n_lambdas, "n_lambdas"),
+    ensure_scalar_bool(standardize_inputs, "standardize_inputs"),
+    resolve_discovery_node_names(x_mat, node_names)
+  )
+  wrap_discovery_result(handle, match.call())
+}
+
+#' DAGMA Continuous Log-Det Acyclicity Causal Discovery (DAG)
+#'
+#' Discovers a weighted DAG via Bello et al. (2022) DAGMA central-path log-det
+#' acyclicity optimization (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param node_names Optional character vector of variable names.
+#' @param lambda1 L1 sparsity penalty `>= 0` (default `0.02`).
+#' @param w_threshold Post-optimization edge-weight threshold (default `0.3`).
+#' @param s_schedule Optional numeric vector of log-det domain parameters.
+#' @param mu_schedule Optional numeric vector of central-path multipliers.
+#' @param max_iter_per_stage Maximum L-BFGS-B iterations per stage (default
+#'   `300L`).
+#' @param standardize_inputs Logical; z-score columns before discovery? Default
+#'   `FALSE`.
+#' @returns An S3 object of class `"so_discovery"` with `$weights`.
+#' @export
+so_discover_dagma <- function(
+  x,
+  node_names = NULL,
+  lambda1 = 0.02,
+  w_threshold = 0.3,
+  s_schedule = NULL,
+  mu_schedule = NULL,
+  max_iter_per_stage = 300L,
+  standardize_inputs = FALSE
+) {
+  x_mat <- ensure_real_matrix(x, "x")
+  handle <- DiscoveryResultHandle$fit_dagma(
+    x_mat,
+    ensure_scalar_real(lambda1, "lambda1"),
+    ensure_scalar_real(w_threshold, "w_threshold"),
+    ensure_scalar_int(max_iter_per_stage, "max_iter_per_stage"),
+    ensure_scalar_bool(standardize_inputs, "standardize_inputs"),
+    resolve_discovery_node_names(x_mat, node_names),
+    if (is.null(s_schedule)) NULL else ensure_real_vec(s_schedule, "s_schedule"),
+    if (is.null(mu_schedule)) NULL else ensure_real_vec(mu_schedule, "mu_schedule")
+  )
+  wrap_discovery_result(handle, match.call())
+}
+
+#' Reisach et al. (2021) Varsortability Diagnostic
+#'
+#' Computes the varsortability score in `[0, 1]` measuring variance ordering
+#' along directed causal paths (`so-causal`).
+#'
+#' @param x Numeric data matrix (`n x d`).
+#' @param directed_adj An `"so_discovery"`, `"so_causal_graph"`, or square
+#'   `(d x d)` logical/numeric directed adjacency matrix (`A[i, j] != 0` iff
+#'   `i -> j`).
+#' @returns Numeric scalar varsortability in `[0, 1]`.
+#' @export
+so_varsortability <- function(x, directed_adj) {
+  adj_arg <- if (inherits(directed_adj, "so_discovery")) {
+    directed_adj$directed_adjacency
+  } else if (inherits(directed_adj, "so_causal_graph")) {
+    directed_adj$.handle$directed_adjacency()
+  } else {
+    directed_adj
+  }
+  rs_causal_varsortability(ensure_real_matrix(x, "x"), adj_arg)
+}
+
+#' Structural Hamming Distance (SHD) Between Causal Graphs
+#'
+#' Counts unordered vertex pairs whose endpoint pair differs between two graphs
+#' (`so-causal`).
+#'
+#' @param est Estimated graph (`"so_discovery"`, `"so_causal_graph"`, or square
+#'   adjacency matrix).
+#' @param truth Ground-truth graph (`"so_discovery"`, `"so_causal_graph"`, or
+#'   square adjacency matrix).
+#' @returns Non-negative integer Structural Hamming Distance.
+#' @export
+so_structural_hamming_distance <- function(est, truth) {
+  rs_causal_structural_hamming_distance(
+    coerce_endpoint_matrix(est, "est"),
+    coerce_endpoint_matrix(truth, "truth")
+  )
+}
+
+#' Undirected Skeleton F1 Score Between Causal Graphs
+#'
+#' Computes the F1 score over undirected adjacencies between `est` and `truth`
+#' (`so-causal`).
+#'
+#' @inheritParams so_structural_hamming_distance
+#' @returns Numeric scalar F1 score in `[0, 1]`.
+#' @export
+so_skeleton_f1 <- function(est, truth) {
+  rs_causal_skeleton_f1(
+    coerce_endpoint_matrix(est, "est"),
+    coerce_endpoint_matrix(truth, "truth")
+  )
+}
+
+#' Directed / Arrowhead Orientation F1 Score Between Causal Graphs
+#'
+#' Computes the F1 score over ordered arrowheads between `est` and `truth`
+#' (`so-causal`).
+#'
+#' @inheritParams so_structural_hamming_distance
+#' @returns Numeric scalar orientation F1 score in `[0, 1]`.
+#' @export
+so_orientation_f1 <- function(est, truth) {
+  rs_causal_orientation_f1(
+    coerce_endpoint_matrix(est, "est"),
+    coerce_endpoint_matrix(truth, "truth")
+  )
+}
+
+# ============================================================================
+# Wave C3: Graphical Causal Models (`DoWhy.gcm` Parity)
+# ============================================================================
+
+extract_intervention_vectors <- function(interventions) {
+  if (is.null(interventions) || length(interventions) == 0L) {
+    return(list(nodes = character(0), values = numeric(0)))
+  }
+  nms <- names(interventions)
+  if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
+    stop(
+      "`interventions` must be a named numeric vector or named list (e.g. c(X = 1.0)).",
+      call. = FALSE
+    )
+  }
+  vals <- if (is.list(interventions)) {
+    vapply(interventions, function(v) ensure_scalar_real(v, "interventions"), double(1L))
+  } else {
+    ensure_real_vec(unname(interventions), "interventions")
+  }
+  list(nodes = as.character(nms), values = as.double(vals))
+}
+
+#' Graphical Structural Causal Model (`DoWhy.gcm` Parity)
+#'
+#' Wraps a DAG `"so_causal_graph"` with per-node structural mechanisms
+#' (`"empirical_root"`, `"linear_additive"`, `"non_linear_additive"`,
+#' `"conditional_discrete"`), supporting `$set_mechanism()`, `$fit()`,
+#' `$sample()`, `$intervene()`, and Pearl 3-step `$counterfactual()`
+#' (`so-causal`).
+#'
+#' @param graph An `"so_causal_graph"` object representing a DAG (no bidirected
+#'   edges).
+#' @returns An S3 object of class `"so_scm"`.
+#' @export
+so_scm <- function(graph) {
+  if (!inherits(graph, "so_causal_graph")) {
+    stop("`graph` must be an object of class `so_causal_graph`.", call. = FALSE)
+  }
+  handle <- StructuralCausalModelHandle$from_graph(graph$.handle)
+  scm_obj <- NULL
+  scm_obj <- structure(
+    list(
+      .handle = handle,
+      set_mechanism = function(
+        node,
+        mechanism = c(
+          "empirical_root",
+          "linear_additive",
+          "non_linear_additive",
+          "conditional_discrete"
+        ),
+        gbdt_n_estimators = 50L,
+        gbdt_max_depth = 4L,
+        gbdt_learning_rate = 0.1,
+        gbdt_min_samples_leaf = 10L,
+        gbdt_seed = 42L
+      ) {
+        mechanism <- match.arg(mechanism)
+        handle$set_mechanism(
+          ensure_scalar_chr(node, "node"),
+          mechanism,
+          ensure_scalar_int(gbdt_n_estimators, "gbdt_n_estimators"),
+          ensure_scalar_int(gbdt_max_depth, "gbdt_max_depth"),
+          ensure_scalar_real(gbdt_learning_rate, "gbdt_learning_rate"),
+          ensure_scalar_int(gbdt_min_samples_leaf, "gbdt_min_samples_leaf"),
+          ensure_scalar_int(gbdt_seed, "gbdt_seed")
+        )
+        invisible(scm_obj)
+      },
+      fit = function(data, columns = NULL) {
+        data_mat <- if (is.data.frame(data)) {
+          m <- as.matrix(data)
+          storage.mode(m) <- "double"
+          m
+        } else {
+          ensure_real_matrix(data, "data")
+        }
+        cols <- if (is.null(columns)) colnames(data_mat) else as.character(columns)
+        if (is.null(cols) || length(cols) != ncol(data_mat)) {
+          stop("`columns` must be a character vector matching `ncol(data)`.", call. = FALSE)
+        }
+        handle$fit(data_mat, cols)
+        invisible(scm_obj)
+      },
+      sample = function(n_samples, seed = 42L) {
+        handle$sample(
+          ensure_scalar_int(n_samples, "n_samples"),
+          ensure_scalar_int(seed, "seed")
+        )
+      },
+      intervene = function(interventions, n_samples, seed = 42L) {
+        iv <- extract_intervention_vectors(interventions)
+        handle$intervene(
+          iv$nodes,
+          iv$values,
+          ensure_scalar_int(n_samples, "n_samples"),
+          ensure_scalar_int(seed, "seed")
+        )
+      },
+      counterfactual = function(observed_row, interventions, columns = NULL) {
+        cols <- if (is.null(columns)) names(observed_row) else as.character(columns)
+        if (is.null(cols) || length(cols) != length(observed_row)) {
+          stop(
+            "`columns` must be provided (or `observed_row` must be named) matching length(observed_row).",
+            call. = FALSE
+          )
+        }
+        iv <- extract_intervention_vectors(interventions)
+        handle$counterfactual(
+          ensure_real_vec(unname(observed_row), "observed_row"),
+          cols,
+          iv$nodes,
+          iv$values
+        )
+      },
+      nodes_topological = function() handle$nodes_topological(),
+      is_fitted = function() handle$is_fitted(),
+      summary = function() handle$summary_text()
+    ),
+    class = "so_scm"
+  )
+  scm_obj
+}
+
+#' @export
+print.so_scm <- function(x, ...) {
+  cat(x$.handle$summary_text(), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+print.so_gcm_attribution <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' Information-Theoretic Causal Anomaly Attribution (`DoWhy.gcm`)
+#'
+#' Attributes a single anomalous observation's target value to ancestral causal
+#' mechanisms via Budhathoki et al. (2022) IT Shapley attribution (`so-causal`).
+#'
+#' @param scm A fitted `"so_scm"` object returned by [so_scm()].
+#' @param target Target node name (character scalar).
+#' @param anomalous_row Numeric vector of observed node values for the anomalous
+#'   instance.
+#' @param columns Optional character vector of node names aligned to
+#'   `anomalous_row` (defaults to `names(anomalous_row)`).
+#' @param scorer Anomaly scorer: `"median_cdf_quantile"` (default), `"z_score"`,
+#'   or `"mad"`.
+#' @param n_background Number of background noise draws (default `3000L`).
+#' @param n_permutations Number of Shapley permutations when ancestor count
+#'   exceeds 5 (default `200L`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_gcm_attribution"`.
+#' @export
+so_attribute_anomalies <- function(
+  scm,
+  target,
+  anomalous_row,
+  columns = NULL,
+  scorer = c("median_cdf_quantile", "z_score", "mad"),
+  n_background = 3000L,
+  n_permutations = 200L,
+  seed = 42L
+) {
+  if (!inherits(scm, "so_scm")) {
+    stop("`scm` must be an object of class `so_scm`.", call. = FALSE)
+  }
+  scorer <- match.arg(scorer)
+  cols <- if (is.null(columns)) names(anomalous_row) else as.character(columns)
+  if (is.null(cols) || length(cols) != length(anomalous_row)) {
+    stop(
+      "`columns` must be provided (or `anomalous_row` must be named) matching length(anomalous_row).",
+      call. = FALSE
+    )
+  }
+  res <- rs_causal_attribute_anomalies(
+    scm$.handle,
+    ensure_scalar_chr(target, "target"),
+    ensure_real_vec(unname(anomalous_row), "anomalous_row"),
+    cols,
+    scorer,
+    ensure_scalar_int(n_background, "n_background"),
+    ensure_scalar_int(n_permutations, "n_permutations"),
+    ensure_scalar_int(seed, "seed")
+  )
+  structure(res, class = "so_gcm_attribution")
+}
+
+#' Causal Distribution Change Attribution (`DoWhy.gcm`)
+#'
+#' Attributes a distributional shift in `target` between two fitted SCMs
+#' sharing the same DAG to individual causal mechanism changes via Budhathoki
+#' et al. (2021) mechanism-swap Shapley attribution (`so-causal`).
+#'
+#' @param scm_old Fitted baseline `"so_scm"` object.
+#' @param scm_new Fitted shifted `"so_scm"` object sharing the same DAG.
+#' @param target Target node name (character scalar).
+#' @param metric Discrepancy metric: `"mean_diff"` (default), `"variance_diff"`,
+#'   or `"kl_divergence"`.
+#' @param n_samples Monte Carlo draws per coalition (default `2000L`).
+#' @param n_permutations Shapley permutations when active mechanism count
+#'   exceeds 5 (default `200L`).
+#' @param fdr_alpha Optional Benjamini-Hochberg FDR threshold in `(0, 1)` to
+#'   screen unchanged mechanisms.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_gcm_attribution"`.
+#' @export
+so_distribution_change_attribution <- function(
+  scm_old,
+  scm_new,
+  target,
+  metric = c("mean_diff", "variance_diff", "kl_divergence"),
+  n_samples = 2000L,
+  n_permutations = 200L,
+  fdr_alpha = NULL,
+  seed = 42L
+) {
+  if (!inherits(scm_old, "so_scm")) {
+    stop("`scm_old` must be an object of class `so_scm`.", call. = FALSE)
+  }
+  if (!inherits(scm_new, "so_scm")) {
+    stop("`scm_new` must be an object of class `so_scm`.", call. = FALSE)
+  }
+  metric <- match.arg(metric)
+  res <- rs_causal_distribution_change_attribution(
+    scm_old$.handle,
+    scm_new$.handle,
+    ensure_scalar_chr(target, "target"),
+    metric,
+    ensure_scalar_int(n_samples, "n_samples"),
+    ensure_scalar_int(n_permutations, "n_permutations"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(fdr_alpha, "fdr_alpha")
+  )
+  structure(res, class = "so_gcm_attribution")
+}
+
+#' Intrinsic Causal Influence Decomposition (`DoWhy.gcm`)
+#'
+#' Decomposes target variance or discrete Shannon entropy across upstream
+#' exogenous noises via Janzing et al. (2020) Shapley intrinsic causal
+#' influence (`so-causal`).
+#'
+#' @param scm A fitted `"so_scm"` object returned by [so_scm()].
+#' @param target Target node name (character scalar).
+#' @param metric Uncertainty metric: `"variance"` (default) or `"entropy"`.
+#' @param n_base Number of outer baseline noise draws (default `200L`).
+#' @param n_rand Number of inner randomization draws (default `100L`).
+#' @param n_permutations Shapley permutations when ancestor count exceeds 5
+#'   (default `200L`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_gcm_attribution"`.
+#' @export
+so_intrinsic_causal_influence <- function(
+  scm,
+  target,
+  metric = c("variance", "entropy"),
+  n_base = 200L,
+  n_rand = 100L,
+  n_permutations = 200L,
+  seed = 42L
+) {
+  if (!inherits(scm, "so_scm")) {
+    stop("`scm` must be an object of class `so_scm`.", call. = FALSE)
+  }
+  metric <- match.arg(metric)
+  res <- rs_causal_intrinsic_causal_influence(
+    scm$.handle,
+    ensure_scalar_chr(target, "target"),
+    metric,
+    ensure_scalar_int(n_base, "n_base"),
+    ensure_scalar_int(n_rand, "n_rand"),
+    ensure_scalar_int(n_permutations, "n_permutations"),
+    ensure_scalar_int(seed, "seed")
+  )
+  structure(res, class = "so_gcm_attribution")
 }

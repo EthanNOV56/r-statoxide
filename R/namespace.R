@@ -1,6 +1,7 @@
-# Layer 2 API: Locked `so` environment mirroring ALL 16 StatOxide domains
+# Layer 2 API: Locked `so` environment mirroring ALL 18 StatOxide domains
 # (`special`, `dist`, `linalg`, `formula`, `optim`, `infer`, `post`, `stats`,
-# `reg`, `panel`, `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`).
+# `reg`, `panel`, `tsa`, `learners`, `causal`, `survival`, `multivar`, `bayes`,
+# `survey`, `spatial`).
 
 make_locked_env <- function(entries) {
   env <- list2env(entries, parent = emptyenv())
@@ -10,13 +11,13 @@ make_locked_env <- function(entries) {
 
 #' Structured StatOxide Module Namespace (`so$<module>$<fn>()`)
 #'
-#' A locked environment providing structured access to all 16 StatOxide kernel
+#' A locked environment providing structured access to all 18 StatOxide kernel
 #' and modeling domains with 1:1 naming parity across Rust (`statoxide`),
 #' Python (`so-py`), and R (`statoxide`):
 #'
 #' - **Kernel:** `so$special`, `so$dist`, `so$linalg`, `so$formula`, `so$optim`, `so$infer`, `so$post`
 #' - **Domains:** `so$stats`, `so$reg`, `so$panel`, `so$tsa`, `so$learners`,
-#'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`
+#'   `so$causal`, `so$survival`, `so$multivar`, `so$bayes`, `so$survey`, `so$spatial`
 #' - **Core helpers:** `so$version()`, `so$info()`, `so$etable()`, `so$ingest_table_summary()`
 #'
 #' @format A locked R environment.
@@ -187,7 +188,13 @@ so <- make_locked_env(list(
     sample_multivariate = function(...) so_sample_multivariate(...),
     bijector_forward = function(...) so_bijector_forward(...),
     bijector_inverse = function(...) so_bijector_inverse(...),
-    lkj_log_normalizer = function(...) so_lkj_log_normalizer(...)
+    lkj_log_normalizer = function(...) so_lkj_log_normalizer(...),
+    eval_truncated = function(...) so_eval_truncated(...),
+    sample_truncated = function(...) so_sample_truncated(...),
+    eval_censored = function(...) so_eval_censored(...),
+    sample_censored = function(...) so_sample_censored(...),
+    eval_mixture = function(...) so_eval_mixture(...),
+    sample_mixture = function(...) so_sample_mixture(...)
   )),
 
   linalg = make_locked_env(list(
@@ -337,11 +344,27 @@ so <- make_locked_env(list(
   )),
 
   infer = make_locked_env(list(
-    sample = function(data, unit, cluster = NULL, time = NULL) {
-      so_infer_sample(data, unit = unit, cluster = cluster, time = time)
+    sample = function(data, unit = NULL, cluster = NULL, second_cluster = NULL, time = NULL) {
+      so_infer_sample(
+        data,
+        unit = unit,
+        cluster = cluster,
+        second_cluster = second_cluster,
+        time = time
+      )
     },
-    sample_from_ids = function(unit_ids, cluster_ids = NULL, time_ids = NULL) {
-      so_infer_sample_from_ids(unit_ids, cluster_ids = cluster_ids, time_ids = time_ids)
+    sample_from_ids = function(
+      unit_ids,
+      cluster_ids = NULL,
+      second_cluster_ids = NULL,
+      time_ids = NULL
+    ) {
+      so_infer_sample_from_ids(
+        unit_ids,
+        cluster_ids = cluster_ids,
+        second_cluster_ids = second_cluster_ids,
+        time_ids = time_ids
+      )
     },
     select = function(sample, ids, data = NULL, unit = NULL) {
       so_infer_select(sample, ids = ids, data = data, unit = unit)
@@ -397,7 +420,8 @@ so <- make_locked_env(list(
       kernel = NULL,
       lags = NULL,
       bandwidth = NULL,
-      auto = NULL
+      auto = NULL,
+      psd_policy = "clip_zero"
     ) {
       so_infer_stage_infer_contrasts(
         stage,
@@ -408,7 +432,8 @@ so <- make_locked_env(list(
         kernel = kernel,
         lags = lags,
         bandwidth = bandwidth,
-        auto = auto
+        auto = auto,
+        psd_policy = psd_policy
       )
     },
     infer_coefs = function(
@@ -419,7 +444,8 @@ so <- make_locked_env(list(
       kernel = NULL,
       lags = NULL,
       bandwidth = NULL,
-      auto = NULL
+      auto = NULL,
+      psd_policy = "clip_zero"
     ) {
       so_infer_stage_infer_coefs(
         stage,
@@ -429,7 +455,8 @@ so <- make_locked_env(list(
         kernel = kernel,
         lags = lags,
         bandwidth = bandwidth,
-        auto = auto
+        auto = auto,
+        psd_policy = psd_policy
       )
     },
     mean_generated = function(predicted) {
@@ -462,7 +489,8 @@ so <- make_locked_env(list(
       kernel = NULL,
       lags = NULL,
       bandwidth = NULL,
-      auto = NULL
+      auto = NULL,
+      psd_policy = "clip_zero"
     ) {
       so_infer_infer(
         estimate,
@@ -472,7 +500,8 @@ so <- make_locked_env(list(
         kernel = kernel,
         lags = lags,
         bandwidth = bandwidth,
-        auto = auto
+        auto = auto,
+        psd_policy = psd_policy
       )
     },
     explain = function(
@@ -483,7 +512,8 @@ so <- make_locked_env(list(
       kernel = NULL,
       lags = NULL,
       bandwidth = NULL,
-      auto = NULL
+      auto = NULL,
+      psd_policy = "clip_zero"
     ) {
       so_infer_explain(
         estimate,
@@ -493,7 +523,8 @@ so <- make_locked_env(list(
         kernel = kernel,
         lags = lags,
         bandwidth = bandwidth,
-        auto = auto
+        auto = auto,
+        psd_policy = psd_policy
       )
     },
     resampling_plan = function(
@@ -711,7 +742,24 @@ so <- make_locked_env(list(
     bootstrap_joint_component = function(...) so_infer_bootstrap_joint_component(...),
     bootstrap_joint_contrast = function(...) so_infer_bootstrap_joint_contrast(...),
     ess_basic_matrix = function(...) so_infer_ess_basic_matrix(...),
-    hac_mean_test = function(...) so_infer_hac_mean_test(...)
+    hac_mean_test = function(...) so_infer_hac_mean_test(...),
+    estimate_vec = function(...) so_infer_estimate_vec(...),
+    vcov = function(...) so_infer_vcov(...),
+    wald_test = function(...) so_infer_wald_test(...),
+    simultaneous_ci = function(...) so_infer_simultaneous_ci(...),
+    linear_contrast = function(...) so_infer_linear_contrast(...),
+    linear_contrasts = function(...) so_infer_linear_contrasts(...),
+    pointwise = function(...) so_infer_pointwise(...),
+    compare = function(...) so_infer_compare(...),
+    pool_rubin = function(...) so_pool_rubin(...),
+    pool_rubin_scalar = function(...) so_pool_rubin_scalar(...),
+    pool_rubin_estimates = function(...) so_pool_rubin_estimates(...),
+    pool_rubin_multivar = function(...) so_pool_rubin_multivar(...),
+    pool_rubin_estimate_vecs = function(...) so_pool_rubin_estimate_vecs(...),
+    pool_rubin_d1 = function(...) so_pool_rubin_d1(...),
+    pool_rubin_d1_contrast = function(...) so_pool_rubin_d1_contrast(...),
+    pool_rubin_d2 = function(...) so_pool_rubin_d2(...),
+    pool_rubin_d2_estimate_vecs = function(...) so_pool_rubin_d2_estimate_vecs(...)
   )),
 
   post = make_locked_env(list(
@@ -865,7 +913,105 @@ so <- make_locked_env(list(
     adaptive_prediction_sets = function(...) so_adaptive_prediction_sets(...),
     kde1d = function(...) so_kde1d(...),
     kdend = function(...) so_kdend(...),
-    r2_oos = function(...) so_r2_oos(...)
+    r2_oos = function(...) so_r2_oos(...),
+    cv_plus_intervals = function(...) so_cv_plus_intervals(...),
+    jackknife_plus_after_bootstrap = function(...) so_jackknife_plus_after_bootstrap(...),
+    raps_prediction_sets = function(...) so_raps_prediction_sets(...),
+    mondrian_conformal_regression = function(...) so_mondrian_conformal_regression(...),
+    mondrian_aps = function(...) so_mondrian_aps(...),
+    weighted_conformal_regression = function(...) so_weighted_conformal_regression(...),
+    enbpi_intervals = function(...) so_enbpi_intervals(...),
+    aci_conformal = function(...) so_aci_conformal(...),
+    ag_aci_conformal = function(...) so_ag_aci_conformal(...),
+    conformal_predictive_system = function(...) so_conformal_predictive_system(...),
+    rcps_threshold = function(...) so_rcps_threshold(...),
+    sobol_sequence = function(...) so_sobol_sequence(...),
+    halton_sequence = function(...) so_halton_sequence(...),
+    latin_hypercube = function(...) so_latin_hypercube(...),
+    qmc_scale = function(...) so_qmc_scale(...),
+    centered_discrepancy = function(...) so_centered_discrepancy(...),
+    qmc_integrate = function(...) so_qmc_integrate(...),
+    sobol_sensitivity_indices = function(...) so_sobol_sensitivity_indices(...),
+    mice_impute = function(...) so_mice_impute(...),
+    online_mean_var = function(...) so_online_mean_var(...),
+    online_cov = function(...) so_online_cov(...),
+    p2_quantile = function(...) so_p2_quantile(...),
+    online_qr = function(...) so_online_qr(...),
+    online_ols = function(...) so_online_ols(...),
+    barnard_exact_2x2 = function(...) so_barnard_exact_2x2(...),
+    boschloo_exact_2x2 = function(...) so_boschloo_exact_2x2(...),
+    jonckheere_terpstra_test = function(...) so_jonckheere_terpstra_test(...),
+    page_trend_test = function(...) so_page_trend_test(...),
+    tost_1samp = function(...) so_tost_1samp(...),
+    tost_paired = function(...) so_tost_paired(...),
+    tost_two_proportions = function(...) so_tost_two_proportions(...),
+    tost_correlation = function(...) so_tost_correlation(...),
+    power_one_sample_mean = function(...) so_power_one_sample_mean(...),
+    power_paired_mean = function(...) so_power_paired_mean(...),
+    power_anova_oneway = function(...) so_power_anova_oneway(...),
+    power_chi2_gof = function(...) so_power_chi2_gof(...),
+    power_correlation = function(...) so_power_correlation(...),
+    sample_size_one_sample_mean = function(...) so_sample_size_one_sample_mean(...),
+    sample_size_paired_mean = function(...) so_sample_size_paired_mean(...),
+    sample_size_anova_oneway = function(...) so_sample_size_anova_oneway(...),
+    sample_size_chi2_gof = function(...) so_sample_size_chi2_gof(...),
+    sample_size_correlation = function(...) so_sample_size_correlation(...),
+    icc = function(...) so_icc(...),
+    cronbach_alpha = function(...) so_cronbach_alpha(...),
+    krippendorff_alpha = function(...) so_krippendorff_alpha(...),
+    rm_anova = function(...) so_rm_anova(...),
+    oaxaca_blinder = function(...) so_oaxaca_blinder(...),
+    circular_mean = function(...) so_circular_mean(...),
+    circular_resultant_length = function(...) so_circular_resultant_length(...),
+    rayleigh_test = function(...) so_rayleigh_test(...),
+    watson_williams_test = function(...) so_watson_williams_test(...),
+    roc_curve = function(...) so_roc_curve(...),
+    delong_roc_ci = function(...) so_delong_roc_ci(...),
+    delong_covariance_matrix = function(...) so_delong_covariance_matrix(...),
+    delong_test_paired = function(...) so_delong_test_paired(...),
+    delong_test_unpaired = function(...) so_delong_test_unpaired(...),
+    delong_roc_test = function(...) so_delong_roc_test(...),
+    partial_auc = function(...) so_partial_auc(...),
+    prc_curve = function(...) so_prc_curve(...),
+    prc_auc = function(...) so_prc_auc(...),
+    optimal_roc_cutoff = function(...) so_optimal_roc_cutoff(...),
+    nri_idi = function(...) so_nri_idi(...),
+    meta_analysis_hksj = function(...) so_meta_analysis_hksj(...),
+    meta_regression = function(...) so_meta_regression(...),
+    egger_test = function(...) so_egger_test(...),
+    begg_mazumdar_test = function(...) so_begg_mazumdar_test(...),
+    trim_and_fill = function(...) so_trim_and_fill(...),
+    nma = function(...) so_nma(...),
+    full_factorial = function(...) so_full_factorial(...),
+    full_factorial_2level = function(...) so_full_factorial_2level(...),
+    fractional_factorial = function(...) so_fractional_factorial(...),
+    plackett_burman = function(...) so_plackett_burman(...),
+    central_composite = function(...) so_central_composite(...),
+    box_behnken = function(...) so_box_behnken(...),
+    expand_design_model = function(...) so_expand_design_model(...),
+    optimal_design = function(...) so_optimal_design(...),
+    spc_constants = function(...) so_spc_constants(...),
+    evaluate_spc_rules = function(...) so_evaluate_spc_rules(...),
+    xbar_r_chart = function(...) so_xbar_r_chart(...),
+    xbar_s_chart = function(...) so_xbar_s_chart(...),
+    i_mr_chart = function(...) so_i_mr_chart(...),
+    p_chart = function(...) so_p_chart(...),
+    np_chart = function(...) so_np_chart(...),
+    c_chart = function(...) so_c_chart(...),
+    u_chart = function(...) so_u_chart(...),
+    ewma_chart = function(...) so_ewma_chart(...),
+    cusum_chart = function(...) so_cusum_chart(...),
+    hotelling_t2_chart = function(...) so_hotelling_t2_chart(...),
+    mewma_chart = function(...) so_mewma_chart(...),
+    process_capability = function(...) so_process_capability(...),
+    gage_rr_anova = function(...) so_gage_rr_anova(...),
+    energy_distance_1d = function(...) so_energy_distance_1d(...),
+    energy_distance_test = function(...) so_energy_distance_test(...),
+    mmd_u2 = function(...) so_mmd_u2(...),
+    mmd_test = function(...) so_mmd_test(...),
+    wasserstein_1d = function(...) so_wasserstein_1d(...),
+    sinkhorn_ot = function(...) so_sinkhorn_ot(...),
+    sinkhorn_divergence = function(...) so_sinkhorn_divergence(...)
   )),
 
   reg = make_locked_env(list(
@@ -986,7 +1132,39 @@ so <- make_locked_env(list(
     lowess = function(...) so_lowess(...),
     kernel_reg = function(...) so_kernel_reg(...),
     smoothing_spline = function(...) so_smoothing_spline(...),
-    gam = function(...) so_gam(...)
+    gam = function(...) so_gam(...),
+    nls = function(...) so_nls(...),
+    nls_profile_ci = function(...) so_nls_profile_ci(...),
+    nlme = function(...) so_nlme(...),
+    gamlss = function(...) so_gamlss(...),
+    gamlss_rq_residuals = function(...) so_gamlss_rq_residuals(...),
+    gamlss_gaic = function(...) so_gamlss_gaic(...),
+    nested_logit = function(...) so_nested_logit(...),
+    mixed_logit = function(...) so_mixed_logit(...),
+    mixed_logit_wtp = function(...) so_mixed_logit_wtp(...),
+    bam = function(...) so_bam(...),
+    bam_predict_terms = function(...) so_bam_predict_terms(...),
+    flsa_1d = function(...) so_flsa_1d(...),
+    group_lasso = function(...) so_group_lasso(...),
+    sparse_group_lasso = function(...) so_sparse_group_lasso(...),
+    fused_lasso = function(...) so_fused_lasso(...),
+    scad = function(...) so_scad(...),
+    mcp = function(...) so_mcp(...),
+    knockoff_threshold = function(...) so_knockoff_threshold(...),
+    solve_knockoff_s = function(...) so_solve_knockoff_s(...),
+    fixed_x_knockoffs = function(...) so_fixed_x_knockoffs(...),
+    model_x_knockoffs = function(...) so_model_x_knockoffs(...),
+    selective_inference_lasso = function(...) so_selective_inference_lasso(...),
+    selective_inference_polyhedral = function(...) so_selective_inference_polyhedral(...),
+    quadrature_weights = function(...) so_quadrature_weights(...),
+    modified_band_depth = function(...) so_modified_band_depth(...),
+    fraiman_muniz_depth = function(...) so_fraiman_muniz_depth(...),
+    register_landmark = function(...) so_register_landmark(...),
+    register_srvf = function(...) so_register_srvf(...),
+    fpca = function(...) so_fpca(...),
+    fpca_pace = function(...) so_fpca_pace(...),
+    sofr = function(...) so_sofr(...),
+    fosr = function(...) so_fosr(...)
   )),
 
   panel = make_locked_env(list(
@@ -1058,7 +1236,13 @@ so <- make_locked_env(list(
     pesaran_cd_test = function(...) so_pesaran_cd_test(...),
     rdd_density_test = function(...) so_rdd_density_test(...),
     iv_c_statistic = function(...) so_iv_c_statistic(...),
-    iv_endogeneity_c_statistic = function(...) so_iv_endogeneity_c_statistic(...)
+    iv_endogeneity_c_statistic = function(...) so_iv_endogeneity_c_statistic(...),
+    nonlinear_gmm = function(...) so_nonlinear_gmm(...),
+    nonlinear_gmm_c_test = function(...) so_nonlinear_gmm_c_test(...),
+    el_estimating_eq = function(...) so_el_estimating_eq(...),
+    el_mean = function(...) so_el_mean(...),
+    el_mean_1d = function(...) so_el_mean_1d(...),
+    el_mean_ci = function(...) so_el_mean_ci(...)
   )),
 
   tsa = make_locked_env(list(
@@ -1144,7 +1328,44 @@ so <- make_locked_env(list(
     stationary_bootstrap = function(...) so_stationary_bootstrap(...),
     spa_test = function(...) so_spa_test(...),
     model_confidence_set = function(...) so_model_confidence_set(...),
-    cscv_overfitting_test = function(...) so_cscv_overfitting_test(...)
+    cscv_overfitting_test = function(...) so_cscv_overfitting_test(...),
+    pelt_detect = function(...) so_pelt_detect(...),
+    binseg_detect = function(...) so_binseg_detect(...),
+    kernel_cpd_detect = function(...) so_kernel_cpd_detect(...),
+    bocpd_detect = function(...) so_bocpd_detect(...),
+    reconcile_forecasts = function(...) so_reconcile_forecasts(...),
+    reconcile_permbu = function(...) so_reconcile_permbu(...),
+    midas = function(...) so_midas(...),
+    ardl = function(...) so_ardl(...),
+    politis_white_block_length = function(...) so_politis_white_block_length(...),
+    diebold_mariano_test = function(...) so_diebold_mariano_test(...),
+    clark_west_test = function(...) so_clark_west_test(...),
+    var_kupiec_test = function(...) so_var_kupiec_test(...),
+    var_christoffersen_test = function(...) so_var_christoffersen_test(...),
+    es_mcneil_frey_test = function(...) so_es_mcneil_frey_test(...),
+    es_acerbi_szekely_test = function(...) so_es_acerbi_szekely_test(...),
+    dfm_mq = function(...) so_dfm_mq(...),
+    hmm = function(...) so_hmm(...),
+    hmm_score = function(...) so_hmm_score(...),
+    hmm_viterbi = function(...) so_hmm_viterbi(...),
+    hmm_posterior = function(...) so_hmm_posterior(...),
+    hmm_sample = function(...) so_hmm_sample(...),
+    hawkes = function(...) so_hawkes(...),
+    hawkes_intensity = function(...) so_hawkes_intensity(...),
+    hawkes_gof = function(...) so_hawkes_gof(...),
+    hawkes_compensator = function(...) so_hawkes_compensator(...),
+    hawkes_loglik = function(...) so_hawkes_loglik(...),
+    hawkes_simulate = function(...) so_hawkes_simulate(...),
+    hawkes_loglik_grad = function(...) so_hawkes_loglik_grad(...),
+    seasonal_naive_forecast = function(...) so_seasonal_naive_forecast(...),
+    croston_classic = function(...) so_croston_classic(...),
+    croston_sba = function(...) so_croston_sba(...),
+    tsb = function(...) so_tsb(...),
+    adida = function(...) so_adida(...),
+    imapa = function(...) so_imapa(...),
+    auto_ces = function(...) so_auto_ces(...),
+    tbats = function(...) so_tbats(...),
+    forecast_runner = function(...) so_forecast_runner(...)
   )),
 
   learners = make_locked_env(list(
@@ -1162,7 +1383,16 @@ so <- make_locked_env(list(
     elastic_net_learner = function(...) so_elastic_net_learner(...),
     penalized_logit_learner = function(...) so_penalized_logit_learner(...),
     spline_gam_reg = function(...) so_spline_gam_reg(...),
-    spline_gam_clf = function(...) so_spline_gam_clf(...)
+    spline_gam_clf = function(...) so_spline_gam_clf(...),
+    hist_gbdt_survival_cox = function(...) so_hist_gbdt_survival_cox(...),
+    hist_gbdt_survival_aft = function(...) so_hist_gbdt_survival_aft(...),
+    hist_gbdt_survival_c_index = function(...) so_hist_gbdt_survival_c_index(...),
+    tree_shap_explainer = function(...) so_tree_shap_explainer(...),
+    interventional_tree_shap_explainer = function(...) so_interventional_tree_shap_explainer(...),
+    shap_values = function(...) so_shap_values(...),
+    shap_interaction_values = function(...) so_shap_interaction_values(...),
+    isotonic = function(...) so_isotonic(...),
+    isotonic_calibrator = function(...) so_isotonic_calibrator(...)
   )),
 
   causal = make_locked_env(list(
@@ -1210,7 +1440,35 @@ so <- make_locked_env(list(
     dummy_outcome_refuter = function(...) so_dummy_outcome_refuter(...),
     e_value = function(...) so_e_value(...),
     cinelli_hazlett_sensitivity = function(...) so_cinelli_hazlett_sensitivity(...),
-    benchmark_confounder = function(...) so_benchmark_confounder(...)
+    benchmark_confounder = function(...) so_benchmark_confounder(...),
+    process_propensity = function(...) so_process_propensity(...),
+    dml_lplr = function(...) so_dml_lplr(...),
+    dml_plpr = function(...) so_dml_plpr(...),
+    dml_pq = function(...) so_dml_pq(...),
+    dml_lpq = function(...) so_dml_lpq(...),
+    dml_cvar = function(...) so_dml_cvar(...),
+    dml_qte = function(...) so_dml_qte(...),
+    dml_apos = function(...) so_dml_apos(...),
+    dml_apos_contrast = function(...) so_dml_apos_contrast(...),
+    dml_did_multi = function(...) so_dml_did_multi(...),
+    dml_did_multi_aggregate = function(...) so_dml_did_multi_aggregate(...),
+    ortho_iv = function(...) so_ortho_iv(...),
+    dynamic_dml = function(...) so_dynamic_dml(...),
+    r_scorer = function(...) so_r_scorer(...),
+    ci_test = function(...) so_ci_test(...),
+    discover_pc = function(...) so_discover_pc(...),
+    discover_fci = function(...) so_discover_fci(...),
+    discover_ges = function(...) so_discover_ges(...),
+    discover_direct_lingam = function(...) so_discover_direct_lingam(...),
+    discover_dagma = function(...) so_discover_dagma(...),
+    varsortability = function(...) so_varsortability(...),
+    structural_hamming_distance = function(...) so_structural_hamming_distance(...),
+    skeleton_f1 = function(...) so_skeleton_f1(...),
+    orientation_f1 = function(...) so_orientation_f1(...),
+    scm = function(...) so_scm(...),
+    attribute_anomalies = function(...) so_attribute_anomalies(...),
+    distribution_change_attribution = function(...) so_distribution_change_attribution(...),
+    intrinsic_causal_influence = function(...) so_intrinsic_causal_influence(...)
   )),
 
   survival = make_locked_env(list(
@@ -1231,7 +1489,23 @@ so <- make_locked_env(list(
     royston_parmar = function(...) so_royston_parmar(...),
     ipcw_brier_score = function(...) so_ipcw_brier_score(...),
     integrated_brier_score = function(...) so_integrated_brier_score(...),
-    time_dependent_auc = function(...) so_time_dependent_auc(...)
+    time_dependent_auc = function(...) so_time_dependent_auc(...),
+    rsf = function(...) so_rsf(...),
+    rsf_vimp = function(...) so_rsf_vimp(...),
+    coxnet = function(...) so_coxnet(...),
+    cv_coxnet = function(...) so_cv_coxnet(...),
+    mixture_cure = function(...) so_mixture_cure(...),
+    shared_frailty_cox = function(...) so_shared_frailty_cox(...),
+    aalen_additive = function(...) so_aalen_additive(...),
+    turnbull = function(...) so_turnbull(...),
+    survival_calibration = function(...) so_survival_calibration(...),
+    multistate_aj = function(...) so_multistate_aj(...),
+    multistate_state_occupation = function(...) so_multistate_state_occupation(...),
+    multistate_rmst = function(...) so_multistate_rmst(...),
+    multistate_cox = function(...) so_multistate_cox(...),
+    recurrent_events = function(...) so_recurrent_events(...),
+    mcf_nelson_aalen = function(...) so_mcf_nelson_aalen(...),
+    mcf_ghosh_lin = function(...) so_mcf_ghosh_lin(...)
   )),
 
   multivar = make_locked_env(list(
@@ -1272,7 +1546,38 @@ so <- make_locked_env(list(
     oas_cov = function(...) so_oas_cov(...),
     ledoit_wolf_low_rank = function(...) so_ledoit_wolf_low_rank(...),
     ledoit_wolf_pairwise_nan = function(...) so_ledoit_wolf_pairwise_nan(...),
-    sample_cov_low_rank = function(...) so_sample_cov_low_rank(...)
+    sample_cov_low_rank = function(...) so_sample_cov_low_rank(...),
+    sem_wlsmv = function(...) so_sem_wlsmv(...),
+    sem_fiml = function(...) so_sem_fiml(...),
+    bivariate_normal_cdf = function(...) so_bivariate_normal_cdf(...),
+    polychoric_corr = function(...) so_polychoric_corr(...),
+    tetrachoric_corr = function(...) so_tetrachoric_corr(...),
+    polyserial_corr = function(...) so_polyserial_corr(...),
+    polychoric_matrix = function(...) so_polychoric_matrix(...),
+    mirt = function(...) so_mirt(...),
+    mantel_haenszel_dif = function(...) so_mantel_haenszel_dif(...),
+    lr_dif = function(...) so_lr_dif(...),
+    lca = function(...) so_lca(...),
+    lca_blrt = function(...) so_lca_blrt(...),
+    lpa = function(...) so_lpa(...),
+    lpa_blrt = function(...) so_lpa_blrt(...),
+    closure = function(...) so_coda_closure(...),
+    replace_zeros_multiplicative = function(...) so_coda_replace_zeros(...),
+    clr = function(...) so_coda_clr(...),
+    inv_clr = function(...) so_coda_inv_clr(...),
+    alr = function(...) so_coda_alr(...),
+    inv_alr = function(...) so_coda_inv_alr(...),
+    ilr_basis_matrix = function(...) so_coda_ilr_basis_matrix(...),
+    ilr = function(...) so_coda_ilr(...),
+    inv_ilr = function(...) so_coda_inv_ilr(...),
+    aitchison_distance = function(...) so_coda_aitchison_distance(...),
+    aitchison_center = function(...) so_coda_aitchison_center(...),
+    variation_matrix = function(...) so_coda_variation_matrix(...),
+    compositional_regression = function(...) so_compositional_regression(...),
+    compositional_predictor_regression = function(...) so_compositional_predictor_regression(...),
+    ca = function(...) so_ca(...),
+    mca = function(...) so_mca(...),
+    mds = function(...) so_mds(...)
   )),
 
   bayes = make_locked_env(list(
@@ -1322,6 +1627,129 @@ so <- make_locked_env(list(
     loo_pit_discrete = function(...) so_loo_pit_discrete(...),
     loo_pit_discrete_cdf = function(...) so_loo_pit_discrete_cdf(...),
     ess_adjusted_bh_test = function(...) so_ess_adjusted_bh_test(...),
-    idata_to_arrow = function(...) so_idata_to_arrow(...)
+    idata_to_arrow = function(...) so_idata_to_arrow(...),
+    gp_kernel_rbf = function(...) so_gp_kernel_rbf(...),
+    gp_kernel_matern12 = function(...) so_gp_kernel_matern12(...),
+    gp_kernel_matern32 = function(...) so_gp_kernel_matern32(...),
+    gp_kernel_matern52 = function(...) so_gp_kernel_matern52(...),
+    gp_kernel_rational_quadratic = function(...) so_gp_kernel_rational_quadratic(...),
+    gp_kernel_periodic = function(...) so_gp_kernel_periodic(...),
+    gp_kernel_linear = function(...) so_gp_kernel_linear(...),
+    gp_kernel_white_noise = function(...) so_gp_kernel_white_noise(...),
+    gp_kernel_constant = function(...) so_gp_kernel_constant(...),
+    gp_kernel_ard = function(...) so_gp_kernel_ard(...),
+    gp_kernel_scale = function(...) so_gp_kernel_scale(...),
+    gp_kernel_add = function(...) so_gp_kernel_add(...),
+    gp_kernel_mul = function(...) so_gp_kernel_mul(...),
+    markov_kernel_matern12 = function(...) so_markov_kernel_matern12(...),
+    markov_kernel_matern32 = function(...) so_markov_kernel_matern32(...),
+    markov_kernel_matern52 = function(...) so_markov_kernel_matern52(...),
+    markov_kernel_from_gp = function(...) so_markov_kernel_from_gp(...),
+    exact_gp = function(...) so_exact_gp(...),
+    exact_gp_lml_and_grad = function(...) so_exact_gp_lml_and_grad(...),
+    hsgp = function(...) so_hsgp(...),
+    hsgp_spectral_density = function(...) so_hsgp_spectral_density(...),
+    hsgp_rq_spectral_density_quad = function(...) so_hsgp_rq_spectral_density_quad(...),
+    quasiseparable_gp1d = function(...) so_quasiseparable_gp1d(...),
+    quasiseparable_gp1d_lml_and_grad = function(...) so_quasiseparable_gp1d_lml_and_grad(...),
+    sparse_gp = function(...) so_sparse_gp(...),
+    sparse_gp_objective_and_grad = function(...) so_sparse_gp_objective_and_grad(...),
+    sample_smc_abc = function(...) so_sample_smc_abc(...),
+    sample_discrete_gibbs = function(...) so_sample_discrete_gibbs(...),
+    sample_compound_nuts_gibbs = function(...) so_sample_compound_nuts_gibbs(...),
+    quad_gk15 = function(...) so_quad_gk15(...),
+    quad_gk15_adaptive = function(...) so_quad_gk15_adaptive(...),
+    ode_rk45 = function(...) so_ode_rk45(...),
+    ode_rk45_forward_sens = function(...) so_ode_rk45_forward_sens(...),
+    ode_rk45_adjoint = function(...) so_ode_rk45_adjoint(...),
+    bart = function(...) so_bart(...)
+  )),
+
+  survey = make_locked_env(list(
+    design = function(...) so_survey_design(...),
+    srs = function(...) so_survey_srs(...),
+    subset = function(...) so_svy_subset(...),
+    taylor_vcov = function(...) so_svy_taylor_vcov(...),
+    infer_linearized = function(...) so_svy_infer_linearized(...),
+    linear_contrast = function(...) so_svy_linear_contrast(...),
+    replicate_design = function(...) so_replicate_design(...),
+    post_stratify = function(...) so_svy_post_stratify(...),
+    rake = function(...) so_svy_rake(...),
+    calibrate_greg = function(...) so_svy_calibrate_greg(...),
+    post_stratify_replicates = function(...) so_svy_post_stratify_replicates(...),
+    rake_replicates = function(...) so_svy_rake_replicates(...),
+    calibrate_greg_replicates = function(...) so_svy_calibrate_greg_replicates(...),
+    mean = function(...) so_svy_mean(...),
+    total = function(...) so_svy_total(...),
+    ratio = function(...) so_svy_ratio(...),
+    quantile = function(...) so_svy_quantile(...),
+    glm = function(...) so_svy_glm(...),
+    glm_formula = function(...) so_svy_glm_formula(...),
+    rao_scott_test = function(...) so_svy_rao_scott_test(...),
+    km = function(...) so_svy_km(...),
+    coxph = function(...) so_svy_coxph(...),
+    fay_herriot = function(...) so_sae_fay_herriot(...),
+    to_infer = function(...) so_svy_to_infer(...)
+  )),
+
+  spatial = make_locked_env(list(
+    weights_grid = function(...) so_spatial_weights_grid(...),
+    weights_polygons = function(...) so_spatial_weights_polygons(...),
+    weights_knn = function(...) so_spatial_weights_knn(...),
+    weights_distance_band = function(...) so_spatial_weights_distance_band(...),
+    weights_idw = function(...) so_spatial_weights_idw(...),
+    weights_csr = function(...) so_spatial_weights_csr(...),
+    weights_standardize = function(...) so_spatial_weights_standardize(...),
+    weights_self = function(...) so_spatial_weights_self(...),
+    lag = function(...) so_spatial_lag(...),
+    lag_transpose = function(...) so_spatial_lag_transpose(...),
+    log_det = function(...) so_spatial_log_det(...),
+    moran_i = function(...) so_moran_i(...),
+    local_moran_lisa = function(...) so_local_moran_lisa(...),
+    bivariate_moran = function(...) so_bivariate_moran(...),
+    geary_c = function(...) so_geary_c(...),
+    getis_ord_g = function(...) so_getis_ord_g(...),
+    getis_ord_gi_star = function(...) so_getis_ord_gi_star(...),
+    join_counts = function(...) so_join_counts(...),
+    lm_tests = function(...) so_spatial_lm_tests(...),
+    slx = function(...) so_slx(...),
+    slx_formula = function(...) so_slx_formula(...),
+    sar = function(...) so_sar(...),
+    sar_formula = function(...) so_sar_formula(...),
+    sdm = function(...) so_sdm(...),
+    sdm_formula = function(...) so_sdm_formula(...),
+    sem = function(...) so_spatial_sem(...),
+    sem_formula = function(...) so_spatial_sem_formula(...),
+    sarar = function(...) so_sarar(...),
+    sarar_formula = function(...) so_sarar_formula(...),
+    gm = function(...) so_spatial_gm(...),
+    gm_formula = function(...) so_spatial_gm_formula(...),
+    impacts = function(...) so_spatial_impacts(...),
+    to_infer = function(...) so_spatial_to_infer(...),
+    gwr = function(...) so_gwr(...),
+    gwr_formula = function(...) so_gwr_formula(...),
+    mgwr = function(...) so_mgwr(...),
+    mgwr_formula = function(...) so_mgwr_formula(...),
+    empirical_variogram = function(...) so_empirical_variogram(...),
+    fit_variogram = function(...) so_fit_variogram(...),
+    variogram = function(...) so_variogram(...),
+    variogram_eval = function(...) so_variogram_eval(...),
+    ordinary_kriging = function(...) so_ordinary_kriging(...),
+    universal_kriging = function(...) so_universal_kriging(...),
+    kriging_loo_cv = function(...) so_kriging_loo_cv(...),
+    triangular_mesh = function(...) so_triangular_mesh(...),
+    triangular_mesh_grid = function(...) so_triangular_mesh_grid(...),
+    mesh_locate = function(...) so_mesh_locate(...),
+    mesh_observation_matrix = function(...) so_mesh_observation_matrix(...),
+    fem_spde = function(...) so_fem_spde(...),
+    fem_spde_update = function(...) so_fem_spde_update(...),
+    fem_spde_log_det = function(...) so_fem_spde_log_det(...),
+    fem_spde_prior_variances = function(...) so_fem_spde_prior_variances(...),
+    fem_spde_precision = function(...) so_fem_spde_precision(...),
+    fem_spde_posterior = function(...) so_fem_spde_posterior(...),
+    ripley_k = function(...) so_ripley_k(...),
+    ripley_l = function(...) so_ripley_l(...),
+    pair_correlation_g = function(...) so_pair_correlation_g(...),
+    csr_envelope = function(...) so_csr_envelope(...)
   ))
 ))

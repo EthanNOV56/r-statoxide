@@ -217,3 +217,179 @@ so_bijector_inverse <- function(kind, x, low = NULL, high = NULL, dim = NULL) {
 so_lkj_log_normalizer <- function(dim, eta) {
   rs_dist_lkj_log_normalizer(as.integer(dim)[1L], as.double(eta)[1L])
 }
+
+#' Evaluate a Tail-Accurate Truncated Continuous Distribution (`so-dist`)
+#'
+#' Evaluates density, log-density, CDF, survival, log-CDF, log-survival,
+#' quantiles (`ppf`), inverse survival (`isf`), moments, entropy, support, and
+#' `log_normalizer` for any continuous distribution restricted to `[lo, hi]`.
+#'
+#' @param base_name Character base continuous distribution family name.
+#' @param base_params Named list of parameters for the base distribution.
+#' @param lo Lower truncation bound (finite or `-Inf`, default `-Inf`).
+#' @param hi Upper truncation bound (finite or `Inf`, default `Inf`).
+#' @param x Numeric vector of evaluation points (default `numeric(0)`).
+#' @param probs Optional numeric vector of probabilities in `[0, 1]`.
+#' @returns A named list with continuous evaluation fields plus `log_normalizer`.
+#' @export
+so_eval_truncated <- function(
+  base_name,
+  base_params = list(),
+  lo = -Inf,
+  hi = Inf,
+  x = numeric(0),
+  probs = NULL
+) {
+  if (!is.list(base_params)) {
+    stop("`base_params` must be a named list.", call. = FALSE)
+  }
+  rs_dist_eval_truncated(
+    ensure_scalar_chr(base_name, "base_name"),
+    base_params,
+    as.double(lo)[1L],
+    as.double(hi)[1L],
+    ensure_real_vec(x, "x"),
+    if (is.null(probs)) NULL else ensure_real_vec(probs, "probs")
+  )
+}
+
+#' Draw Deterministic Samples from a Truncated Continuous Distribution (`so-dist`)
+#'
+#' @param base_name Character base continuous distribution family name.
+#' @param base_params Named list of parameters for the base distribution.
+#' @param lo Lower truncation bound (finite or `-Inf`, default `-Inf`).
+#' @param hi Upper truncation bound (finite or `Inf`, default `Inf`).
+#' @param n Non-negative integer number of draws (default `1L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns Numeric vector of length `n`.
+#' @export
+so_sample_truncated <- function(
+  base_name,
+  base_params = list(),
+  lo = -Inf,
+  hi = Inf,
+  n = 1L,
+  seed = 42L
+) {
+  if (!is.list(base_params)) {
+    stop("`base_params` must be a named list.", call. = FALSE)
+  }
+  rs_dist_sample_truncated(
+    ensure_scalar_chr(base_name, "base_name"),
+    base_params,
+    as.double(lo)[1L],
+    as.double(hi)[1L],
+    ensure_scalar_int(n, "n"),
+    ensure_scalar_int(seed, "seed")
+  )
+}
+
+#' Evaluate a Tobit / Interval-Censored Continuous Distribution (`so-dist`)
+#'
+#' Evaluates the mixed Radon-Nikodym density (with boundary atoms at active
+#' finite censoring thresholds `lo`/`hi`), CDF, survival, quantiles, moments,
+#' entropy, and support via `so_dist::Censored`.
+#'
+#' @param base_name Character base continuous distribution family name.
+#' @param base_params Named list of parameters for the base distribution.
+#' @param x Numeric vector of evaluation points (default `numeric(0)`).
+#' @param lo Optional finite left censoring threshold (`NULL` = uncensored below).
+#' @param hi Optional finite right censoring threshold (`NULL` = uncensored above).
+#' @param probs Optional numeric vector of probabilities in `[0, 1]`.
+#' @returns A named list with continuous evaluation fields.
+#' @export
+so_eval_censored <- function(
+  base_name,
+  base_params = list(),
+  x = numeric(0),
+  lo = NULL,
+  hi = NULL,
+  probs = NULL
+) {
+  if (!is.list(base_params)) {
+    stop("`base_params` must be a named list.", call. = FALSE)
+  }
+  rs_dist_eval_censored(
+    ensure_scalar_chr(base_name, "base_name"),
+    base_params,
+    ensure_real_vec(x, "x"),
+    as_opt_real(lo, "lo"),
+    as_opt_real(hi, "hi"),
+    if (is.null(probs)) NULL else ensure_real_vec(probs, "probs")
+  )
+}
+
+#' Draw Deterministic Samples from a Censored Continuous Distribution (`so-dist`)
+#'
+#' @param base_name Character base continuous distribution family name.
+#' @param base_params Named list of parameters for the base distribution.
+#' @param n Non-negative integer number of draws (default `1L`).
+#' @param lo Optional finite left censoring threshold.
+#' @param hi Optional finite right censoring threshold.
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns Numeric vector of length `n`.
+#' @export
+so_sample_censored <- function(
+  base_name,
+  base_params = list(),
+  n = 1L,
+  lo = NULL,
+  hi = NULL,
+  seed = 42L
+) {
+  if (!is.list(base_params)) {
+    stop("`base_params` must be a named list.", call. = FALSE)
+  }
+  rs_dist_sample_censored(
+    ensure_scalar_chr(base_name, "base_name"),
+    base_params,
+    ensure_scalar_int(n, "n"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real(lo, "lo"),
+    as_opt_real(hi, "hi")
+  )
+}
+
+#' Evaluate a Finite Convex Mixture of Continuous Distributions (`so-dist`)
+#'
+#' Evaluates density, log-density, CDF, survival, quantiles, exact analytical
+#' mixture moments, entropy, and support via `so_dist::Mixture`.
+#'
+#' @param components Non-empty list of component specifications, each either
+#'   `list(name = "<family>", params = list(...))` or `list("<family>", list(...))`.
+#' @param weights Strictly positive numeric mixture weights summing to `1`.
+#' @param x Numeric vector of evaluation points (default `numeric(0)`).
+#' @param probs Optional numeric vector of probabilities in `[0, 1]`.
+#' @returns A named list with continuous evaluation fields.
+#' @export
+so_eval_mixture <- function(components, weights, x = numeric(0), probs = NULL) {
+  if (!is.list(components) || length(components) == 0L) {
+    stop("`components` must be a non-empty list of distribution specs.", call. = FALSE)
+  }
+  rs_dist_eval_mixture(
+    components,
+    ensure_real_vec(weights, "weights"),
+    ensure_real_vec(x, "x"),
+    if (is.null(probs)) NULL else ensure_real_vec(probs, "probs")
+  )
+}
+
+#' Draw Deterministic Ancestral Samples from a Finite Mixture (`so-dist`)
+#'
+#' @param components Non-empty list of component specifications (see [so_eval_mixture()]).
+#' @param weights Strictly positive numeric mixture weights summing to `1`.
+#' @param n Non-negative integer number of draws (default `1L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns Numeric vector of length `n`.
+#' @export
+so_sample_mixture <- function(components, weights, n = 1L, seed = 42L) {
+  if (!is.list(components) || length(components) == 0L) {
+    stop("`components` must be a non-empty list of distribution specs.", call. = FALSE)
+  }
+  rs_dist_sample_mixture(
+    components,
+    ensure_real_vec(weights, "weights"),
+    ensure_scalar_int(n, "n"),
+    ensure_scalar_int(seed, "seed")
+  )
+}

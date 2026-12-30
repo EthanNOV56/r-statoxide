@@ -19,6 +19,20 @@ wrap_infer_estimate <- function(handle) {
   )
 }
 
+wrap_infer_estimate_vec <- function(handle) {
+  structure(
+    list(.handle = handle),
+    class = "so_infer_estimate_vec"
+  )
+}
+
+wrap_rubin_multivar <- function(handle) {
+  raw <- handle$to_r()
+  attr(raw, ".handle") <- handle
+  class(raw) <- "so_rubin_multivar"
+  raw
+}
+
 wrap_infer_ols_stage <- function(handle) {
   structure(
     list(.handle = handle),
@@ -140,6 +154,13 @@ require_infer_estimate <- function(estimate, arg = "estimate") {
     stop(sprintf("`%s` must be a `so_infer_estimate` object.", arg), call. = FALSE)
   }
   estimate
+}
+
+require_infer_estimate_vec <- function(estimate_vec, arg = "estimate_vec") {
+  if (!inherits(estimate_vec, "so_infer_estimate_vec")) {
+    stop(sprintf("`%s` must be a `so_infer_estimate_vec` object.", arg), call. = FALSE)
+  }
+  estimate_vec
 }
 
 require_infer_stage <- function(stage, arg = "stage") {
@@ -304,20 +325,28 @@ split_where_arg <- function(where) {
 #'   (required for `"hac"`, `"driscoll_kraay"`, and time-block resampling).
 #' @returns An S3 object of class `"so_infer_sample"`.
 #' @export
-so_infer_sample <- function(data, unit, cluster = NULL, time = NULL) {
+so_infer_sample <- function(
+  data,
+  unit,
+  cluster = NULL,
+  time = NULL,
+  second_cluster = NULL
+) {
   tbl <- as_so_table(data)
   ucol <- require_scalar_string(unit, "unit")
   ccol <- if (!is.null(cluster)) require_scalar_string(cluster, "cluster") else NULL
   tcol <- if (!is.null(time)) require_scalar_string(time, "time") else NULL
-  handle <- InferSampleHandle$new_from_table(tbl, ucol, ccol, tcol)
+  scol <- if (!is.null(second_cluster)) require_scalar_string(second_cluster, "second_cluster") else NULL
+  handle <- InferSampleHandle$new_from_table(tbl, ucol, ccol, tcol, scol)
   wrap_infer_sample(handle, data = tbl, unit = ucol, row_subset = NULL)
 }
 
 #' Create an Array-Only Root Sample from Integer Unit IDs (`so-infer`)
 #'
 #' Constructs a root [`so_infer_sample`] handle directly from unique non-missing
-#' integer unit IDs, optional one-way cluster IDs, and optional integer time
-#' axis IDs without attaching a table.
+#' integer unit IDs, optional one-way cluster IDs, optional integer time axis
+#' IDs, and optional second-axis cluster IDs (for `"two_way_cluster"`) without
+#' attaching a table.
 #'
 #' @param unit_ids Non-missing integer vector of unique root unit IDs.
 #' @param cluster_ids Optional non-missing integer vector of one-way cluster IDs
@@ -325,10 +354,17 @@ so_infer_sample <- function(data, unit, cluster = NULL, time = NULL) {
 #' @param time_ids Optional non-missing integer vector of time axis IDs aligned
 #'   with `unit_ids` (required for `"hac"`, `"driscoll_kraay"`, and time-block
 #'   resampling).
+#' @param second_cluster_ids Optional non-missing integer vector of second-axis
+#'   cluster IDs aligned with `unit_ids` (required for `"two_way_cluster"`).
 #' @returns An S3 object of class `"so_infer_sample"`.
 #' @export
-so_infer_sample_from_ids <- function(unit_ids, cluster_ids = NULL, time_ids = NULL) {
-  handle <- InferSampleHandle$new_from_ids(unit_ids, cluster_ids, time_ids)
+so_infer_sample_from_ids <- function(
+  unit_ids,
+  cluster_ids = NULL,
+  time_ids = NULL,
+  second_cluster_ids = NULL
+) {
+  handle <- InferSampleHandle$new_from_ids(unit_ids, cluster_ids, time_ids, second_cluster_ids)
   wrap_infer_sample(handle, data = NULL, unit = NULL, row_subset = NULL)
 }
 
@@ -838,12 +874,13 @@ so_infer_infer <- function(
   kernel = NULL,
   lags = NULL,
   bandwidth = NULL,
-  auto = NULL
+  auto = NULL,
+  psd_policy = "clip_zero"
 ) {
   require_infer_estimate(estimate)
   if (missing(vcov)) {
     stop(
-      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'two_way_cluster', 'hac', or 'driscoll_kraay').",
       call. = FALSE
     )
   }
@@ -852,7 +889,8 @@ so_infer_infer <- function(
   h0 <- require_strict_scalar_num(null, "null")
   k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
   auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
-  raw <- estimate$.handle$infer(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  raw <- estimate$.handle$infer(vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str)
   class(raw) <- "so_infer_result"
   raw
 }
@@ -865,8 +903,8 @@ so_infer_infer <- function(
 #' without recomputation.
 #'
 #' @param estimate A `"so_infer_estimate"` handle.
-#' @param vcov Explicit variance design: `"hc0"`, `"cr0"`, `"hac"`, or
-#'   `"driscoll_kraay"` (required).
+#' @param vcov Explicit variance design: `"hc0"`, `"cr0"`, `"two_way_cluster"`,
+#'   `"hac"`, or `"driscoll_kraay"` (required).
 #' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
 #' @param null Hypothesized two-sided point null (default `0.0`).
 #' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
@@ -877,6 +915,8 @@ so_infer_infer <- function(
 #'   mutually exclusive with `lags` and `auto`.
 #' @param auto Optional automatic bandwidth selector (`"nw94"` or `"andrews"`);
 #'   mutually exclusive with `lags` and `bandwidth`.
+#' @param psd_policy Two-way cluster PSD policy: `"clip_zero"` (default),
+#'   `"raw_unclipped"`, or `"strict_reject"`.
 #' @returns An S3 list of class `"so_infer_explanation"`.
 #' @export
 so_infer_explain <- function(
@@ -887,12 +927,13 @@ so_infer_explain <- function(
   kernel = NULL,
   lags = NULL,
   bandwidth = NULL,
-  auto = NULL
+  auto = NULL,
+  psd_policy = "clip_zero"
 ) {
   require_infer_estimate(estimate)
   if (missing(vcov)) {
     stop(
-      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'two_way_cluster', 'hac', or 'driscoll_kraay').",
       call. = FALSE
     )
   }
@@ -901,7 +942,8 @@ so_infer_explain <- function(
   h0 <- require_strict_scalar_num(null, "null")
   k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
   auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
-  exp_handle <- estimate$.handle$explain(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  exp_handle <- estimate$.handle$explain(vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str)
   raw <- exp_handle$to_r()
   attr(raw, ".handle") <- exp_handle
   class(raw) <- "so_infer_explanation"
@@ -982,7 +1024,8 @@ so_infer_stage_infer_contrasts <- function(
   kernel = NULL,
   lags = NULL,
   bandwidth = NULL,
-  auto = NULL
+  auto = NULL,
+  psd_policy = "clip_zero"
 ) {
   require_infer_stage(stage)
   c_mat <- ensure_strict_real_matrix(contrasts, "contrasts")
@@ -991,7 +1034,8 @@ so_infer_stage_infer_contrasts <- function(
   h0 <- require_strict_scalar_num(null, "null")
   k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
   auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
-  raw <- stage$.handle$infer_contrasts(c_mat, vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  raw <- stage$.handle$infer_contrasts(c_mat, vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str)
   wrap_infer_result_list(raw)
 }
 
@@ -1002,8 +1046,8 @@ so_infer_stage_infer_contrasts <- function(
 #' names when formula-fitted.
 #'
 #' @param stage A `"so_infer_ols_stage"` or `"so_infer_logit_stage"` handle.
-#' @param vcov Variance design (`"hc0"`, `"cr0"`, `"hac"`, or `"driscoll_kraay"`;
-#'   default `"hc0"`).
+#' @param vcov Variance design (`"hc0"`, `"cr0"`, `"two_way_cluster"`, `"hac"`,
+#'   or `"driscoll_kraay"`; default `"hc0"`).
 #' @param alpha Two-sided significance level strictly inside `(0, 1)` (default `0.05`).
 #' @param null Hypothesized two-sided point null (default `0.0`).
 #' @param kernel Optional HAC kernel (`"bartlett"`, `"parzen"`, or
@@ -1011,6 +1055,8 @@ so_infer_stage_infer_contrasts <- function(
 #' @param lags Optional non-negative integer lag truncation.
 #' @param bandwidth Optional positive numeric continuous kernel bandwidth.
 #' @param auto Optional automatic bandwidth selector (`"nw94"` or `"andrews"`).
+#' @param psd_policy Two-way cluster PSD policy (`"clip_zero"`, `"raw_unclipped"`,
+#'   or `"strict_reject"`).
 #' @returns A `list` of `"so_infer_result"` objects (named when formula-fitted).
 #' @export
 so_infer_stage_infer_coefs <- function(
@@ -1021,7 +1067,8 @@ so_infer_stage_infer_coefs <- function(
   kernel = NULL,
   lags = NULL,
   bandwidth = NULL,
-  auto = NULL
+  auto = NULL,
+  psd_policy = "clip_zero"
 ) {
   require_infer_stage(stage)
   vcov_str <- require_scalar_string(vcov, "vcov")
@@ -1029,7 +1076,8 @@ so_infer_stage_infer_coefs <- function(
   h0 <- require_strict_scalar_num(null, "null")
   k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
   auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
-  raw <- stage$.handle$infer_coefs(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  raw <- stage$.handle$infer_coefs(vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str)
   wrap_infer_result_list(raw)
 }
 
@@ -2089,11 +2137,12 @@ evidence_for_estimate <- function(
   lags = NULL,
   bandwidth = NULL,
   auto = NULL,
+  psd_policy = "clip_zero",
   format = "list"
 ) {
   if (missing(vcov)) {
     stop(
-      "`vcov` must be specified explicitly ('hc0', 'cr0', 'hac', or 'driscoll_kraay').",
+      "`vcov` must be specified explicitly ('hc0', 'cr0', 'two_way_cluster', 'hac', or 'driscoll_kraay').",
       call. = FALSE
     )
   }
@@ -2102,10 +2151,11 @@ evidence_for_estimate <- function(
   h0 <- require_strict_scalar_num(null, "null")
   k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
   auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
   if (format == "json") {
-    return(x$.handle$evidence_json(vcov_str, a, h0, k_str, lags, bandwidth, auto_str))
+    return(x$.handle$evidence_json(vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str))
   }
-  raw <- x$.handle$evidence_list(vcov_str, a, h0, k_str, lags, bandwidth, auto_str)
+  raw <- x$.handle$evidence_list(vcov_str, a, h0, k_str, lags, bandwidth, auto_str, psd_str)
   class(raw) <- "so_infer_evidence"
   raw
 }
@@ -2618,4 +2668,820 @@ coef.so_infer_ols_stage <- function(object, ...) {
 #' @export
 coef.so_infer_logit_stage <- function(object, ...) {
   object$.handle$coefficients()
+}
+
+# ============================================================================
+# AutoInfer 2.0: EstimateVec, compare_inference, and RubinPool
+# ============================================================================
+
+#' Construct a Joint Vector of Composable Estimates (`so-infer`)
+#'
+#' Bundles one or more `"so_infer_estimate"` objects sharing the exact same
+#' nominal root sample into a `"so_infer_estimate_vec"` handle supporting exact
+#' joint covariance matrices (`vcov`), joint Wald chi-squared tests, linear
+#' contrasts, and deterministic multiplier simultaneous sup-t confidence bands.
+#'
+#' @param estimates Non-empty `list` of `"so_infer_estimate"` objects.
+#' @param names Optional character vector of coordinate names of length
+#'   `length(estimates)`.
+#' @returns An S3 object of class `"so_infer_estimate_vec"`.
+#' @export
+so_infer_estimate_vec <- function(estimates, names = NULL) {
+  if (!is.list(estimates) || inherits(estimates, "so_infer_estimate") || length(estimates) == 0L) {
+    stop("`estimates` must be a non-empty list of `so_infer_estimate` objects.", call. = FALSE)
+  }
+  builder <- InferEstimateVecBuilderHandle$new()
+  for (i in seq_along(estimates)) {
+    est <- require_infer_estimate(estimates[[i]], sprintf("estimates[[%d]]", i))
+    builder$push(est$.handle)
+  }
+  ns <- as_opt_chr_vec(names, "names")
+  wrap_infer_estimate_vec(builder$build(ns))
+}
+
+#' Compute the Joint Variance-Covariance Matrix of an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param vcov Variance design: `"hc0"` (default), `"cr0"`, `"two_way_cluster"`,
+#'   `"hac"`, or `"driscoll_kraay"`.
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional non-negative integer lag truncation.
+#' @param bandwidth Optional positive continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector (`"nw94"` or `"andrews"`).
+#' @param psd_policy Two-way cluster PSD policy (`"clip_zero"`, `"raw_unclipped"`,
+#'   or `"strict_reject"`).
+#' @param report Logical; if `TRUE`, return the full `JointVcovReport` list
+#'   with PSD/HAC diagnostics instead of the bare matrix (default `FALSE`).
+#' @returns A `k x k` numeric matrix (or named list when `report = TRUE`).
+#' @export
+so_infer_vcov <- function(
+  estimate_vec,
+  vcov = "hc0",
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  psd_policy = "clip_zero",
+  report = FALSE
+) {
+  require_infer_estimate_vec(estimate_vec)
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  if (isTRUE(report)) {
+    return(estimate_vec$.handle$vcov_report(vcov_str, k_str, lags, bandwidth, auto_str, psd_str))
+  }
+  estimate_vec$.handle$vcov(vcov_str, k_str, lags, bandwidth, auto_str, psd_str)
+}
+
+#' Joint Asymptotic Chi-Squared Wald Test on an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param vcov Variance design (`"hc0"` default, `"cr0"`, `"two_way_cluster"`,
+#'   `"hac"`, or `"driscoll_kraay"`).
+#' @param null Optional scalar or length-`k` numeric null vector (default `0.0`).
+#' @param alpha Significance level strictly inside `(0, 1)` (default `0.05`).
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional non-negative integer lag truncation.
+#' @param bandwidth Optional positive continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @param psd_policy Two-way cluster PSD policy.
+#' @returns Named list with `statistic`, `df`, `p_value`, `log_p_value`,
+#'   `p_value_underflow`, `estimates`, `null`, `std_errors`, `vcov`, `status`,
+#'   `alpha`, `vcov_kind`, `denominator_checks`, and `diagnostics`.
+#' @export
+so_infer_wald_test <- function(
+  estimate_vec,
+  vcov = "hc0",
+  null = 0.0,
+  alpha = 0.05,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  psd_policy = "clip_zero"
+) {
+  require_infer_estimate_vec(estimate_vec)
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  if (is_strict_scalar_num(null)) {
+    null_scalar <- as.double(null)
+    null_vec <- NULL
+  } else {
+    null_scalar <- 0.0
+    null_vec <- ensure_strict_real_vec(null, "null")
+  }
+  estimate_vec$.handle$joint_wald(
+    vcov_str,
+    a,
+    null_scalar,
+    null_vec,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str,
+    psd_str
+  )
+}
+
+#' Simultaneous Sup-t Confidence Bands on an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param vcov Variance design (`"hc0"` default).
+#' @param alpha Family-wise significance level strictly in `(0, 1)` (default `0.05`).
+#' @param null Scalar null value for FWER-adjusted p-values (default `0.0`).
+#' @param n_draws Number of Gaussian multiplier draws (`>= 100L`, default `10000L`).
+#' @param seed Deterministic integer RNG seed (default `42`).
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional lag truncation.
+#' @param bandwidth Optional continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @param psd_policy Two-way cluster PSD policy.
+#' @returns Named list with `names`, `estimates`, `std_errors`, `conf_int`,
+#'   `half_widths`, `adj_p_values`, `crit_value`, `pointwise_crit_value`,
+#'   `bonferroni_crit_value`, `correlation_rank`, `status`, `alpha`, `vcov`,
+#'   `n_draws`, `seed`, `denominator_checks`, and `diagnostics`.
+#' @export
+so_infer_simultaneous_ci <- function(
+  estimate_vec,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  n_draws = 10000L,
+  seed = 42,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  psd_policy = "clip_zero"
+) {
+  require_infer_estimate_vec(estimate_vec)
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  estimate_vec$.handle$simultaneous_ci(
+    vcov_str,
+    a,
+    h0,
+    n_draws,
+    seed,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str,
+    psd_str
+  )
+}
+
+#' Form a Linear Contrast Estimate from an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param weights Numeric vector of contrast weights of length `k`.
+#' @param label Optional character label for the contrast.
+#' @returns An S3 `"so_infer_estimate"` handle.
+#' @export
+so_infer_linear_contrast <- function(estimate_vec, weights, label = NULL) {
+  require_infer_estimate_vec(estimate_vec)
+  w_vec <- ensure_strict_real_vec(weights, "weights")
+  lbl <- if (!is.null(label)) require_scalar_string(label, "label") else NULL
+  wrap_infer_estimate(estimate_vec$.handle$linear_contrast(w_vec, lbl))
+}
+
+#' Apply a Matrix of Linear Contrasts to an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param contrast_mat Numeric `q x k` contrast matrix.
+#' @param labels Optional character vector of length `q`.
+#' @returns An S3 `"so_infer_estimate_vec"` handle of length `q`.
+#' @export
+so_infer_linear_contrasts <- function(estimate_vec, contrast_mat, labels = NULL) {
+  require_infer_estimate_vec(estimate_vec)
+  cm <- ensure_strict_real_matrix(contrast_mat, "contrast_mat")
+  lbls <- as_opt_chr_vec(labels, "labels")
+  wrap_infer_estimate_vec(estimate_vec$.handle$linear_contrasts(cm, lbls))
+}
+
+#' Evaluate Pointwise Inference Across All Coordinates of an EstimateVec (`so-infer`)
+#'
+#' @param estimate_vec A `"so_infer_estimate_vec"` handle.
+#' @param vcov Variance design (`"hc0"` default).
+#' @param alpha Significance level (default `0.05`).
+#' @param null Scalar point null (default `0.0`).
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional lag truncation.
+#' @param bandwidth Optional continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @param psd_policy Two-way cluster PSD policy.
+#' @returns Named list of `"so_infer_result"` objects.
+#' @export
+so_infer_pointwise <- function(
+  estimate_vec,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL,
+  psd_policy = "clip_zero"
+) {
+  require_infer_estimate_vec(estimate_vec)
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  raw <- estimate_vec$.handle$infer_pointwise(
+    vcov_str,
+    a,
+    h0,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str,
+    psd_str
+  )
+  wrap_infer_result_list(raw)
+}
+
+#' Compare Inference Across Multiple Variance Designs and Paradigms (`so-infer`)
+#'
+#' Evaluates `so_infer::compare_inference` (schema version 2) comparing two or
+#' more first-order variance designs (plus optional paired bootstrap and/or
+#' Bayesian posterior estimates) for the same estimand.
+#'
+#' @param estimate A `"so_infer_estimate"` handle.
+#' @param vcovs Character vector or list of variance design specifications. Each
+#'   element may be a string (e.g. `"hc0"`, `"cr0"`, `"two_way_cluster"`) or a
+#'   named list `list(vcov = "hac", kernel = "bartlett", lags = 3L, ...)`.
+#' @param alpha Significance level strictly in `(0, 1)` (default `0.05`).
+#' @param null Scalar point null (default `0.0`).
+#' @param psd_policy Default two-way cluster PSD policy (`"clip_zero"`).
+#' @param bootstrap Optional `"so_infer_bootstrap"` handle to include.
+#' @param bootstrap_ci_method Bootstrap CI method when `bootstrap` is supplied
+#'   (default `"bca"`).
+#' @param posterior Optional `"so_infer_posterior"` handle to include.
+#' @param posterior_interval_kind Credible interval rule when `posterior` is
+#'   supplied (default `"equal_tailed"`).
+#' @param format Output format: `"list"` (default) or `"json"`.
+#' @returns An S3 `"so_infer_comparison"` list (or JSON string when
+#'   `format = "json"`).
+#' @export
+so_infer_compare <- function(
+  estimate,
+  vcovs = list(),
+  alpha = 0.05,
+  null = 0.0,
+  psd_policy = "clip_zero",
+  bootstrap = NULL,
+  bootstrap_ci_method = "bca",
+  posterior = NULL,
+  posterior_interval_kind = "equal_tailed",
+  format = c("list", "json")
+) {
+  require_infer_estimate(estimate)
+  fmt <- match.arg(format)
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  default_psd <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+
+  builder <- InferCompareBuilderHandle$new()
+  specs <- if (is.character(vcovs)) as.list(vcovs) else vcovs
+  if (!is.list(specs)) {
+    stop("`vcovs` must be a character vector or list of vcov specifications.", call. = FALSE)
+  }
+  for (item in specs) {
+    if (is.character(item) && length(item) == 1L && !is.na(item)) {
+      builder$add_vcov(item, a, h0, NULL, NULL, NULL, NULL, default_psd)
+    } else if (is.list(item) && !is.null(item$vcov)) {
+      v_str <- require_scalar_string(item$vcov, "vcov")
+      k_str <- if (!is.null(item$kernel)) require_scalar_string(item$kernel, "kernel") else NULL
+      auto_str <- if (!is.null(item$auto)) require_scalar_string(item$auto, "auto") else NULL
+      p_str <- if (!is.null(item$psd_policy)) require_scalar_string(item$psd_policy, "psd_policy") else default_psd
+      builder$add_vcov(v_str, a, h0, k_str, item$lags, item$bandwidth, auto_str, p_str)
+    } else {
+      stop("Each entry in `vcovs` must be a vcov string or a list with a `vcov` element.", call. = FALSE)
+    }
+  }
+  if (!is.null(bootstrap)) {
+    require_infer_bootstrap(bootstrap)
+    builder$set_bootstrap(bootstrap$.handle, require_scalar_string(bootstrap_ci_method, "bootstrap_ci_method"))
+  }
+  if (!is.null(posterior)) {
+    require_infer_posterior(posterior)
+    builder$set_posterior(posterior$.handle, require_scalar_string(posterior_interval_kind, "posterior_interval_kind"))
+  }
+  if (fmt == "json") {
+    return(builder$compare_json(estimate$.handle))
+  }
+  raw <- builder$compare_list(estimate$.handle)
+  class(raw) <- "so_infer_comparison"
+  raw
+}
+
+#' Pool Scalar Multiple-Imputation Estimates via Rubin's Rules (`so-infer`)
+#'
+#' @param q Numeric vector of `m >= 2` point estimates across imputations.
+#' @param u Numeric vector of `m >= 2` non-negative within-imputation variances.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param null Scalar null value (default `0.0`).
+#' @param df_com Optional positive complete-data degrees of freedom for
+#'   Barnard-Rubin (1999) small-sample adjustment.
+#' @returns An S3 list of class `"so_rubin_scalar"`.
+#' @export
+so_pool_rubin_scalar <- function(q, u, alpha = 0.05, null = 0.0, df_com = NULL) {
+  q_vec <- ensure_strict_real_vec(q, "q")
+  u_vec <- ensure_strict_real_vec(u, "u")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  dfc <- if (is.null(df_com)) NULL else require_strict_scalar_num(df_com, "df_com")
+  raw <- rs_infer_pool_rubin_scalar(q_vec, u_vec, a, h0, dfc)
+  class(raw) <- "so_rubin_scalar"
+  raw
+}
+
+#' Pool Composable Estimate Handles via Rubin's Rules (`so-infer`)
+#'
+#' @param estimates List of `m >= 2` `"so_infer_estimate"` handles.
+#' @param vcov Variance design (`"hc0"` default).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param null Scalar null value (default `0.0`).
+#' @param df_com Optional complete-data degrees of freedom.
+#' @param psd_policy Two-way cluster PSD policy.
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional lag truncation.
+#' @param bandwidth Optional continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @returns An S3 list of class `"so_rubin_scalar"`.
+#' @export
+so_pool_rubin_estimates <- function(
+  estimates,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  df_com = NULL,
+  psd_policy = "clip_zero",
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
+  if (!is.list(estimates) || inherits(estimates, "so_infer_estimate") || length(estimates) < 2L) {
+    stop("`estimates` must be a list of at least 2 `so_infer_estimate` objects.", call. = FALSE)
+  }
+  builder <- InferEstimateVecBuilderHandle$new()
+  for (i in seq_along(estimates)) {
+    est <- require_infer_estimate(estimates[[i]], sprintf("estimates[[%d]]", i))
+    builder$push(est$.handle)
+  }
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  dfc <- if (is.null(df_com)) NULL else require_strict_scalar_num(df_com, "df_com")
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  raw <- rs_infer_pool_rubin_estimates(
+    builder,
+    vcov_str,
+    a,
+    h0,
+    dfc,
+    psd_str,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str
+  )
+  class(raw) <- "so_rubin_scalar"
+  raw
+}
+
+normalize_rubin_u_list <- function(u) {
+  if (is.array(u) && length(dim(u)) == 3L) {
+    m <- dim(u)[3L]
+    return(lapply(seq_len(m), function(l) ensure_strict_real_matrix(u[, , l], sprintf("u[,,%d]", l))))
+  }
+  if (!is.list(u) || length(u) < 2L) {
+    stop("`u` must be a list of at least 2 numeric covariance matrices or a (k x k x m) 3D array.", call. = FALSE)
+  }
+  lapply(seq_along(u), function(l) ensure_strict_real_matrix(u[[l]], sprintf("u[[%d]]", l)))
+}
+
+#' Pool Multivariate Multiple-Imputation Estimates via Rubin's Rules (`so-infer`)
+#'
+#' @param q Numeric `m x k` matrix whose rows are parameter vectors from `m >= 2`
+#'   imputations (or a list of `m` numeric vectors of length `k`).
+#' @param u List of `m` numeric `k x k` within-imputation covariance matrices
+#'   (or a `k x k x m` 3D numeric array).
+#' @param names Optional character vector of parameter names (length `k`).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param null Scalar null value for coordinate-wise tests (default `0.0`).
+#' @param df_com Optional complete-data degrees of freedom.
+#' @returns An S3 list of class `"so_rubin_multivar"`.
+#' @export
+so_pool_rubin_multivar <- function(
+  q,
+  u,
+  names = NULL,
+  alpha = 0.05,
+  null = 0.0,
+  df_com = NULL
+) {
+  q_mat <- if (is.list(q) && !is.data.frame(q)) {
+    do.call(rbind, lapply(seq_along(q), function(i) ensure_strict_real_vec(q[[i]], sprintf("q[[%d]]", i))))
+  } else {
+    ensure_strict_real_matrix(q, "q")
+  }
+  u_list <- normalize_rubin_u_list(u)
+  ns <- as_opt_chr_vec(names, "names")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  dfc <- if (is.null(df_com)) NULL else require_strict_scalar_num(df_com, "df_com")
+  handle <- rs_infer_pool_rubin_multivar(q_mat, u_list, a, h0, ns, dfc)
+  wrap_rubin_multivar(handle)
+}
+
+#' Pool Composable EstimateVec Handles via Rubin's Rules (`so-infer`)
+#'
+#' @param estimates List of `m >= 2` `"so_infer_estimate_vec"` handles.
+#' @param vcov Variance design (`"hc0"` default).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param null Scalar null value (default `0.0`).
+#' @param df_com Optional complete-data degrees of freedom.
+#' @param psd_policy Two-way cluster PSD policy.
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional lag truncation.
+#' @param bandwidth Optional continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @returns An S3 list of class `"so_rubin_multivar"`.
+#' @export
+so_pool_rubin_estimate_vecs <- function(
+  estimates,
+  vcov = "hc0",
+  alpha = 0.05,
+  null = 0.0,
+  df_com = NULL,
+  psd_policy = "clip_zero",
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
+  if (!is.list(estimates) || inherits(estimates, "so_infer_estimate_vec") || length(estimates) < 2L) {
+    stop("`estimates` must be a list of at least 2 `so_infer_estimate_vec` objects.", call. = FALSE)
+  }
+  builder <- InferEstimateVecListBuilderHandle$new()
+  for (i in seq_along(estimates)) {
+    ev <- require_infer_estimate_vec(estimates[[i]], sprintf("estimates[[%d]]", i))
+    builder$push(ev$.handle)
+  }
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  h0 <- require_strict_scalar_num(null, "null")
+  dfc <- if (is.null(df_com)) NULL else require_strict_scalar_num(df_com, "df_com")
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  handle <- rs_infer_pool_rubin_estimate_vecs(
+    builder,
+    vcov_str,
+    a,
+    h0,
+    dfc,
+    psd_str,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str
+  )
+  wrap_rubin_multivar(handle)
+}
+
+#' Unified Rubin Multiple-Imputation Pooling Entry Point (`so-infer`)
+#'
+#' Dispatches to [so_pool_rubin_estimates()] for a list of `"so_infer_estimate"`,
+#' [so_pool_rubin_estimate_vecs()] for a list of `"so_infer_estimate_vec"`,
+#' [so_pool_rubin_scalar()] for numeric vectors `(q, u)`, or
+#' [so_pool_rubin_multivar()] for matrix/list inputs `(q, u)`.
+#'
+#' @param q Numeric vector, `m x k` matrix, list of `"so_infer_estimate"`, or
+#'   list of `"so_infer_estimate_vec"`.
+#' @param u Within-imputation variances (vector) or covariances (list of matrices
+#'   or 3D array); omit when `q` is a list of composable estimate handles.
+#' @param ... Additional arguments forwarded to the specific pooling function.
+#' @returns A `"so_rubin_scalar"` or `"so_rubin_multivar"` object.
+#' @export
+so_pool_rubin <- function(q, u = NULL, ...) {
+  if (is.list(q) && !is.data.frame(q) && length(q) >= 1L) {
+    if (inherits(q[[1L]], "so_infer_estimate")) {
+      return(so_pool_rubin_estimates(q, ...))
+    }
+    if (inherits(q[[1L]], "so_infer_estimate_vec")) {
+      return(so_pool_rubin_estimate_vecs(q, ...))
+    }
+    return(so_pool_rubin_multivar(q, u, ...))
+  }
+  if (is.matrix(q)) {
+    return(so_pool_rubin_multivar(q, u, ...))
+  }
+  so_pool_rubin_scalar(q, u, ...)
+}
+
+#' Multivariate D1 Pooled Wald Test (`so-infer`)
+#'
+#' @param q Either a `"so_rubin_multivar"` object OR an `m x k` numeric matrix
+#'   (or list of `m` numeric vectors).
+#' @param u Within-imputation covariance matrices (required when `q` is raw).
+#' @param null Optional length-`k` numeric null vector (defaults to zeros).
+#' @param alpha Significance level (default `0.05`).
+#' @param df_com Optional complete-data degrees of freedom.
+#' @returns Named list with `method`, `statistic`, `df1`, `df2`, `df2_extended`,
+#'   `p_value`, `riv`, and `m`.
+#' @export
+so_pool_rubin_d1 <- function(q, u = NULL, null = NULL, alpha = 0.05, df_com = NULL) {
+  if (inherits(q, "so_rubin_multivar")) {
+    h <- attr(q, ".handle")
+    if (is.null(h)) {
+      stop("`q` is missing its native Rubin handle.", call. = FALSE)
+    }
+    null_vec <- if (is.null(null)) NULL else ensure_strict_real_vec(null, "null")
+    return(h$test_d1(null_vec))
+  }
+  q_mat <- if (is.list(q) && !is.data.frame(q)) {
+    do.call(rbind, lapply(seq_along(q), function(i) ensure_strict_real_vec(q[[i]], sprintf("q[[%d]]", i))))
+  } else {
+    ensure_strict_real_matrix(q, "q")
+  }
+  u_list <- normalize_rubin_u_list(u)
+  null_vec <- if (is.null(null)) NULL else ensure_strict_real_vec(null, "null")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  dfc <- if (is.null(df_com)) NULL else require_strict_scalar_num(df_com, "df_com")
+  rs_infer_pool_rubin_d1(q_mat, u_list, a, null_vec, dfc)
+}
+
+#' Multivariate D1 Linear-Contrast Pooled Wald Test (`so-infer`)
+#'
+#' @param pooled A `"so_rubin_multivar"` object.
+#' @param contrast_mat Numeric `r x k` contrast matrix.
+#' @param c0 Optional length-`r` numeric null vector (defaults to zeros).
+#' @returns Named list with `method`, `statistic`, `df1`, `df2`, `df2_extended`,
+#'   `p_value`, `riv`, and `m`.
+#' @export
+so_pool_rubin_d1_contrast <- function(pooled, contrast_mat, c0 = NULL) {
+  if (!inherits(pooled, "so_rubin_multivar")) {
+    stop("`pooled` must be a `so_rubin_multivar` object.", call. = FALSE)
+  }
+  h <- attr(pooled, ".handle")
+  if (is.null(h)) {
+    stop("`pooled` is missing its native Rubin handle.", call. = FALSE)
+  }
+  cm <- ensure_strict_real_matrix(contrast_mat, "contrast_mat")
+  c0_vec <- if (is.null(c0)) NULL else ensure_strict_real_vec(c0, "c0")
+  h$test_d1_contrast(cm, c0_vec)
+}
+
+#' Li-Meng-Raghunathan-Rubin D2 Pooled Wald Test (`so-infer`)
+#'
+#' @param d_stats Numeric vector of `m >= 2` non-negative chi-squared Wald statistics.
+#' @param k Positive integer degrees of freedom.
+#' @returns Named list with `method`, `statistic`, `df1`, `df2`, `df2_extended`,
+#'   `p_value`, `riv`, and `m`.
+#' @export
+so_pool_rubin_d2 <- function(d_stats, k) {
+  ds <- ensure_strict_real_vec(d_stats, "d_stats")
+  rs_infer_pool_rubin_d2(ds, k)
+}
+
+#' Pool Joint Wald Statistics Across EstimateVecs via D2 (`so-infer`)
+#'
+#' @param estimates List of `m >= 2` `"so_infer_estimate_vec"` handles.
+#' @param null Optional length-`k` numeric null vector (defaults to zeros).
+#' @param vcov Variance design (`"hc0"` default).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param psd_policy Two-way cluster PSD policy.
+#' @param kernel Optional HAC kernel.
+#' @param lags Optional lag truncation.
+#' @param bandwidth Optional continuous HAC bandwidth.
+#' @param auto Optional automatic HAC bandwidth selector.
+#' @returns Named list with `method`, `statistic`, `df1`, `df2`, `df2_extended`,
+#'   `p_value`, `riv`, and `m`.
+#' @export
+so_pool_rubin_d2_estimate_vecs <- function(
+  estimates,
+  null = NULL,
+  vcov = "hc0",
+  alpha = 0.05,
+  psd_policy = "clip_zero",
+  kernel = NULL,
+  lags = NULL,
+  bandwidth = NULL,
+  auto = NULL
+) {
+  if (!is.list(estimates) || inherits(estimates, "so_infer_estimate_vec") || length(estimates) < 2L) {
+    stop("`estimates` must be a list of at least 2 `so_infer_estimate_vec` objects.", call. = FALSE)
+  }
+  builder <- InferEstimateVecListBuilderHandle$new()
+  for (i in seq_along(estimates)) {
+    ev <- require_infer_estimate_vec(estimates[[i]], sprintf("estimates[[%d]]", i))
+    builder$push(ev$.handle)
+  }
+  null_vec <- if (is.null(null)) NULL else ensure_strict_real_vec(null, "null")
+  vcov_str <- require_scalar_string(vcov, "vcov")
+  a <- require_strict_scalar_num(alpha, "alpha")
+  psd_str <- if (!is.null(psd_policy)) require_scalar_string(psd_policy, "psd_policy") else NULL
+  k_str <- if (!is.null(kernel)) require_scalar_string(kernel, "kernel") else NULL
+  auto_str <- if (!is.null(auto)) require_scalar_string(auto, "auto") else NULL
+  rs_infer_pool_rubin_d2_estimate_vecs(
+    builder,
+    vcov_str,
+    a,
+    null_vec,
+    psd_str,
+    k_str,
+    lags,
+    bandwidth,
+    auto_str
+  )
+}
+
+#' @export
+print.so_infer_estimate_vec <- function(x, ...) {
+  cat(sprintf(
+    "<so_infer_estimate_vec: k=%d, n_root=%d, support_len=%d>\n",
+    x$.handle$len(),
+    x$.handle$n_root(),
+    x$.handle$support_len()
+  ))
+  invisible(x)
+}
+
+#' @export
+coef.so_infer_estimate_vec <- function(object, ...) {
+  object$.handle$values()
+}
+
+#' @export
+vcov.so_infer_estimate_vec <- function(object, vcov = "hc0", ...) {
+  so_infer_vcov(object, vcov = vcov, ...)
+}
+
+#' @export
+confint.so_infer_estimate_vec <- function(
+  object,
+  parm,
+  level = 0.95,
+  vcov = "hc0",
+  simultaneous = TRUE,
+  n_draws = 10000L,
+  seed = 42,
+  ...
+) {
+  alpha <- 1.0 - require_strict_scalar_num(level, "level")
+  if (isTRUE(simultaneous)) {
+    res <- so_infer_simultaneous_ci(
+      object,
+      vcov = vcov,
+      alpha = alpha,
+      n_draws = n_draws,
+      seed = seed,
+      ...
+    )
+    ci <- res$conf_int
+  } else {
+    pts <- so_infer_pointwise(object, vcov = vcov, alpha = alpha, ...)
+    nms <- object$.handle$names()
+    lo <- vapply(pts, function(p) if (is.null(p$conf_int)) NA_real_ else p$conf_int$lower, numeric(1L))
+    hi <- vapply(pts, function(p) if (is.null(p$conf_int)) NA_real_ else p$conf_int$upper, numeric(1L))
+    ci <- cbind(lo, hi)
+    rownames(ci) <- nms
+    colnames(ci) <- c(
+      sprintf("%.1f %%", 100.0 * (alpha * 0.5)),
+      sprintf("%.1f %%", 100.0 * (1.0 - alpha * 0.5))
+    )
+  }
+  if (!missing(parm) && !is.null(ci)) {
+    ci <- ci[parm, , drop = FALSE]
+  }
+  ci
+}
+
+#' @export
+summary.so_infer_estimate_vec <- function(object, ...) {
+  raw <- object$.handle$summary()
+  class(raw) <- "summary.so_infer_estimate_vec"
+  raw
+}
+
+#' @export
+print.summary.so_infer_estimate_vec <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide EstimateVec Summary [k=%d, n_root=%d, support_len=%d]\n",
+    length(x$names),
+    x$n_root,
+    x$support_len
+  ))
+  tab <- data.frame(
+    estimate = as.numeric(x$estimates),
+    std.error = as.numeric(x$std_errors),
+    statistic = as.numeric(x$statistics),
+    p.value = as.numeric(x$p_values),
+    row.names = x$names,
+    check.names = FALSE
+  )
+  print(tab)
+  invisible(x)
+}
+
+#' @export
+print.so_infer_comparison <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide InferenceComparison [v%d, label='%s', baseline='%s', designs=%d]\n",
+    x$schema_version,
+    x$label,
+    x$baseline_design,
+    length(x$entries)
+  ))
+  if (!is.null(x$max_se_inflation_ratio)) {
+    cat(sprintf(
+      "  SE ratio range  : [%.4f, %.4f]\n",
+      x$min_se_inflation_ratio,
+      x$max_se_inflation_ratio
+    ))
+  }
+  cat(sprintf(
+    "  discordance     : rejection=%s, status=%s\n",
+    x$rejection_discordance,
+    x$status_discordance
+  ))
+  invisible(x)
+}
+
+#' @export
+print.so_rubin_scalar <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide RubinPool Scalar [m=%d, status=%s, alpha=%g]\n",
+    x$m,
+    x$status,
+    x$alpha
+  ))
+  cat(sprintf("  pooled_estimate : %s\n", format(x$pooled_estimate, digits = 12L)))
+  if (!is.null(x$std_error)) {
+    cat(sprintf("  std_error       : %s\n", format(x$std_error, digits = 12L)))
+  }
+  if (!is.null(x$fmi)) {
+    cat(sprintf("  fmi             : %.4f\n", x$fmi))
+  }
+  cat(sprintf("  df              : %s\n", format(x$df_extended, digits = 6L)))
+  invisible(x)
+}
+
+#' @export
+print.so_rubin_multivar <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide RubinPool Multivar [m=%d, dim=%d, alpha=%g]\n",
+    x$m,
+    x$dim,
+    x$alpha
+  ))
+  print(x$pooled_estimate)
+  invisible(x)
+}
+
+#' @export
+summary.so_rubin_multivar <- function(object, ...) {
+  h <- attr(object, ".handle")
+  if (is.null(h)) {
+    stop("`object` is missing its native Rubin handle.", call. = FALSE)
+  }
+  raw <- h$summary()
+  class(raw) <- "summary.so_rubin_multivar"
+  raw
+}
+
+#' @export
+print.summary.so_rubin_multivar <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide RubinPool Summary [m=%d, dim=%d]\n",
+    x$m,
+    x$dim
+  ))
+  tab <- data.frame(
+    estimate = as.numeric(x$estimates),
+    std.error = as.numeric(x$std_errors),
+    statistic = as.numeric(x$statistics),
+    p.value = as.numeric(x$p_values),
+    row.names = x$names,
+    check.names = FALSE
+  )
+  print(tab)
+  invisible(x)
 }

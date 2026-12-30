@@ -14,34 +14,52 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{mpsc, Mutex};
 
 use indexmap::IndexSet;
 use savvy::{
-    savvy, IntegerSexp, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
-    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
+    savvy, FunctionArgs, FunctionSexp, IntegerSexp, ListSexp, NotAvailableValue, NullSexp,
+    OwnedIntegerSexp, OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp,
+    Sexp, StringSexp, TypedSexp,
 };
-use so_autodiff::Var;
+use so_autodiff::{
+    ode_rk45, ode_rk45_adjoint, ode_rk45_forward_sens, quad_gk15, quad_gk15_adaptive,
+    OdeAdjointResult, OdeConfig, OdeForwardSensResult, OdeSolution, OdeSystem, QuadConfig,
+    QuadDomain, QuadResult, Var,
+};
 use so_bayes::{
     bayes_factor, bayesian_linear_regression, bayesian_logistic_regression, bfmi_per_chain,
     compare_models, ess_adjusted_bh_test, ess_adjusted_bh_test_from_draws, ess_bulk, ess_tail, eti,
     eval_marginal_laplace, fit_advi, fit_hierarchical_normal, fit_laplace, fit_marginal_laplace,
-    fit_pathfinder, hdi, hierarchical_normal_model, hierarchical_normal_model_configured, loo_pit,
-    loo_pit_continuous, loo_pit_discrete, loo_pit_discrete_cdf, mcse_mean, mcse_sd, psis_loo,
-    psis_smooth_log_weights, r_hat, sample_hmc, sample_mclmc, sample_metropolis, sample_nuts,
-    sample_slice, sample_smc, sample_walnuts, savage_dickey_bf, sbc_check, sbc_from_draws,
-    sbc_from_ranks, summarize, waic, AdviConfig, AdviMode, AutoScalePrior, BayesFamily,
-    BayesFormulaConfig, BayesFormulaModel, BayesLinearConfig, BayesLogisticConfig,
-    BhCalibrationConfig, BhCalibrationResult, CalibrationFailure, CompiledBayesModel,
-    HierarchicalNormalConfig, HmcConfig, InferenceData, LaplaceConfig, LogDensity, LooPitConfig,
-    LooPitResult, MassMatrixKind, MclmcConfig, MclmcDiagnostics, MetropolisConfig, ModelBuilder,
-    NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult, RandomEffectsParam,
-    ReferenceMoments, SbcConfig, SbcResult, SliceConfig, SmcConfig, SmcKernel, SparseLaplaceConfig,
+    fit_pathfinder, hdi, hierarchical_normal_model, hierarchical_normal_model_configured,
+    hsgp_rq_spectral_density_quad, hsgp_spectral_density, loo_pit, loo_pit_continuous,
+    loo_pit_discrete, loo_pit_discrete_cdf, mcse_mean, mcse_sd, psis_loo, psis_smooth_log_weights,
+    r_hat, sample_compound_nuts_gibbs, sample_discrete_gibbs, sample_hmc, sample_mclmc,
+    sample_metropolis, sample_nuts, sample_slice, sample_smc, sample_smc_abc, sample_walnuts,
+    savage_dickey_bf, sbc_check, sbc_from_draws, sbc_from_ranks, summarize, waic, AbcDistance,
+    AbcKernel, AdviConfig, AdviMode, ArdBaseKernel, AutoScalePrior, BartConfig, BartFit, BartKind,
+    BartModel, BartPrediction, BayesFamily, BayesFormulaConfig, BayesFormulaModel,
+    BayesLinearConfig, BayesLogisticConfig, BhCalibrationConfig, BhCalibrationResult,
+    CalibrationFailure, ClosureAbcTarget, CompiledBayesModel, CompoundInferenceData,
+    CompoundNutsGibbsConfig, CompoundTarget, DiscreteDomain, DiscreteGibbsConfig,
+    DiscreteGibbsResult, DiscreteGibbsTarget, DiscreteKernelKind, DiscreteParamDiagnostics,
+    DiscreteScanOrder, ExactGp, ExactGpConfig, ExactGpFit, GpKernel, GpPrediction,
+    HierarchicalNormalConfig, HmcConfig, HsgpConfig, HsgpFit, HsgpHandle, HsgpKernel, HsgpModel,
+    HsgpPriorSpec, InferenceData, LaplaceConfig, LogDensity, LooPitConfig, LooPitResult,
+    MarkovKernel1d, MassMatrixKind, MclmcConfig, MclmcDiagnostics, MetropolisConfig, ModelBuilder,
+    NutsConfig, Param, PathfinderConfig, PredictiveSamples, PsisLooResult, QuasiseparableGp1d,
+    QuasiseparableGp1dConfig, QuasiseparableGp1dFit, RandomEffectsParam, ReferenceMoments,
+    SbcConfig, SbcResult, SliceConfig, SmcAbcConfig, SmcAbcResult, SmcAbcStopReason, SmcConfig,
+    SmcKernel, SparseGp, SparseGpConfig, SparseGpFit, SparseGpMethod, SparseLaplaceConfig,
     SparseLaplaceEval, SparseLaplaceResult, TestedMoment, WaicResult, WalnutsConfig, WeightMethod,
 };
-use so_core::{MissingPolicy, OwnedColumn, Table};
+use so_core::{ConfigBuilder, MissingPolicy, OwnedColumn, SoError, SoResult, SoRng, Table};
 use so_formula::{ArithExpr, Factor, Formula};
+use so_linalg::Mat;
 
-use crate::convert::{mat_to_r_matrix, rows_to_r_matrix, so_err, usize_to_i32, vec3_to_r_array};
+use crate::convert::{
+    mat_to_r_matrix, named_real_vec, rows_to_r_matrix, so_err, usize_to_i32, vec3_to_r_array,
+};
 use crate::na_bridge::{
     classify_real, extract_r_table, extract_real_vec_for_policy, is_r_na_int, is_r_na_logical,
     parse_missing_policy, real_matrix_as_mat_ref, validate_binary_f64_sexp,
@@ -1277,6 +1295,7 @@ struct BayesModelHandle {
     builder: ModelBuilder,
     vars: BTreeMap<String, Var>,
     vec_vars: BTreeMap<String, Vec<Var>>,
+    hsgps: BTreeMap<String, HsgpHandle>,
 }
 
 impl BayesModelHandle {
@@ -1415,6 +1434,67 @@ impl BayesModelHandle {
         }
     }
 
+    fn resolve_param_seq(&self, sexp: Sexp, arg_name: &str) -> savvy::Result<Vec<Param>> {
+        match sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                let slice = validate_finite_real_slice(arg_name, r.as_slice())?;
+                Ok(slice.iter().map(|&c| Param::from(c)).collect())
+            }
+            TypedSexp::Integer(iv) => {
+                let raw = iv.as_slice();
+                let mut out = Vec::with_capacity(raw.len());
+                for (idx, &v) in raw.iter().enumerate() {
+                    if is_r_na_int(v) {
+                        return Err(savvy::Error::new(format!(
+                            "missing NA_integer_ in `{arg_name}` at 1-based index {}",
+                            idx + 1
+                        )));
+                    }
+                    out.push(Param::from(f64::from(v)));
+                }
+                Ok(out)
+            }
+            TypedSexp::String(sv) => {
+                let items: Vec<&str> = sv.iter().collect();
+                if let [single] = items.as_slice() {
+                    if single.is_na() {
+                        return Err(savvy::Error::new(format!(
+                            "missing NA_character_ variable name in `{arg_name}`"
+                        )));
+                    }
+                    if let Some(vec) = self.vec_vars.get(*single) {
+                        return Ok(vec.iter().copied().map(Param::from).collect());
+                    }
+                }
+                let mut out = Vec::with_capacity(items.len());
+                for name in items {
+                    if name.is_na() {
+                        return Err(savvy::Error::new(format!(
+                            "missing NA_character_ variable name in `{arg_name}`"
+                        )));
+                    }
+                    let v = self.vars.get(name).copied().ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "unknown Bayesian model variable `{name}` in `{arg_name}`"
+                        ))
+                    })?;
+                    out.push(Param::from(v));
+                }
+                Ok(out)
+            }
+            TypedSexp::List(lv) => {
+                let mut out = Vec::with_capacity(lv.len());
+                for (_, elem) in lv.iter() {
+                    out.push(self.resolve_param(elem, arg_name)?);
+                }
+                Ok(out)
+            }
+            _ => Err(savvy::Error::new(format!(
+                "`{arg_name}` must be a numeric vector, character vector of variable names, or list of constants/variables"
+            ))),
+        }
+    }
+
     fn register_lower_tri(&mut self, name: &str, dim: usize, vars: &[Var]) {
         self.vec_vars.insert(name.to_owned(), vars.to_vec());
         let mut idx = 0usize;
@@ -1436,6 +1516,7 @@ impl BayesModelHandle {
             builder: ModelBuilder::new(),
             vars: BTreeMap::new(),
             vec_vars: BTreeMap::new(),
+            hsgps: BTreeMap::new(),
         })
     }
 
@@ -2029,6 +2110,124 @@ impl BayesModelHandle {
         let v = self.resolve_var(logp_var, "logp_var")?;
         self.builder.add_potential(name, v);
         Ok(())
+    }
+
+    fn add_hsgp(
+        &mut self,
+        name: &str,
+        x: RealSexp,
+        kernel: &str,
+        n_basis: IntegerSexp,
+        boundary_factors: RealSexp,
+        variance: Sexp,
+        length_scales: Sexp,
+        alpha: Option<Sexp>,
+    ) -> savvy::Result<Sexp> {
+        let xref = real_matrix_as_mat_ref(&x, "x")?;
+        let hk = parse_hsgp_kernel(kernel)?;
+        let raw_nb = n_basis.as_slice();
+        if raw_nb.is_empty() {
+            return Err(savvy::Error::new(
+                "`n_basis` must contain at least one positive integer",
+            ));
+        }
+        let mut nb = Vec::with_capacity(raw_nb.len());
+        for &m in raw_nb {
+            nb.push(validate_positive_usize(m, "n_basis")?);
+        }
+        let bf = validate_finite_real_slice("boundary_factors", boundary_factors.as_slice())?;
+        let var_p = self.resolve_param(variance, "variance")?;
+        let ls_p = self.resolve_param_seq(length_scales, "length_scales")?;
+        let alpha_p = match alpha {
+            Some(a) => Some(self.resolve_param(a, "alpha")?),
+            None => None,
+        };
+        let spec = HsgpPriorSpec {
+            kernel: hk,
+            n_basis: nb,
+            boundary_factors: bf.to_vec(),
+            variance: var_p,
+            length_scales: ls_p,
+            alpha: alpha_p,
+        };
+        let handle = self.builder.add_hsgp(name, xref, &spec).map_err(so_err)?;
+        self.register_vec(name, &handle.f);
+        self.register_vec(&format!("{name}_z"), handle.z.vars());
+        self.register_vec(&format!("{name}_beta"), &handle.beta);
+
+        let nb_per_dim: Vec<i32> = handle
+            .basis
+            .n_basis_per_dim()
+            .iter()
+            .map(|&v| usize_to_i32(v))
+            .collect();
+        let mut out = OwnedListSexp::new(7, true)?;
+        out.set_name_and_value(0, "name", OwnedStringSexp::try_from_scalar(name)?)?;
+        out.set_name_and_value(
+            1,
+            "input_dim",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(handle.basis.input_dim()))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_basis_per_dim",
+            OwnedIntegerSexp::try_from_slice(&nb_per_dim)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "n_basis_total",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(handle.basis.n_basis_total()))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "centers",
+            OwnedRealSexp::try_from_slice(handle.basis.centers())?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "boundaries",
+            OwnedRealSexp::try_from_slice(handle.basis.boundaries())?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "phi",
+            mat_to_r_matrix(handle.basis.phi().as_ref(), None, None)?,
+        )?;
+        self.hsgps.insert(name.to_owned(), handle);
+        Ok(out.into())
+    }
+
+    fn hsgp_design_matrix(&self, name: &str, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let hsgp = self.hsgps.get(name).ok_or_else(|| {
+            savvy::Error::new(format!("unknown HSGP handle `{name}` in BayesModelHandle"))
+        })?;
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let mat = hsgp.basis.design_matrix(xr).map_err(so_err)?;
+        mat_to_r_matrix(mat.as_ref(), None, None)
+    }
+
+    fn observe_hsgp_normal(
+        &mut self,
+        name: &str,
+        hsgp_name: &str,
+        sigma: Sexp,
+        y: RealSexp,
+        intercept: Option<Sexp>,
+    ) -> savvy::Result<()> {
+        let y_s = validate_finite_real_slice("y", y.as_slice())?;
+        let sig_p = self.resolve_param(sigma, "sigma")?;
+        let int_var = match intercept {
+            Some(s) => Some(self.resolve_var(s, "intercept")?),
+            None => None,
+        };
+        let hsgp = self.hsgps.get(hsgp_name).ok_or_else(|| {
+            savvy::Error::new(format!(
+                "unknown HSGP handle `{hsgp_name}` in observe_hsgp_normal"
+            ))
+        })?;
+        self.builder
+            .observe_hsgp_normal(name, hsgp, int_var, sig_p, y_s)
+            .map_err(so_err)
     }
 
     // ---- Inference Entrypoints ----
@@ -5195,4 +5394,3325 @@ fn rs_bayes_ess_adjusted_bh_test_draws(
         ess_adjusted_bh_test_from_draws(&idata.idata, &reference.idata, name_refs.as_deref(), &cfg)
             .map_err(so_err)?;
     bh_calibration_result_to_r(res)
+}
+
+// ============================================================================
+// Wave C2: Composable Gaussian Process Engine (`GpKernel`, `ExactGp`, `Hsgp`,
+//          `QuasiseparableGp1d`, `SparseGp`)
+// ============================================================================
+
+fn parse_ard_base_kernel(name: &str, alpha: f64) -> savvy::Result<ArdBaseKernel> {
+    match name.to_ascii_lowercase().as_str() {
+        "rbf" | "se" | "squared_exponential" => Ok(ArdBaseKernel::Rbf),
+        "matern12" | "matern_12" | "exp" => Ok(ArdBaseKernel::Matern12),
+        "matern32" | "matern_32" => Ok(ArdBaseKernel::Matern32),
+        "matern52" | "matern_52" => Ok(ArdBaseKernel::Matern52),
+        "rational_quadratic" | "rational-quadratic" | "rq" => {
+            Ok(ArdBaseKernel::RationalQuadratic {
+                alpha: validate_scalar_f64(alpha, "alpha")?,
+            })
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid ARD base kernel `{other}` (expected 'rbf', 'matern12', 'matern32', 'matern52', or 'rational_quadratic')"
+        ))),
+    }
+}
+
+fn parse_hsgp_kernel(name: &str) -> savvy::Result<HsgpKernel> {
+    match name.to_ascii_lowercase().as_str() {
+        "rbf" | "se" | "squared_exponential" => Ok(HsgpKernel::Rbf),
+        "matern12" | "matern_12" | "exp" => Ok(HsgpKernel::Matern12),
+        "matern32" | "matern_32" => Ok(HsgpKernel::Matern32),
+        "matern52" | "matern_52" => Ok(HsgpKernel::Matern52),
+        "rational_quadratic" | "rational-quadratic" | "rq" => Ok(HsgpKernel::RationalQuadratic),
+        other => Err(savvy::Error::new(format!(
+            "invalid HSGP kernel `{other}` (expected 'rbf', 'matern12', 'matern32', 'matern52', or 'rational_quadratic')"
+        ))),
+    }
+}
+
+fn hsgp_kernel_label(k: HsgpKernel) -> &'static str {
+    match k {
+        HsgpKernel::Rbf => "rbf",
+        HsgpKernel::Matern12 => "matern12",
+        HsgpKernel::Matern32 => "matern32",
+        HsgpKernel::Matern52 => "matern52",
+        HsgpKernel::RationalQuadratic => "rational_quadratic",
+    }
+}
+
+fn parse_sparse_gp_method(name: &str) -> savvy::Result<SparseGpMethod> {
+    match name.to_ascii_lowercase().as_str() {
+        "vfe" | "titsias" => Ok(SparseGpMethod::Vfe),
+        "dtc" | "seeger" => Ok(SparseGpMethod::Dtc),
+        "fitc" | "snelson" => Ok(SparseGpMethod::Fitc),
+        other => Err(savvy::Error::new(format!(
+            "invalid SparseGp method `{other}` (expected 'vfe', 'dtc', or 'fitc')"
+        ))),
+    }
+}
+
+fn sparse_gp_method_label(m: SparseGpMethod) -> &'static str {
+    match m {
+        SparseGpMethod::Vfe => "vfe",
+        SparseGpMethod::Dtc => "dtc",
+        SparseGpMethod::Fitc => "fitc",
+    }
+}
+
+fn parse_log_param_bounds(bounds: Option<RealSexp>) -> savvy::Result<(f64, f64)> {
+    let Some(b) = bounds else {
+        return Ok((-12.0, 12.0));
+    };
+    let s = validate_finite_real_slice("log_param_bounds", b.as_slice())?;
+    if s.len() != 2 {
+        return Err(savvy::Error::new(
+            "`log_param_bounds` must be a numeric vector of length 2: c(low, high)",
+        ));
+    }
+    Ok((s[0], s[1]))
+}
+
+fn gp_prediction_to_r(pred: GpPrediction) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(3, true)?;
+    out.set_name_and_value(0, "mean", OwnedRealSexp::try_from_slice(&pred.mean)?)?;
+    out.set_name_and_value(
+        1,
+        "variance",
+        OwnedRealSexp::try_from_slice(&pred.variance)?,
+    )?;
+    out.set_name_and_value(2, "std_dev", OwnedRealSexp::try_from_slice(&pred.std_dev)?)?;
+    Ok(out.into())
+}
+
+fn gp_mean_cov_to_r(mean: &[f64], cov: &Mat<f64>) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(2, true)?;
+    out.set_name_and_value(0, "mean", OwnedRealSexp::try_from_slice(mean)?)?;
+    out.set_name_and_value(1, "cov", mat_to_r_matrix(cov.as_ref(), None, None)?)?;
+    Ok(out.into())
+}
+
+fn kernel_params_to_r(names: &[String], log_params: &[f64]) -> savvy::Result<Sexp> {
+    let vals: Vec<f64> = log_params.iter().map(|&lp| lp.exp()).collect();
+    named_real_vec(&vals, names)
+}
+
+#[savvy]
+struct GpKernelHandle {
+    inner: GpKernel,
+}
+
+#[savvy]
+impl GpKernelHandle {
+    fn rbf(length_scale: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Rbf {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn matern12(length_scale: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Matern12 {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn matern32(length_scale: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Matern32 {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn matern52(length_scale: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Matern52 {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn rational_quadratic(length_scale: f64, alpha: f64) -> savvy::Result<Self> {
+        let k = GpKernel::RationalQuadratic {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+            alpha: validate_scalar_f64(alpha, "alpha")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn periodic(length_scale: f64, period: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Periodic {
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+            period: validate_scalar_f64(period, "period")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn linear(sigma_0: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Linear {
+            sigma_0: validate_scalar_f64(sigma_0, "sigma_0")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn white_noise(variance: f64) -> savvy::Result<Self> {
+        let k = GpKernel::WhiteNoise {
+            variance: validate_scalar_f64(variance, "variance")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn constant(c: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Constant {
+            c: validate_scalar_f64(c, "c")?,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn ard(base: &str, length_scales: RealSexp, alpha: f64) -> savvy::Result<Self> {
+        let ls = validate_finite_real_slice("length_scales", length_scales.as_slice())?.to_vec();
+        let base_enum = parse_ard_base_kernel(base, alpha)?;
+        let k = GpKernel::Ard {
+            base: base_enum,
+            length_scales: ls,
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn scale(&self, variance: f64) -> savvy::Result<Self> {
+        let k = GpKernel::Scale {
+            variance: validate_scalar_f64(variance, "variance")?,
+            kernel: Box::new(self.inner.clone()),
+        };
+        k.validate(None).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn add(&self, rhs: &GpKernelHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: GpKernel::Sum(Box::new(self.inner.clone()), Box::new(rhs.inner.clone())),
+        })
+    }
+
+    fn mul(&self, rhs: &GpKernelHandle) -> savvy::Result<Self> {
+        Ok(Self {
+            inner: GpKernel::Product(Box::new(self.inner.clone()), Box::new(rhs.inner.clone())),
+        })
+    }
+
+    fn n_params(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_params()))?.into())
+    }
+
+    fn param_names(&self) -> savvy::Result<Sexp> {
+        let names = self.inner.param_names();
+        Ok(OwnedStringSexp::try_from_slice(&names)?.into())
+    }
+
+    fn pack_log_params(&self) -> savvy::Result<Sexp> {
+        let lp = self.inner.pack_log_params().map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&lp)?.into())
+    }
+
+    fn with_log_params(&self, log_params: RealSexp) -> savvy::Result<Self> {
+        let lp = validate_finite_real_slice("log_params", log_params.as_slice())?;
+        let k = self.inner.with_log_params(lp).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn eval(&self, x1: RealSexp, x2: RealSexp) -> savvy::Result<Sexp> {
+        let v1 = validate_finite_real_slice("x1", x1.as_slice())?;
+        let v2 = validate_finite_real_slice("x2", x2.as_slice())?;
+        let val = self.inner.eval(v1, v2).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+    }
+
+    fn eval_with_grads(&self, x1: RealSexp, x2: RealSexp) -> savvy::Result<Sexp> {
+        let v1 = validate_finite_real_slice("x1", x1.as_slice())?;
+        let v2 = validate_finite_real_slice("x2", x2.as_slice())?;
+        let (val, grad) = self.inner.eval_with_grads(v1, v2).map_err(so_err)?;
+        let mut out = OwnedListSexp::new(2, true)?;
+        out.set_name_and_value(0, "value", OwnedRealSexp::try_from_scalar(val)?)?;
+        out.set_name_and_value(1, "grad", OwnedRealSexp::try_from_slice(&grad)?)?;
+        Ok(out.into())
+    }
+
+    fn eval_diag_with_grads(&self, x: RealSexp) -> savvy::Result<Sexp> {
+        let v = validate_finite_real_slice("x", x.as_slice())?;
+        let (val, grad) = self.inner.eval_diag_with_grads(v).map_err(so_err)?;
+        let mut out = OwnedListSexp::new(2, true)?;
+        out.set_name_and_value(0, "value", OwnedRealSexp::try_from_scalar(val)?)?;
+        out.set_name_and_value(1, "grad", OwnedRealSexp::try_from_slice(&grad)?)?;
+        Ok(out.into())
+    }
+
+    fn eval_spatial_grad(&self, x1: RealSexp, x2: RealSexp) -> savvy::Result<Sexp> {
+        let v1 = validate_finite_real_slice("x1", x1.as_slice())?;
+        let v2 = validate_finite_real_slice("x2", x2.as_slice())?;
+        let (val, grad) = self.inner.eval_spatial_grad(v1, v2).map_err(so_err)?;
+        let mut out = OwnedListSexp::new(2, true)?;
+        out.set_name_and_value(0, "value", OwnedRealSexp::try_from_scalar(val)?)?;
+        out.set_name_and_value(1, "grad", OwnedRealSexp::try_from_slice(&grad)?)?;
+        Ok(out.into())
+    }
+
+    fn gram(&self, x: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x, "x")?;
+        let mat = self.inner.gram(xr).map_err(so_err)?;
+        mat_to_r_matrix(mat.as_ref(), None, None)
+    }
+
+    fn cross_gram(&self, x1: RealSexp, x2: RealSexp) -> savvy::Result<Sexp> {
+        let r1 = real_matrix_as_mat_ref(&x1, "x1")?;
+        let r2 = real_matrix_as_mat_ref(&x2, "x2")?;
+        let mat = self.inner.cross_gram(r1, r2).map_err(so_err)?;
+        mat_to_r_matrix(mat.as_ref(), None, None)
+    }
+
+    fn diag(&self, x: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x, "x")?;
+        let d = self.inner.diag(xr).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&d)?.into())
+    }
+}
+
+#[savvy]
+struct MarkovKernel1dHandle {
+    inner: MarkovKernel1d,
+}
+
+#[savvy]
+impl MarkovKernel1dHandle {
+    fn matern12(variance: f64, length_scale: f64) -> savvy::Result<Self> {
+        let k = MarkovKernel1d::Matern12 {
+            variance: validate_scalar_f64(variance, "variance")?,
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate().map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn matern32(variance: f64, length_scale: f64) -> savvy::Result<Self> {
+        let k = MarkovKernel1d::Matern32 {
+            variance: validate_scalar_f64(variance, "variance")?,
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate().map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn matern52(variance: f64, length_scale: f64) -> savvy::Result<Self> {
+        let k = MarkovKernel1d::Matern52 {
+            variance: validate_scalar_f64(variance, "variance")?,
+            length_scale: validate_scalar_f64(length_scale, "length_scale")?,
+        };
+        k.validate().map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn from_gp_kernel(kernel: &GpKernelHandle) -> savvy::Result<Self> {
+        let k = MarkovKernel1d::from_gp_kernel(&kernel.inner).map_err(so_err)?;
+        Ok(Self { inner: k })
+    }
+
+    fn to_gp_kernel(&self) -> savvy::Result<GpKernelHandle> {
+        Ok(GpKernelHandle {
+            inner: self.inner.to_gp_kernel(),
+        })
+    }
+
+    fn add(&self, rhs: &MarkovKernel1dHandle) -> savvy::Result<Self> {
+        let mut parts = Vec::new();
+        match &self.inner {
+            MarkovKernel1d::Sum(v) => parts.extend(v.iter().cloned()),
+            other => parts.push(other.clone()),
+        }
+        match &rhs.inner {
+            MarkovKernel1d::Sum(v) => parts.extend(v.iter().cloned()),
+            other => parts.push(other.clone()),
+        }
+        Ok(Self {
+            inner: MarkovKernel1d::Sum(parts),
+        })
+    }
+
+    fn state_dim(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.state_dim()))?.into())
+    }
+
+    fn n_params(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_params()))?.into())
+    }
+
+    fn param_names(&self) -> savvy::Result<Sexp> {
+        let names = self.inner.param_names();
+        Ok(OwnedStringSexp::try_from_slice(&names)?.into())
+    }
+
+    fn pack_log_params(&self) -> savvy::Result<Sexp> {
+        let lp = self.inner.pack_log_params().map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&lp)?.into())
+    }
+}
+
+#[savvy]
+struct ExactGpHandle {
+    inner: ExactGpFit,
+}
+
+#[savvy]
+impl ExactGpHandle {
+    fn fit(
+        x: RealSexp,
+        y: RealSexp,
+        kernel: &GpKernelHandle,
+        noise_variance: f64,
+        optimize_hyperparams: bool,
+        optimize_noise: bool,
+        fit_mean: bool,
+        jitter: f64,
+        max_iter: i32,
+        grad_tol: f64,
+        log_param_bounds: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let xr = real_matrix_as_mat_ref(&x, "x")?;
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let bounds = parse_log_param_bounds(log_param_bounds)?;
+        let cfg = ExactGpConfig {
+            kernel: kernel.inner.clone(),
+            noise_variance: validate_scalar_f64(noise_variance, "noise_variance")?,
+            optimize_hyperparams,
+            optimize_noise,
+            fit_mean,
+            jitter: validate_scalar_f64(jitter, "jitter")?,
+            log_param_bounds: bounds,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            grad_tol: validate_scalar_f64(grad_tol, "grad_tol")?,
+        };
+        let fit = ExactGp::fit(xr, ys, &cfg).map_err(so_err)?;
+        Ok(Self { inner: fit })
+    }
+
+    fn kernel(&self) -> savvy::Result<GpKernelHandle> {
+        Ok(GpKernelHandle {
+            inner: self.inner.kernel.clone(),
+        })
+    }
+
+    fn predict(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let pred = self.inner.predict(xr).map_err(so_err)?;
+        gp_prediction_to_r(pred)
+    }
+
+    fn predict_cov(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let (mean, cov) = self.inner.predict_cov(xr).map_err(so_err)?;
+        gp_mean_cov_to_r(&mean, &cov)
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.summary().to_string())?.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let names = self.inner.kernel.param_names();
+        let lp = self.inner.kernel.pack_log_params().map_err(so_err)?;
+        let mut out = OwnedListSexp::new(10, true)?;
+        out.set_name_and_value(
+            0,
+            "noise_variance",
+            OwnedRealSexp::try_from_scalar(self.inner.noise_variance)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "jitter",
+            OwnedRealSexp::try_from_scalar(self.inner.jitter)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "mean_y",
+            OwnedRealSexp::try_from_scalar(self.inner.mean_y)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "log_marginal_likelihood",
+            OwnedRealSexp::try_from_scalar(self.inner.log_marginal_likelihood)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "n_train",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_train))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_features",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_features))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "n_iter",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_iter))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "converged",
+            OwnedLogicalSexp::try_from_scalar(self.inner.converged)?,
+        )?;
+        out.set_name_and_value(8, "param_names", OwnedStringSexp::try_from_slice(&names)?)?;
+        out.set_name_and_value(9, "params", kernel_params_to_r(&names, &lp)?)?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_bayes_exact_gp_lml_and_grad(
+    x: RealSexp,
+    y: RealSexp,
+    kernel: &GpKernelHandle,
+    noise_variance: f64,
+    jitter: f64,
+) -> savvy::Result<Sexp> {
+    let xr = real_matrix_as_mat_ref(&x, "x")?;
+    let ys = validate_finite_real_slice("y", y.as_slice())?;
+    let nv = validate_scalar_f64(noise_variance, "noise_variance")?;
+    let jit = validate_scalar_f64(jitter, "jitter")?;
+    let (lml, g_k, g_n) = ExactGp::log_marginal_likelihood_and_grad(xr, ys, &kernel.inner, nv, jit)
+        .map_err(so_err)?;
+    let mut out = OwnedListSexp::new(3, true)?;
+    out.set_name_and_value(
+        0,
+        "log_marginal_likelihood",
+        OwnedRealSexp::try_from_scalar(lml)?,
+    )?;
+    out.set_name_and_value(1, "grad_log_kernel", OwnedRealSexp::try_from_slice(&g_k)?)?;
+    out.set_name_and_value(2, "grad_log_noise", OwnedRealSexp::try_from_scalar(g_n)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct HsgpFitHandle {
+    inner: HsgpFit,
+}
+
+#[savvy]
+impl HsgpFitHandle {
+    fn fit(
+        x: RealSexp,
+        y: RealSexp,
+        kernel: &str,
+        n_basis: IntegerSexp,
+        boundary_factors: RealSexp,
+        variance: f64,
+        length_scales: RealSexp,
+        isotropic: bool,
+        alpha: f64,
+        noise_variance: f64,
+        optimize_hyperparams: bool,
+        optimize_noise: bool,
+        fit_mean: bool,
+        max_iter: i32,
+        grad_tol: f64,
+        log_param_bounds: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let xr = real_matrix_as_mat_ref(&x, "x")?;
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let hk = parse_hsgp_kernel(kernel)?;
+        let raw_nb = n_basis.as_slice();
+        if raw_nb.is_empty() {
+            return Err(savvy::Error::new(
+                "`n_basis` must contain at least one positive integer",
+            ));
+        }
+        let mut nb = Vec::with_capacity(raw_nb.len());
+        for &m in raw_nb {
+            nb.push(validate_positive_usize(m, "n_basis")?);
+        }
+        let bf = validate_finite_real_slice("boundary_factors", boundary_factors.as_slice())?;
+        let ls = validate_finite_real_slice("length_scales", length_scales.as_slice())?;
+        let bounds = parse_log_param_bounds(log_param_bounds)?;
+        let cfg = HsgpConfig {
+            kernel: hk,
+            n_basis: nb,
+            boundary_factors: bf.to_vec(),
+            variance: validate_scalar_f64(variance, "variance")?,
+            length_scales: ls.to_vec(),
+            isotropic,
+            alpha: validate_scalar_f64(alpha, "alpha")?,
+            noise_variance: validate_scalar_f64(noise_variance, "noise_variance")?,
+            optimize_hyperparams,
+            optimize_noise,
+            fit_mean,
+            log_param_bounds: bounds,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            grad_tol: validate_scalar_f64(grad_tol, "grad_tol")?,
+        };
+        let fit = HsgpModel::fit(xr, ys, &cfg).map_err(so_err)?;
+        Ok(Self { inner: fit })
+    }
+
+    fn predict(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let pred = self.inner.predict(xr).map_err(so_err)?;
+        gp_prediction_to_r(pred)
+    }
+
+    fn predict_cov(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let (mean, cov) = self.inner.predict_cov(xr).map_err(so_err)?;
+        gp_mean_cov_to_r(&mean, &cov)
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.summary().to_string())?.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let nb_per_dim: Vec<i32> = self
+            .inner
+            .basis
+            .n_basis_per_dim()
+            .iter()
+            .map(|&v| usize_to_i32(v))
+            .collect();
+        let mut out = OwnedListSexp::new(16, true)?;
+        out.set_name_and_value(
+            0,
+            "kernel",
+            OwnedStringSexp::try_from_scalar(hsgp_kernel_label(self.inner.kernel))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "variance",
+            OwnedRealSexp::try_from_scalar(self.inner.variance)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "length_scales",
+            OwnedRealSexp::try_from_slice(&self.inner.length_scales)?,
+        )?;
+        match self.inner.alpha {
+            Some(a) => out.set_name_and_value(3, "alpha", OwnedRealSexp::try_from_scalar(a)?)?,
+            None => out.set_name_and_value(3, "alpha", NullSexp)?,
+        }
+        out.set_name_and_value(
+            4,
+            "noise_variance",
+            OwnedRealSexp::try_from_scalar(self.inner.noise_variance)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "mean_y",
+            OwnedRealSexp::try_from_scalar(self.inner.mean_y)?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "log_marginal_likelihood",
+            OwnedRealSexp::try_from_scalar(self.inner.log_marginal_likelihood)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "n_train",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_train))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "n_iter",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_iter))?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "converged",
+            OwnedLogicalSexp::try_from_scalar(self.inner.converged)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "input_dim",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.basis.input_dim()))?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "n_basis_per_dim",
+            OwnedIntegerSexp::try_from_slice(&nb_per_dim)?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "n_basis_total",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.basis.n_basis_total()))?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "boundary_factors",
+            OwnedRealSexp::try_from_slice(self.inner.basis.boundary_factors())?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "centers",
+            OwnedRealSexp::try_from_slice(self.inner.basis.centers())?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "boundaries",
+            OwnedRealSexp::try_from_slice(self.inner.basis.boundaries())?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_bayes_hsgp_spectral_density(
+    kernel: &str,
+    omega: RealSexp,
+    variance: f64,
+    length_scales: RealSexp,
+    alpha: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let hk = parse_hsgp_kernel(kernel)?;
+    let om = validate_finite_real_slice("omega", omega.as_slice())?;
+    let var = validate_scalar_f64(variance, "variance")?;
+    let ls = validate_finite_real_slice("length_scales", length_scales.as_slice())?;
+    let a = match alpha {
+        Some(v) => Some(validate_scalar_f64(v, "alpha")?),
+        None => None,
+    };
+    let val = hsgp_spectral_density(hk, om, var, ls, a).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_bayes_hsgp_rq_spectral_density_quad(
+    omega: RealSexp,
+    variance: f64,
+    length_scales: RealSexp,
+    alpha: f64,
+) -> savvy::Result<Sexp> {
+    let om = validate_finite_real_slice("omega", omega.as_slice())?;
+    let var = validate_scalar_f64(variance, "variance")?;
+    let ls = validate_finite_real_slice("length_scales", length_scales.as_slice())?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let val = hsgp_rq_spectral_density_quad(om, var, ls, a).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+struct QuasiseparableGp1dHandle {
+    inner: QuasiseparableGp1dFit,
+}
+
+#[savvy]
+impl QuasiseparableGp1dHandle {
+    fn fit(
+        t: RealSexp,
+        y: RealSexp,
+        kernel: &MarkovKernel1dHandle,
+        noise_variance: f64,
+        optimize_hyperparams: bool,
+        optimize_noise: bool,
+        fit_mean: bool,
+        max_iter: i32,
+        grad_tol: f64,
+        log_param_bounds: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let ts = validate_finite_real_slice("t", t.as_slice())?;
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let bounds = parse_log_param_bounds(log_param_bounds)?;
+        let cfg = QuasiseparableGp1dConfig {
+            kernel: kernel.inner.clone(),
+            noise_variance: validate_scalar_f64(noise_variance, "noise_variance")?,
+            optimize_hyperparams,
+            optimize_noise,
+            fit_mean,
+            log_param_bounds: bounds,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            grad_tol: validate_scalar_f64(grad_tol, "grad_tol")?,
+        };
+        let fit = QuasiseparableGp1d::fit(ts, ys, &cfg).map_err(so_err)?;
+        Ok(Self { inner: fit })
+    }
+
+    fn kernel(&self) -> savvy::Result<MarkovKernel1dHandle> {
+        Ok(MarkovKernel1dHandle {
+            inner: self.inner.kernel.clone(),
+        })
+    }
+
+    fn predict(&self, t_star: RealSexp) -> savvy::Result<Sexp> {
+        let ts = validate_finite_real_slice("t_star", t_star.as_slice())?;
+        let pred = self.inner.predict(ts).map_err(so_err)?;
+        gp_prediction_to_r(pred)
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.summary().to_string())?.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let names = self.inner.kernel.param_names();
+        let lp = self.inner.kernel.pack_log_params().map_err(so_err)?;
+        let mut out = OwnedListSexp::new(9, true)?;
+        out.set_name_and_value(
+            0,
+            "noise_variance",
+            OwnedRealSexp::try_from_scalar(self.inner.noise_variance)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "mean_y",
+            OwnedRealSexp::try_from_scalar(self.inner.mean_y)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "log_marginal_likelihood",
+            OwnedRealSexp::try_from_scalar(self.inner.log_marginal_likelihood)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "n_train",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_train))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "state_dim",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.kernel.state_dim()))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_iter",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_iter))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "converged",
+            OwnedLogicalSexp::try_from_scalar(self.inner.converged)?,
+        )?;
+        out.set_name_and_value(7, "param_names", OwnedStringSexp::try_from_slice(&names)?)?;
+        out.set_name_and_value(8, "params", kernel_params_to_r(&names, &lp)?)?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_bayes_quasiseparable_gp1d_lml_and_grad(
+    t: RealSexp,
+    y: RealSexp,
+    kernel: &MarkovKernel1dHandle,
+    noise_variance: f64,
+) -> savvy::Result<Sexp> {
+    let ts = validate_finite_real_slice("t", t.as_slice())?;
+    let ys = validate_finite_real_slice("y", y.as_slice())?;
+    let nv = validate_scalar_f64(noise_variance, "noise_variance")?;
+    let (lml, g_k, g_n) =
+        QuasiseparableGp1d::log_marginal_likelihood_and_grad(ts, ys, &kernel.inner, nv)
+            .map_err(so_err)?;
+    let mut out = OwnedListSexp::new(3, true)?;
+    out.set_name_and_value(
+        0,
+        "log_marginal_likelihood",
+        OwnedRealSexp::try_from_scalar(lml)?,
+    )?;
+    out.set_name_and_value(1, "grad_log_kernel", OwnedRealSexp::try_from_slice(&g_k)?)?;
+    out.set_name_and_value(2, "grad_log_noise", OwnedRealSexp::try_from_scalar(g_n)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct SparseGpHandle {
+    inner: SparseGpFit,
+}
+
+#[savvy]
+impl SparseGpHandle {
+    fn fit(
+        x: RealSexp,
+        y: RealSexp,
+        kernel: &GpKernelHandle,
+        method: &str,
+        n_inducing: i32,
+        noise_variance: f64,
+        optimize_hyperparams: bool,
+        optimize_noise: bool,
+        optimize_inducing: bool,
+        fit_mean: bool,
+        jitter: f64,
+        max_iter: i32,
+        grad_tol: f64,
+        seed: i32,
+        inducing_points: Option<RealSexp>,
+        log_param_bounds: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let xr = real_matrix_as_mat_ref(&x, "x")?;
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let z_opt = match inducing_points {
+            Some(z_sexp) => {
+                let zr = real_matrix_as_mat_ref(&z_sexp, "inducing_points")?;
+                Some(Mat::from_fn(zr.nrows(), zr.ncols(), |r, c| zr[(r, c)]))
+            }
+            None => None,
+        };
+        let bounds = parse_log_param_bounds(log_param_bounds)?;
+        let cfg = SparseGpConfig {
+            kernel: kernel.inner.clone(),
+            method: parse_sparse_gp_method(method)?,
+            n_inducing: validate_positive_usize(n_inducing, "n_inducing")?,
+            inducing_points: z_opt,
+            noise_variance: validate_scalar_f64(noise_variance, "noise_variance")?,
+            optimize_hyperparams,
+            optimize_noise,
+            optimize_inducing,
+            fit_mean,
+            jitter: validate_scalar_f64(jitter, "jitter")?,
+            log_param_bounds: bounds,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            grad_tol: validate_scalar_f64(grad_tol, "grad_tol")?,
+            seed: validate_seed(seed)?,
+        };
+        let fit = SparseGp::fit(xr, ys, &cfg).map_err(so_err)?;
+        Ok(Self { inner: fit })
+    }
+
+    fn kernel(&self) -> savvy::Result<GpKernelHandle> {
+        Ok(GpKernelHandle {
+            inner: self.inner.kernel.clone(),
+        })
+    }
+
+    fn predict(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let pred = self.inner.predict(xr).map_err(so_err)?;
+        gp_prediction_to_r(pred)
+    }
+
+    fn predict_cov(&self, x_star: RealSexp) -> savvy::Result<Sexp> {
+        let xr = real_matrix_as_mat_ref(&x_star, "x_star")?;
+        let (mean, cov) = self.inner.predict_cov(xr).map_err(so_err)?;
+        gp_mean_cov_to_r(&mean, &cov)
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_scalar(self.inner.summary().to_string())?.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let names = self.inner.kernel.param_names();
+        let lp = self.inner.kernel.pack_log_params().map_err(so_err)?;
+        let mut out = OwnedListSexp::new(13, true)?;
+        out.set_name_and_value(
+            0,
+            "method",
+            OwnedStringSexp::try_from_scalar(sparse_gp_method_label(self.inner.method))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "noise_variance",
+            OwnedRealSexp::try_from_scalar(self.inner.noise_variance)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "jitter",
+            OwnedRealSexp::try_from_scalar(self.inner.jitter)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "mean_y",
+            OwnedRealSexp::try_from_scalar(self.inner.mean_y)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "objective",
+            OwnedRealSexp::try_from_scalar(self.inner.objective)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_train",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_train))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "n_inducing",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_inducing))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "n_features",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_features))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "n_iter",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_iter))?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "converged",
+            OwnedLogicalSexp::try_from_scalar(self.inner.converged)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "inducing_points",
+            mat_to_r_matrix(self.inner.inducing_points.as_ref(), None, None)?,
+        )?;
+        out.set_name_and_value(11, "param_names", OwnedStringSexp::try_from_slice(&names)?)?;
+        out.set_name_and_value(12, "params", kernel_params_to_r(&names, &lp)?)?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_bayes_sparse_gp_objective_and_grad(
+    x: RealSexp,
+    z: RealSexp,
+    y: RealSexp,
+    kernel: &GpKernelHandle,
+    noise_variance: f64,
+    method: &str,
+    jitter: f64,
+) -> savvy::Result<Sexp> {
+    let xr = real_matrix_as_mat_ref(&x, "x")?;
+    let zr = real_matrix_as_mat_ref(&z, "z")?;
+    let ys = validate_finite_real_slice("y", y.as_slice())?;
+    let nv = validate_scalar_f64(noise_variance, "noise_variance")?;
+    let m_enum = parse_sparse_gp_method(method)?;
+    let jit = validate_scalar_f64(jitter, "jitter")?;
+    let res =
+        SparseGp::objective_and_grad(xr, zr, ys, &kernel.inner, nv, m_enum, jit).map_err(so_err)?;
+    let mut out = OwnedListSexp::new(4, true)?;
+    out.set_name_and_value(
+        0,
+        "objective",
+        OwnedRealSexp::try_from_scalar(res.objective)?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "grad_log_kernel",
+        OwnedRealSexp::try_from_slice(&res.grad_log_kernel)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "grad_log_noise",
+        OwnedRealSexp::try_from_scalar(res.grad_log_noise)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "grad_inducing",
+        mat_to_r_matrix(res.grad_inducing.as_ref(), None, None)?,
+    )?;
+    Ok(out.into())
+}
+
+// ============================================================================
+// Wave C3/D1: Main-Thread R Callback Bridge, SMC-ABC, Discrete Gibbs,
+//             Compound NUTS+Gibbs, Gauss-Kronrod GK15 & DOPRI5 ODE RK45
+// ============================================================================
+
+type CallbackTx<Req, Resp> = Mutex<mpsc::Sender<(Req, mpsc::SyncSender<SoResult<Resp>>)>>;
+type CallbackRx<Req, Resp> = mpsc::Receiver<(Req, mpsc::SyncSender<SoResult<Resp>>)>;
+
+fn send_main_thread_req<Req, Resp>(tx: &CallbackTx<Req, Resp>, req: Req) -> SoResult<Resp> {
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    {
+        let guard = tx
+            .lock()
+            .map_err(|_| SoError::InvalidInput("R callback dispatch lock poisoned".to_owned()))?;
+        guard
+            .send((req, reply_tx))
+            .map_err(|_| SoError::InvalidInput("R callback dispatch channel closed".to_owned()))?;
+    }
+    reply_rx
+        .recv()
+        .map_err(|_| SoError::InvalidInput("R callback reply channel closed".to_owned()))?
+}
+
+fn sexp_to_scalar_f64_allow_neg_inf(sexp: Sexp, ctx: &str, allow_neg_inf: bool) -> SoResult<f64> {
+    let val = match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            let s = r.as_slice();
+            if s.len() != 1 {
+                return Err(SoError::InvalidInput(format!(
+                    "{ctx} must return a scalar numeric value, got length {}",
+                    s.len()
+                )));
+            }
+            s[0]
+        }
+        TypedSexp::Integer(iv) => {
+            let s = iv.as_slice();
+            if s.len() != 1 || is_r_na_int(s[0]) {
+                return Err(SoError::InvalidInput(format!(
+                    "{ctx} returned NA_integer_ or non-scalar integer"
+                )));
+            }
+            f64::from(s[0])
+        }
+        _ => {
+            return Err(SoError::InvalidInput(format!(
+                "{ctx} must return a scalar numeric value"
+            )));
+        }
+    };
+    if val.is_finite() || (allow_neg_inf && val.is_infinite() && val.is_sign_negative()) {
+        Ok(val)
+    } else {
+        Err(SoError::NumericalInstability(format!(
+            "{ctx} returned an invalid non-finite value"
+        )))
+    }
+}
+
+fn sexp_to_finite_f64_vec(sexp: Sexp, expected: usize, ctx: &str) -> SoResult<Vec<f64>> {
+    match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            let s = r.as_slice();
+            if s.len() != expected {
+                return Err(SoError::DimensionMismatch {
+                    context: ctx.to_owned(),
+                    expected,
+                    actual: s.len(),
+                });
+            }
+            for &v in s {
+                if !v.is_finite() {
+                    return Err(SoError::NumericalInstability(format!(
+                        "{ctx} returned a non-finite value"
+                    )));
+                }
+            }
+            Ok(s.to_vec())
+        }
+        TypedSexp::Integer(iv) => {
+            let s = iv.as_slice();
+            if s.len() != expected {
+                return Err(SoError::DimensionMismatch {
+                    context: ctx.to_owned(),
+                    expected,
+                    actual: s.len(),
+                });
+            }
+            let mut out = Vec::with_capacity(expected);
+            for &v in s {
+                if is_r_na_int(v) {
+                    return Err(SoError::NumericalInstability(format!(
+                        "{ctx} returned NA_integer_"
+                    )));
+                }
+                out.push(f64::from(v));
+            }
+            Ok(out)
+        }
+        _ => Err(SoError::InvalidInput(format!(
+            "{ctx} must return a numeric vector"
+        ))),
+    }
+}
+
+fn sexp_to_finite_mat(sexp: Sexp, nrows: usize, ncols: usize, ctx: &str) -> SoResult<Mat<f64>> {
+    match sexp.into_typed() {
+        TypedSexp::Real(r) => {
+            let mref = real_matrix_as_mat_ref(&r, ctx)
+                .map_err(|e| SoError::InvalidInput(format!("{ctx}: {e}")))?;
+            if mref.nrows() != nrows || mref.ncols() != ncols {
+                return Err(SoError::DimensionMismatch {
+                    context: ctx.to_owned(),
+                    expected: nrows * ncols,
+                    actual: mref.nrows() * mref.ncols(),
+                });
+            }
+            Ok(Mat::from_fn(nrows, ncols, |i, j| mref[(i, j)]))
+        }
+        _ => Err(SoError::InvalidInput(format!(
+            "{ctx} must return a numeric matrix of dimension ({nrows}, {ncols})"
+        ))),
+    }
+}
+
+fn i64_to_r_int(v: i64, ctx: &str) -> savvy::Result<i32> {
+    let out = i32::try_from(v).map_err(|_| {
+        savvy::Error::new(format!(
+            "{ctx}: integer value {v} exceeds R 32-bit integer range"
+        ))
+    })?;
+    if out == i32::MIN {
+        return Err(savvy::Error::new(format!(
+            "{ctx}: integer value {v} collides with R NA_integer_"
+        )));
+    }
+    Ok(out)
+}
+
+fn extract_i64_vec_from_real(rv: &RealSexp, name: &str) -> savvy::Result<Vec<i64>> {
+    let slice = validate_finite_real_slice(name, rv.as_slice())?;
+    let mut out = Vec::with_capacity(slice.len());
+    for (idx, &v) in slice.iter().enumerate() {
+        if v.fract() != 0.0 || v < (i32::MIN as f64) || v > (i32::MAX as f64) {
+            return Err(savvy::Error::new(format!(
+                "non-integer value in `{name}` at 1-based index {}",
+                idx + 1
+            )));
+        }
+        out.push(v as i64);
+    }
+    Ok(out)
+}
+
+fn extract_i64_vec_sexp(sexp: Sexp, name: &str) -> savvy::Result<Vec<i64>> {
+    match sexp.into_typed() {
+        TypedSexp::Integer(iv) => {
+            let raw = iv.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(i64::from(v));
+            }
+            Ok(out)
+        }
+        TypedSexp::Real(rv) => extract_i64_vec_from_real(&rv, name),
+        _ => Err(savvy::Error::new(format!(
+            "`{name}` must be an integer vector"
+        ))),
+    }
+}
+
+fn r_seed_from_u64(raw: u64) -> i32 {
+    let bounded = (raw % 2_147_483_646_u64) + 1;
+    bounded as i32
+}
+
+fn parse_abc_kernel(name: &str) -> savvy::Result<AbcKernel> {
+    match name.to_ascii_lowercase().as_str() {
+        "uniform" | "uniform_indicator" | "uniform-indicator" | "indicator" => {
+            Ok(AbcKernel::UniformIndicator)
+        }
+        "gaussian" | "normal" => Ok(AbcKernel::Gaussian),
+        "epanechnikov" => Ok(AbcKernel::Epanechnikov),
+        other => Err(savvy::Error::new(format!(
+            "invalid ABC kernel `{other}` (expected 'uniform_indicator', 'gaussian', or 'epanechnikov')"
+        ))),
+    }
+}
+
+fn parse_abc_distance(
+    name: &str,
+    scales: Option<RealSexp>,
+    use_mad: bool,
+    cov: Option<RealSexp>,
+) -> savvy::Result<AbcDistance> {
+    match name.to_ascii_lowercase().as_str() {
+        "euclidean" => Ok(AbcDistance::Euclidean),
+        "weighted" | "weighted_euclidean" | "weighted-euclidean" => {
+            let sc = match scales {
+                Some(r) => {
+                    Some(validate_finite_real_slice("distance_scales", r.as_slice())?.to_vec())
+                }
+                None => None,
+            };
+            Ok(AbcDistance::WeightedEuclidean {
+                scales: sc,
+                use_mad,
+            })
+        }
+        "mahalanobis" => {
+            let cov_mat = match cov {
+                Some(r) => {
+                    let cr = real_matrix_as_mat_ref(&r, "distance_cov")?;
+                    Some(Mat::from_fn(cr.nrows(), cr.ncols(), |i, j| cr[(i, j)]))
+                }
+                None => None,
+            };
+            Ok(AbcDistance::Mahalanobis { cov: cov_mat })
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid ABC distance `{other}` (expected 'euclidean', 'weighted_euclidean', or 'mahalanobis')"
+        ))),
+    }
+}
+
+fn abc_stop_reason_label(r: SmcAbcStopReason) -> &'static str {
+    match r {
+        SmcAbcStopReason::ReachedTargetTolerance => "reached_target_tolerance",
+        SmcAbcStopReason::LowAcceptanceRate => "low_acceptance_rate",
+        SmcAbcStopReason::ToleranceStalled => "tolerance_stalled",
+        SmcAbcStopReason::MaxStagesReached => "max_stages_reached",
+    }
+}
+
+fn vec_vec_f64_to_r_list(rows: &[Vec<f64>]) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(rows.len(), false)?;
+    for (idx, row) in rows.iter().enumerate() {
+        out.set_value(idx, OwnedRealSexp::try_from_slice(row)?)?;
+    }
+    Ok(out.into())
+}
+
+enum AbcCallbackReq {
+    SamplePrior(i32),
+    LogPrior(Vec<f64>),
+    Simulate(Vec<f64>, i32),
+}
+
+enum AbcCallbackResp {
+    Vec(Vec<f64>),
+    Scalar(f64),
+}
+
+#[savvy]
+struct SmcAbcHandle {
+    inner: SmcAbcResult,
+}
+
+#[savvy]
+impl SmcAbcHandle {
+    fn sample(
+        dim: i32,
+        observed_summary: RealSexp,
+        sample_prior: Sexp,
+        log_prior: Sexp,
+        simulate: Sexp,
+        n_chains: i32,
+        n_particles: i32,
+        n_replicates: i32,
+        ess_reduction_factor: f64,
+        resample_threshold: f64,
+        eps_target: f64,
+        n_rejuvenation_steps: i32,
+        min_accept_rate: f64,
+        max_stages: i32,
+        distance: &str,
+        use_mad: bool,
+        kernel: &str,
+        seed: i32,
+        param_names: Option<StringSexp>,
+        distance_scales: Option<RealSexp>,
+        distance_cov: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let dim_u = validate_positive_usize(dim, "dim")?;
+        let obs =
+            validate_finite_real_slice("observed_summary", observed_summary.as_slice())?.to_vec();
+        let sp_fn = FunctionSexp::try_from(sample_prior)?;
+        let lp_fn = FunctionSexp::try_from(log_prior)?;
+        let sim_fn = FunctionSexp::try_from(simulate)?;
+        let dist_enum = parse_abc_distance(distance, distance_scales, use_mad, distance_cov)?;
+        let kern_enum = parse_abc_kernel(kernel)?;
+        let pnames = parse_opt_param_names(param_names, "param_names")?;
+        let cfg = SmcAbcConfig::builder()
+            .with_n_chains(validate_positive_usize(n_chains, "n_chains")?)
+            .with_n_particles(validate_positive_usize(n_particles, "n_particles")?)
+            .with_n_replicates(validate_positive_usize(n_replicates, "n_replicates")?)
+            .with_ess_reduction_factor(validate_scalar_f64(
+                ess_reduction_factor,
+                "ess_reduction_factor",
+            )?)
+            .with_resample_threshold(validate_scalar_f64(
+                resample_threshold,
+                "resample_threshold",
+            )?)
+            .with_eps_target(validate_scalar_f64(eps_target, "eps_target")?)
+            .with_n_rejuvenation_steps(validate_positive_usize(
+                n_rejuvenation_steps,
+                "n_rejuvenation_steps",
+            )?)
+            .with_min_accept_rate(validate_scalar_f64(min_accept_rate, "min_accept_rate")?)
+            .with_max_stages(validate_positive_usize(max_stages, "max_stages")?)
+            .with_distance(dist_enum)
+            .with_kernel(kern_enum)
+            .with_seed(validate_seed(seed)?)
+            .build()
+            .map_err(so_err)?;
+
+        let obs_dim = obs.len();
+        let (req_tx, req_rx) =
+            mpsc::channel::<(AbcCallbackReq, mpsc::SyncSender<SoResult<AbcCallbackResp>>)>();
+        let tx_sp = Mutex::new(req_tx.clone());
+        let tx_lp = Mutex::new(req_tx.clone());
+        let tx_sim = Mutex::new(req_tx);
+
+        let mut target = ClosureAbcTarget::new(
+            dim_u,
+            obs,
+            move |rng: &mut SoRng| -> SoResult<Vec<f64>> {
+                let sub = r_seed_from_u64(rng.next_u64());
+                match send_main_thread_req(&tx_sp, AbcCallbackReq::SamplePrior(sub))? {
+                    AbcCallbackResp::Vec(v) => Ok(v),
+                    AbcCallbackResp::Scalar(_) => Err(SoError::InvalidInput(
+                        "unexpected scalar response for sample_prior".to_owned(),
+                    )),
+                }
+            },
+            move |z: &[f64]| -> SoResult<f64> {
+                match send_main_thread_req(&tx_lp, AbcCallbackReq::LogPrior(z.to_vec()))? {
+                    AbcCallbackResp::Scalar(v) => Ok(v),
+                    AbcCallbackResp::Vec(_) => Err(SoError::InvalidInput(
+                        "unexpected vector response for log_prior".to_owned(),
+                    )),
+                }
+            },
+            move |z: &[f64], rng: &mut SoRng, out: &mut [f64]| -> SoResult<()> {
+                let sub = r_seed_from_u64(rng.next_u64());
+                match send_main_thread_req(&tx_sim, AbcCallbackReq::Simulate(z.to_vec(), sub))? {
+                    AbcCallbackResp::Vec(v) => {
+                        if v.len() != out.len() {
+                            return Err(SoError::DimensionMismatch {
+                                context: "simulate summary output".to_owned(),
+                                expected: out.len(),
+                                actual: v.len(),
+                            });
+                        }
+                        out.copy_from_slice(&v);
+                        Ok(())
+                    }
+                    AbcCallbackResp::Scalar(_) => Err(SoError::InvalidInput(
+                        "unexpected scalar response for simulate".to_owned(),
+                    )),
+                }
+            },
+        )
+        .map_err(so_err)?;
+
+        if let Some(names) = pnames {
+            target = target.with_names(names).map_err(so_err)?;
+        }
+
+        let res = std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let r = sample_smc_abc(&target, &cfg);
+                drop(target);
+                r
+            });
+            while let Ok((req, reply_tx)) = req_rx.recv() {
+                let reply: SoResult<AbcCallbackResp> = match req {
+                    AbcCallbackReq::SamplePrior(sub) => (|| {
+                        let mut args = FunctionArgs::new();
+                        let s_sexp = OwnedIntegerSexp::try_from_scalar(sub).map_err(|e| {
+                            SoError::InvalidInput(format!("sample_prior arg error: {e}"))
+                        })?;
+                        args.add("", s_sexp).map_err(|e| {
+                            SoError::InvalidInput(format!("sample_prior args error: {e}"))
+                        })?;
+                        let r = sp_fn.call(args).map_err(|e| {
+                            SoError::InvalidInput(format!("sample_prior callback failed: {e}"))
+                        })?;
+                        let v = sexp_to_finite_f64_vec(Sexp(r.inner()), dim_u, "sample_prior")?;
+                        drop(r);
+                        Ok(AbcCallbackResp::Vec(v))
+                    })(),
+                    AbcCallbackReq::LogPrior(z) => (|| {
+                        let mut args = FunctionArgs::new();
+                        let z_sexp = OwnedRealSexp::try_from_slice(&z).map_err(|e| {
+                            SoError::InvalidInput(format!("log_prior arg error: {e}"))
+                        })?;
+                        args.add("", z_sexp).map_err(|e| {
+                            SoError::InvalidInput(format!("log_prior args error: {e}"))
+                        })?;
+                        let r = lp_fn.call(args).map_err(|e| {
+                            SoError::InvalidInput(format!("log_prior callback failed: {e}"))
+                        })?;
+                        let val =
+                            sexp_to_scalar_f64_allow_neg_inf(Sexp(r.inner()), "log_prior", true)?;
+                        drop(r);
+                        Ok(AbcCallbackResp::Scalar(val))
+                    })(),
+                    AbcCallbackReq::Simulate(z, sub) => (|| {
+                        let mut args = FunctionArgs::new();
+                        let z_sexp = OwnedRealSexp::try_from_slice(&z).map_err(|e| {
+                            SoError::InvalidInput(format!("simulate arg error: {e}"))
+                        })?;
+                        let s_sexp = OwnedIntegerSexp::try_from_scalar(sub).map_err(|e| {
+                            SoError::InvalidInput(format!("simulate seed arg error: {e}"))
+                        })?;
+                        args.add("", z_sexp).map_err(|e| {
+                            SoError::InvalidInput(format!("simulate args error: {e}"))
+                        })?;
+                        args.add("", s_sexp).map_err(|e| {
+                            SoError::InvalidInput(format!("simulate seed args error: {e}"))
+                        })?;
+                        let r = sim_fn.call(args).map_err(|e| {
+                            SoError::InvalidInput(format!("simulate callback failed: {e}"))
+                        })?;
+                        let v = sexp_to_finite_f64_vec(Sexp(r.inner()), obs_dim, "simulate")?;
+                        drop(r);
+                        Ok(AbcCallbackResp::Vec(v))
+                    })(),
+                };
+                let _ = reply_tx.send(reply);
+            }
+            match worker.join() {
+                Ok(r) => r.map_err(so_err),
+                Err(_) => Err(savvy::Error::new(
+                    "SMC-ABC worker thread terminated unexpectedly",
+                )),
+            }
+        })?;
+
+        Ok(Self { inner: res })
+    }
+
+    fn idata(&self) -> savvy::Result<BayesIdataHandle> {
+        Ok(BayesIdataHandle {
+            idata: self.inner.draws.clone(),
+            method: "smc_abc".to_owned(),
+            extras_num: Vec::new(),
+        })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let reasons: Vec<&str> = self
+            .inner
+            .stop_reason
+            .iter()
+            .copied()
+            .map(abc_stop_reason_label)
+            .collect();
+        let mut out = OwnedListSexp::new(6, true)?;
+        out.set_name_and_value(
+            0,
+            "epsilon_schedule",
+            vec_vec_f64_to_r_list(&self.inner.epsilon_schedule)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "ess_history",
+            vec_vec_f64_to_r_list(&self.inner.ess_history)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "accept_rate_history",
+            vec_vec_f64_to_r_list(&self.inner.accept_rate_history)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "final_distances",
+            rows_to_r_matrix(&self.inner.final_distances)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "final_weights",
+            rows_to_r_matrix(&self.inner.final_weights)?,
+        )?;
+        out.set_name_and_value(5, "stop_reason", OwnedStringSexp::try_from_slice(&reasons)?)?;
+        Ok(out.into())
+    }
+}
+
+// ---- Discrete Gibbs & Compound NUTS + Discrete Gibbs ----
+
+fn parse_discrete_kernel(name: &str) -> savvy::Result<DiscreteKernelKind> {
+    match name.to_ascii_lowercase().as_str() {
+        "standard" | "standard_gibbs" | "standard-gibbs" | "gibbs" => {
+            Ok(DiscreteKernelKind::StandardGibbs)
+        }
+        "metropolized" | "metropolized_gibbs" | "metropolized-gibbs" | "mg" => {
+            Ok(DiscreteKernelKind::MetropolizedGibbs)
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid discrete kernel `{other}` (expected 'standard_gibbs' or 'metropolized_gibbs')"
+        ))),
+    }
+}
+
+fn parse_discrete_scan_order(name: &str) -> savvy::Result<DiscreteScanOrder> {
+    match name.to_ascii_lowercase().as_str() {
+        "systematic" => Ok(DiscreteScanOrder::Systematic),
+        "random_permutation" | "random-permutation" | "permutation" => {
+            Ok(DiscreteScanOrder::RandomPermutation)
+        }
+        "random_coordinate" | "random-coordinate" | "random" => {
+            Ok(DiscreteScanOrder::RandomCoordinate)
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid discrete scan_order `{other}` (expected 'systematic', 'random_permutation', or 'random_coordinate')"
+        ))),
+    }
+}
+
+fn parse_single_discrete_domain(sexp: Sexp, idx: usize) -> savvy::Result<DiscreteDomain> {
+    match sexp.into_typed() {
+        TypedSexp::String(sv) => {
+            if sv.len() != 1 {
+                return Err(savvy::Error::new(format!(
+                    "domains[[{}]]: string domain must have length 1",
+                    idx + 1
+                )));
+            }
+            let s = sv.iter().next().unwrap_or("");
+            if s.is_na() {
+                return Err(savvy::Error::new(format!(
+                    "domains[[{}]]: NA_character_ domain",
+                    idx + 1
+                )));
+            }
+            match s.to_ascii_lowercase().as_str() {
+                "binary" | "bool" | "bernoulli" => Ok(DiscreteDomain::Binary),
+                other => Err(savvy::Error::new(format!(
+                    "domains[[{}]]: invalid domain string `{other}` (expected 'binary')",
+                    idx + 1
+                ))),
+            }
+        }
+        TypedSexp::Integer(iv) => {
+            let s = iv.as_slice();
+            if s.len() == 1 {
+                let k = validate_positive_usize(s[0], "domain k")?;
+                Ok(DiscreteDomain::FiniteCategorical { k })
+            } else if s.len() == 2 {
+                if is_r_na_int(s[0]) || is_r_na_int(s[1]) {
+                    return Err(savvy::Error::new(format!(
+                        "domains[[{}]]: NA_integer_ in bounded_int bounds",
+                        idx + 1
+                    )));
+                }
+                Ok(DiscreteDomain::BoundedInt {
+                    low: i64::from(s[0]),
+                    high: i64::from(s[1]),
+                })
+            } else {
+                Err(savvy::Error::new(format!(
+                    "domains[[{}]]: integer domain must have length 1 (categorical k) or 2 (c(low, high))",
+                    idx + 1
+                )))
+            }
+        }
+        TypedSexp::Real(rv) => {
+            let vals = extract_i64_vec_from_real(&rv, &format!("domains[[{}]]", idx + 1))?;
+            if vals.len() == 1 {
+                if vals[0] <= 0 {
+                    return Err(savvy::Error::new(format!(
+                        "domains[[{}]]: categorical k must be >= 1",
+                        idx + 1
+                    )));
+                }
+                Ok(DiscreteDomain::FiniteCategorical {
+                    k: vals[0] as usize,
+                })
+            } else if vals.len() == 2 {
+                Ok(DiscreteDomain::BoundedInt {
+                    low: vals[0],
+                    high: vals[1],
+                })
+            } else {
+                Err(savvy::Error::new(format!(
+                    "domains[[{}]]: numeric domain must have length 1 or 2",
+                    idx + 1
+                )))
+            }
+        }
+        TypedSexp::List(lv) => {
+            let mut kind: Option<String> = None;
+            let mut k_val: Option<usize> = None;
+            let mut low_val: Option<i64> = None;
+            let mut high_val: Option<i64> = None;
+            for (nm, item) in lv.iter() {
+                match nm {
+                    "kind" => {
+                        if let TypedSexp::String(sv) = item.into_typed() {
+                            if let Some(s) = sv.iter().next() {
+                                if !s.is_na() {
+                                    kind = Some(s.to_ascii_lowercase());
+                                }
+                            }
+                        }
+                    }
+                    "k" => {
+                        let v = extract_i64_vec_sexp(item, "domain$k")?;
+                        if v.len() == 1 && v[0] > 0 {
+                            k_val = Some(v[0] as usize);
+                        }
+                    }
+                    "low" => {
+                        let v = extract_i64_vec_sexp(item, "domain$low")?;
+                        if v.len() == 1 {
+                            low_val = Some(v[0]);
+                        }
+                    }
+                    "high" => {
+                        let v = extract_i64_vec_sexp(item, "domain$high")?;
+                        if v.len() == 1 {
+                            high_val = Some(v[0]);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            match kind.as_deref() {
+                Some("binary") => Ok(DiscreteDomain::Binary),
+                Some("categorical" | "finite_categorical") => {
+                    let k = k_val.ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "domains[[{}]]: categorical domain list requires positive integer `k`",
+                            idx + 1
+                        ))
+                    })?;
+                    Ok(DiscreteDomain::FiniteCategorical { k })
+                }
+                Some("bounded_int" | "int" | "range") => {
+                    let low = low_val.ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "domains[[{}]]: bounded_int domain list requires `low`",
+                            idx + 1
+                        ))
+                    })?;
+                    let high = high_val.ok_or_else(|| {
+                        savvy::Error::new(format!(
+                            "domains[[{}]]: bounded_int domain list requires `high`",
+                            idx + 1
+                        ))
+                    })?;
+                    Ok(DiscreteDomain::BoundedInt { low, high })
+                }
+                other => Err(savvy::Error::new(format!(
+                    "domains[[{}]]: invalid domain kind `{other:?}`",
+                    idx + 1
+                ))),
+            }
+        }
+        _ => Err(savvy::Error::new(format!(
+            "domains[[{}]]: expected 'binary', integer k, c(low, high), or named list",
+            idx + 1
+        ))),
+    }
+}
+
+fn parse_discrete_domains(domains: ListSexp) -> savvy::Result<Vec<DiscreteDomain>> {
+    if domains.is_empty() {
+        return Err(savvy::Error::new("`domains` must be a non-empty list"));
+    }
+    let mut out = Vec::with_capacity(domains.len());
+    for (idx, (_, item)) in domains.iter().enumerate() {
+        out.push(parse_single_discrete_domain(item, idx)?);
+    }
+    Ok(out)
+}
+
+fn discrete_domains_to_r_list(domains: &[DiscreteDomain]) -> savvy::Result<Sexp> {
+    let mut list = OwnedListSexp::new(domains.len(), false)?;
+    for (idx, dom) in domains.iter().enumerate() {
+        match *dom {
+            DiscreteDomain::Binary => {
+                let mut d = OwnedListSexp::new(2, true)?;
+                d.set_name_and_value(0, "kind", OwnedStringSexp::try_from_scalar("binary")?)?;
+                d.set_name_and_value(1, "cardinality", OwnedIntegerSexp::try_from_scalar(2)?)?;
+                list.set_value(idx, d)?;
+            }
+            DiscreteDomain::FiniteCategorical { k } => {
+                let mut d = OwnedListSexp::new(3, true)?;
+                d.set_name_and_value(
+                    0,
+                    "kind",
+                    OwnedStringSexp::try_from_scalar("finite_categorical")?,
+                )?;
+                d.set_name_and_value(1, "k", OwnedIntegerSexp::try_from_scalar(usize_to_i32(k))?)?;
+                d.set_name_and_value(
+                    2,
+                    "cardinality",
+                    OwnedIntegerSexp::try_from_scalar(usize_to_i32(k))?,
+                )?;
+                list.set_value(idx, d)?;
+            }
+            DiscreteDomain::BoundedInt { low, high } => {
+                let mut d = OwnedListSexp::new(4, true)?;
+                d.set_name_and_value(0, "kind", OwnedStringSexp::try_from_scalar("bounded_int")?)?;
+                d.set_name_and_value(
+                    1,
+                    "low",
+                    OwnedIntegerSexp::try_from_scalar(i64_to_r_int(low, "domain$low")?)?,
+                )?;
+                d.set_name_and_value(
+                    2,
+                    "high",
+                    OwnedIntegerSexp::try_from_scalar(i64_to_r_int(high, "domain$high")?)?,
+                )?;
+                d.set_name_and_value(
+                    3,
+                    "cardinality",
+                    OwnedIntegerSexp::try_from_scalar(usize_to_i32(dom.cardinality()))?,
+                )?;
+                list.set_value(idx, d)?;
+            }
+        }
+    }
+    Ok(list.into())
+}
+
+fn discrete_diag_to_r_list(diags: &[DiscreteParamDiagnostics]) -> savvy::Result<Sexp> {
+    let mut list = OwnedListSexp::new(diags.len(), false)?;
+    for (idx, dg) in diags.iter().enumerate() {
+        let vals: Vec<i32> = dg
+            .values
+            .iter()
+            .map(|&v| i64_to_r_int(v, "discrete_diagnostics$values"))
+            .collect::<savvy::Result<Vec<_>>>()?;
+        let mut d = OwnedListSexp::new(10, true)?;
+        d.set_name_and_value(
+            0,
+            "name",
+            OwnedStringSexp::try_from_scalar(dg.name.as_str())?,
+        )?;
+        d.set_name_and_value(1, "values", OwnedIntegerSexp::try_from_slice(&vals)?)?;
+        d.set_name_and_value(
+            2,
+            "marginal_probs",
+            OwnedRealSexp::try_from_slice(&dg.marginal_probs)?,
+        )?;
+        d.set_name_and_value(
+            3,
+            "chain_marginal_probs",
+            rows_to_r_matrix(&dg.chain_marginal_probs)?,
+        )?;
+        d.set_name_and_value(
+            4,
+            "mode",
+            OwnedIntegerSexp::try_from_scalar(i64_to_r_int(dg.mode, "discrete_diagnostics$mode")?)?,
+        )?;
+        d.set_name_and_value(
+            5,
+            "posterior_entropy",
+            OwnedRealSexp::try_from_scalar(dg.posterior_entropy)?,
+        )?;
+        d.set_name_and_value(
+            6,
+            "switch_rate",
+            OwnedRealSexp::try_from_scalar(dg.switch_rate)?,
+        )?;
+        d.set_name_and_value(
+            7,
+            "chain_switch_rates",
+            OwnedRealSexp::try_from_slice(&dg.chain_switch_rates)?,
+        )?;
+        match dg.max_indicator_r_hat {
+            Some(v) => {
+                d.set_name_and_value(8, "max_indicator_r_hat", OwnedRealSexp::try_from_scalar(v)?)?
+            }
+            None => d.set_name_and_value(8, "max_indicator_r_hat", NullSexp)?,
+        }
+        match dg.min_indicator_ess {
+            Some(v) => {
+                d.set_name_and_value(9, "min_indicator_ess", OwnedRealSexp::try_from_scalar(v)?)?
+            }
+            None => d.set_name_and_value(9, "min_indicator_ess", NullSexp)?,
+        }
+        list.set_value(idx, d)?;
+    }
+    Ok(list.into())
+}
+
+fn discrete_draws_to_r_array3(draws: &[Vec<Vec<i64>>]) -> savvy::Result<Sexp> {
+    let d0 = draws.len();
+    let d1 = draws.first().map_or(0, Vec::len);
+    let d2 = draws.first().and_then(|c| c.first()).map_or(0, Vec::len);
+    let mut out = OwnedIntegerSexp::new(d0 * d1 * d2)?;
+    {
+        let buf = out.as_mut_slice();
+        for k in 0..d2 {
+            for j in 0..d1 {
+                for i in 0..d0 {
+                    buf[i + d0 * (j + d1 * k)] = i64_to_r_int(draws[i][j][k], "discrete_draws")?;
+                }
+            }
+        }
+    }
+    out.set_dim(&[d0, d1, d2])?;
+    Ok(out.into())
+}
+
+struct RDiscreteTargetAdapter {
+    domains: Vec<DiscreteDomain>,
+    names: Vec<String>,
+    tx: CallbackTx<(usize, i64, Vec<i64>), f64>,
+}
+
+impl DiscreteGibbsTarget for RDiscreteTargetAdapter {
+    fn domains(&self) -> &[DiscreteDomain] {
+        &self.domains
+    }
+
+    fn param_names(&self) -> Vec<String> {
+        self.names.clone()
+    }
+
+    fn logp_conditional(&self, coord: usize, candidate_val: i64, state: &[i64]) -> SoResult<f64> {
+        send_main_thread_req(&self.tx, (coord, candidate_val, state.to_vec()))
+    }
+}
+
+#[savvy]
+fn rs_bayes_sample_discrete_gibbs(
+    domains: ListSexp,
+    logp_conditional: Sexp,
+    n_chains: i32,
+    n_warmup: i32,
+    n_draws: i32,
+    n_sweeps_per_draw: i32,
+    kernel: &str,
+    scan_order: &str,
+    seed: i32,
+    param_names: Option<StringSexp>,
+    init: Option<Sexp>,
+) -> savvy::Result<Sexp> {
+    let doms = parse_discrete_domains(domains)?;
+    let logp_fn = FunctionSexp::try_from(logp_conditional)?;
+    let names = match parse_opt_param_names(param_names, "param_names")? {
+        Some(ns) => ns,
+        None => (0..doms.len()).map(|j| format!("z[{j}]")).collect(),
+    };
+    let kern = parse_discrete_kernel(kernel)?;
+    let order = parse_discrete_scan_order(scan_order)?;
+    let mut builder = DiscreteGibbsConfig::builder()
+        .with_n_chains(validate_positive_usize(n_chains, "n_chains")?)
+        .with_n_warmup(validate_nonneg_usize(n_warmup, "n_warmup")?)
+        .with_n_draws(validate_positive_usize(n_draws, "n_draws")?)
+        .with_n_sweeps_per_draw(validate_positive_usize(
+            n_sweeps_per_draw,
+            "n_sweeps_per_draw",
+        )?)
+        .with_kernel(kern)
+        .with_scan_order(order)
+        .with_seed(validate_seed(seed)?);
+    if let Some(init_sexp) = init {
+        builder = builder.with_init(extract_i64_vec_sexp(init_sexp, "init")?);
+    }
+    let cfg = builder.build().map_err(so_err)?;
+
+    let (req_tx, req_rx) =
+        mpsc::channel::<((usize, i64, Vec<i64>), mpsc::SyncSender<SoResult<f64>>)>();
+    let target = RDiscreteTargetAdapter {
+        domains: doms,
+        names,
+        tx: Mutex::new(req_tx),
+    };
+
+    let res: DiscreteGibbsResult = std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            let r = sample_discrete_gibbs(&target, &cfg);
+            drop(target);
+            r
+        });
+        while let Ok(((coord, cand, state), reply_tx)) = req_rx.recv() {
+            let reply: SoResult<f64> = (|| {
+                let mut args = FunctionArgs::new();
+                let coord_i32 = usize_to_i32(coord + 1);
+                let cand_i32 = i64_to_r_int(cand, "candidate_val")
+                    .map_err(|e| SoError::InvalidInput(format!("{e}")))?;
+                let state_i32: Vec<i32> = state
+                    .iter()
+                    .map(|&v| i64_to_r_int(v, "state"))
+                    .collect::<savvy::Result<Vec<_>>>()
+                    .map_err(|e| SoError::InvalidInput(format!("{e}")))?;
+                args.add(
+                    "",
+                    OwnedIntegerSexp::try_from_scalar(coord_i32)
+                        .map_err(|e| SoError::InvalidInput(format!("coord arg error: {e}")))?,
+                )
+                .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                args.add(
+                    "",
+                    OwnedIntegerSexp::try_from_scalar(cand_i32)
+                        .map_err(|e| SoError::InvalidInput(format!("cand arg error: {e}")))?,
+                )
+                .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                args.add(
+                    "",
+                    OwnedIntegerSexp::try_from_slice(&state_i32)
+                        .map_err(|e| SoError::InvalidInput(format!("state arg error: {e}")))?,
+                )
+                .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                let r = logp_fn.call(args).map_err(|e| {
+                    SoError::InvalidInput(format!("logp_conditional callback failed: {e}"))
+                })?;
+                let val =
+                    sexp_to_scalar_f64_allow_neg_inf(Sexp(r.inner()), "logp_conditional", true)?;
+                drop(r);
+                Ok(val)
+            })();
+            let _ = reply_tx.send(reply);
+        }
+        match worker.join() {
+            Ok(r) => r.map_err(so_err),
+            Err(_) => Err(savvy::Error::new(
+                "discrete Gibbs worker thread terminated unexpectedly",
+            )),
+        }
+    })?;
+
+    let switch_counts: Vec<i32> = res.switch_counts.iter().map(|&c| usize_to_i32(c)).collect();
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(
+        0,
+        "param_names",
+        OwnedStringSexp::try_from_slice(&res.param_names)?,
+    )?;
+    out.set_name_and_value(1, "domains", discrete_domains_to_r_list(&res.domains)?)?;
+    out.set_name_and_value(
+        2,
+        "n_chains",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_chains))?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "n_draws",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_draws))?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "n_warmup",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_warmup))?,
+    )?;
+    out.set_name_and_value(5, "draws", discrete_draws_to_r_array3(&res.draws)?)?;
+    out.set_name_and_value(6, "diagnostics", discrete_diag_to_r_list(&res.diagnostics)?)?;
+    out.set_name_and_value(
+        7,
+        "switch_counts",
+        OwnedIntegerSexp::try_from_slice(&switch_counts)?,
+    )?;
+    Ok(out.into())
+}
+
+enum CompoundCallbackReq {
+    LogpAndGradContinuous(Vec<f64>, Vec<i64>),
+    LogpDiscreteConditional(usize, i64, Vec<f64>, Vec<i64>),
+}
+
+enum CompoundCallbackResp {
+    LogpAndGrad(f64, Vec<f64>),
+    Scalar(f64),
+}
+
+struct RCompoundTargetAdapter {
+    continuous_dim: usize,
+    continuous_names: Vec<String>,
+    discrete_domains: Vec<DiscreteDomain>,
+    discrete_names: Vec<String>,
+    tx: CallbackTx<CompoundCallbackReq, CompoundCallbackResp>,
+}
+
+impl CompoundTarget for RCompoundTargetAdapter {
+    fn continuous_dim(&self) -> usize {
+        self.continuous_dim
+    }
+
+    fn continuous_param_names(&self) -> Vec<String> {
+        self.continuous_names.clone()
+    }
+
+    fn discrete_domains(&self) -> &[DiscreteDomain] {
+        &self.discrete_domains
+    }
+
+    fn discrete_param_names(&self) -> Vec<String> {
+        self.discrete_names.clone()
+    }
+
+    fn logp_and_grad_continuous(
+        &self,
+        x_unc: &[f64],
+        z: &[i64],
+        grad_x: &mut [f64],
+    ) -> SoResult<f64> {
+        match send_main_thread_req(
+            &self.tx,
+            CompoundCallbackReq::LogpAndGradContinuous(x_unc.to_vec(), z.to_vec()),
+        )? {
+            CompoundCallbackResp::LogpAndGrad(lp, g) => {
+                if g.len() != grad_x.len() {
+                    return Err(SoError::DimensionMismatch {
+                        context: "logp_and_grad_continuous grad_x".to_owned(),
+                        expected: grad_x.len(),
+                        actual: g.len(),
+                    });
+                }
+                grad_x.copy_from_slice(&g);
+                Ok(lp)
+            }
+            CompoundCallbackResp::Scalar(_) => Err(SoError::InvalidInput(
+                "unexpected scalar response for logp_and_grad_continuous".to_owned(),
+            )),
+        }
+    }
+
+    fn logp_discrete_conditional(
+        &self,
+        j: usize,
+        val: i64,
+        x_unc: &[f64],
+        z: &[i64],
+    ) -> SoResult<f64> {
+        match send_main_thread_req(
+            &self.tx,
+            CompoundCallbackReq::LogpDiscreteConditional(j, val, x_unc.to_vec(), z.to_vec()),
+        )? {
+            CompoundCallbackResp::Scalar(v) => Ok(v),
+            CompoundCallbackResp::LogpAndGrad(_, _) => Err(SoError::InvalidInput(
+                "unexpected pair response for logp_discrete_conditional".to_owned(),
+            )),
+        }
+    }
+}
+
+#[savvy]
+struct CompoundIdataHandle {
+    inner: CompoundInferenceData,
+}
+
+#[savvy]
+impl CompoundIdataHandle {
+    fn sample(
+        continuous_dim: i32,
+        discrete_domains: ListSexp,
+        logp_and_grad_continuous: Sexp,
+        logp_discrete_conditional: Sexp,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        target_accept: f64,
+        max_treedepth: i32,
+        max_delta_h: f64,
+        mass_matrix: &str,
+        init_radius: f64,
+        discrete_kernel: &str,
+        discrete_scan_order: &str,
+        n_discrete_sweeps: i32,
+        compute_log_lik: bool,
+        seed: i32,
+        continuous_param_names: Option<StringSexp>,
+        discrete_param_names: Option<StringSexp>,
+        max_rank: Option<i32>,
+        init_step_size: Option<f64>,
+        init_continuous: Option<RealSexp>,
+        init_discrete: Option<Sexp>,
+    ) -> savvy::Result<Self> {
+        let cdim = validate_positive_usize(continuous_dim, "continuous_dim")?;
+        let doms = parse_discrete_domains(discrete_domains)?;
+        let cont_fn = FunctionSexp::try_from(logp_and_grad_continuous)?;
+        let disc_fn = FunctionSexp::try_from(logp_discrete_conditional)?;
+        let c_names = match parse_opt_param_names(continuous_param_names, "continuous_param_names")?
+        {
+            Some(ns) => ns,
+            None => (0..cdim).map(|i| format!("x[{i}]")).collect(),
+        };
+        let d_names = match parse_opt_param_names(discrete_param_names, "discrete_param_names")? {
+            Some(ns) => ns,
+            None => (0..doms.len()).map(|j| format!("z[{j}]")).collect(),
+        };
+        let mm = parse_mass_matrix(mass_matrix, max_rank)?;
+        let dk = parse_discrete_kernel(discrete_kernel)?;
+        let dso = parse_discrete_scan_order(discrete_scan_order)?;
+        let init_step = match init_step_size {
+            Some(s) => Some(validate_scalar_f64(s, "init_step_size")?),
+            None => None,
+        };
+        let init_c = match init_continuous {
+            Some(r) => Some(validate_finite_real_slice("init_continuous", r.as_slice())?.to_vec()),
+            None => None,
+        };
+        let init_d = match init_discrete {
+            Some(s) => Some(extract_i64_vec_sexp(s, "init_discrete")?),
+            None => None,
+        };
+        let cfg = CompoundNutsGibbsConfig {
+            n_chains: validate_positive_usize(n_chains, "n_chains")?,
+            n_warmup: validate_nonneg_usize(n_warmup, "n_warmup")?,
+            n_draws: validate_positive_usize(n_draws, "n_draws")?,
+            target_accept: validate_scalar_f64(target_accept, "target_accept")?,
+            max_treedepth: validate_positive_usize(max_treedepth, "max_treedepth")?,
+            max_delta_h: validate_scalar_f64(max_delta_h, "max_delta_h")?,
+            mass_matrix: mm,
+            init_step_size: init_step,
+            init_continuous: init_c,
+            init_discrete: init_d,
+            init_radius: validate_scalar_f64(init_radius, "init_radius")?,
+            discrete_kernel: dk,
+            discrete_scan_order: dso,
+            n_discrete_sweeps: validate_positive_usize(n_discrete_sweeps, "n_discrete_sweeps")?,
+            compute_log_lik,
+            seed: validate_seed(seed)?,
+        };
+
+        let (req_tx, req_rx) = mpsc::channel::<(
+            CompoundCallbackReq,
+            mpsc::SyncSender<SoResult<CompoundCallbackResp>>,
+        )>();
+        let target = RCompoundTargetAdapter {
+            continuous_dim: cdim,
+            continuous_names: c_names,
+            discrete_domains: doms,
+            discrete_names: d_names,
+            tx: Mutex::new(req_tx),
+        };
+
+        let inner = std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let r = sample_compound_nuts_gibbs(&target, &cfg);
+                drop(target);
+                r
+            });
+            while let Ok((req, reply_tx)) = req_rx.recv() {
+                let reply: SoResult<CompoundCallbackResp> = match req {
+                    CompoundCallbackReq::LogpAndGradContinuous(x, z) => (|| {
+                        let z_i32: Vec<i32> = z
+                            .iter()
+                            .map(|&v| i64_to_r_int(v, "z"))
+                            .collect::<savvy::Result<Vec<_>>>()
+                            .map_err(|e| SoError::InvalidInput(format!("{e}")))?;
+                        let mut args = FunctionArgs::new();
+                        args.add(
+                            "",
+                            OwnedRealSexp::try_from_slice(&x)
+                                .map_err(|e| SoError::InvalidInput(format!("x arg error: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        args.add(
+                            "",
+                            OwnedIntegerSexp::try_from_slice(&z_i32)
+                                .map_err(|e| SoError::InvalidInput(format!("z arg error: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        let r = cont_fn.call(args).map_err(|e| {
+                            SoError::InvalidInput(format!(
+                                "logp_and_grad_continuous callback failed: {e}"
+                            ))
+                        })?;
+                        let pair = match Sexp(r.inner()).into_typed() {
+                            TypedSexp::List(lst) => {
+                                if lst.len() != 2 {
+                                    return Err(SoError::InvalidInput(
+                                        "logp_and_grad_continuous must return a list of length 2: list(logp = <scalar>, grad = <numeric>)".to_owned(),
+                                    ));
+                                }
+                                let mut lp_opt: Option<f64> = None;
+                                let mut grad_opt: Option<Vec<f64>> = None;
+                                for (idx, (nm, item)) in lst.iter().enumerate() {
+                                    if nm == "logp" || (nm.is_empty() && idx == 0) {
+                                        lp_opt = Some(sexp_to_scalar_f64_allow_neg_inf(
+                                            item,
+                                            "logp_and_grad_continuous$logp",
+                                            true,
+                                        )?);
+                                    } else if nm == "grad" || (nm.is_empty() && idx == 1) {
+                                        grad_opt = Some(sexp_to_finite_f64_vec(
+                                            item,
+                                            cdim,
+                                            "logp_and_grad_continuous$grad",
+                                        )?);
+                                    }
+                                }
+                                let lp = lp_opt.ok_or_else(|| {
+                                    SoError::InvalidInput(
+                                        "logp_and_grad_continuous must return list(logp = <scalar>, grad = <numeric>)".to_owned(),
+                                    )
+                                })?;
+                                let grad = grad_opt.ok_or_else(|| {
+                                    SoError::InvalidInput(
+                                        "logp_and_grad_continuous must return list(logp = <scalar>, grad = <numeric>)".to_owned(),
+                                    )
+                                })?;
+                                (lp, grad)
+                            }
+                            _ => {
+                                return Err(SoError::InvalidInput(
+                                    "logp_and_grad_continuous must return list(logp, grad)"
+                                        .to_owned(),
+                                ));
+                            }
+                        };
+                        drop(r);
+                        Ok(CompoundCallbackResp::LogpAndGrad(pair.0, pair.1))
+                    })(),
+                    CompoundCallbackReq::LogpDiscreteConditional(j, val, x, z) => (|| {
+                        let coord_i32 = usize_to_i32(j + 1);
+                        let val_i32 = i64_to_r_int(val, "val")
+                            .map_err(|e| SoError::InvalidInput(format!("{e}")))?;
+                        let z_i32: Vec<i32> = z
+                            .iter()
+                            .map(|&v| i64_to_r_int(v, "z"))
+                            .collect::<savvy::Result<Vec<_>>>()
+                            .map_err(|e| SoError::InvalidInput(format!("{e}")))?;
+                        let mut args = FunctionArgs::new();
+                        args.add(
+                            "",
+                            OwnedIntegerSexp::try_from_scalar(coord_i32)
+                                .map_err(|e| SoError::InvalidInput(format!("coord arg: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        args.add(
+                            "",
+                            OwnedIntegerSexp::try_from_scalar(val_i32)
+                                .map_err(|e| SoError::InvalidInput(format!("val arg: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        args.add(
+                            "",
+                            OwnedRealSexp::try_from_slice(&x)
+                                .map_err(|e| SoError::InvalidInput(format!("x arg: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        args.add(
+                            "",
+                            OwnedIntegerSexp::try_from_slice(&z_i32)
+                                .map_err(|e| SoError::InvalidInput(format!("z arg: {e}")))?,
+                        )
+                        .map_err(|e| SoError::InvalidInput(format!("args error: {e}")))?;
+                        let r = disc_fn.call(args).map_err(|e| {
+                            SoError::InvalidInput(format!(
+                                "logp_discrete_conditional callback failed: {e}"
+                            ))
+                        })?;
+                        let lp = sexp_to_scalar_f64_allow_neg_inf(
+                            Sexp(r.inner()),
+                            "logp_discrete_conditional",
+                            true,
+                        )?;
+                        drop(r);
+                        Ok(CompoundCallbackResp::Scalar(lp))
+                    })(
+                    ),
+                };
+                let _ = reply_tx.send(reply);
+            }
+            match worker.join() {
+                Ok(r) => r.map_err(so_err),
+                Err(_) => Err(savvy::Error::new(
+                    "compound NUTS-Gibbs worker thread terminated unexpectedly",
+                )),
+            }
+        })?;
+
+        Ok(Self { inner })
+    }
+
+    fn continuous(&self) -> savvy::Result<BayesIdataHandle> {
+        Ok(BayesIdataHandle {
+            idata: self.inner.continuous.clone(),
+            method: "compound_nuts_gibbs".to_owned(),
+            extras_num: Vec::new(),
+        })
+    }
+
+    fn discrete_param_chains(&self, name: &str) -> savvy::Result<Sexp> {
+        let chains = self.inner.discrete_param_chains(name).map_err(so_err)?;
+        let nrow = chains.len();
+        let ncol = chains.first().map_or(0, Vec::len);
+        let mut out = OwnedIntegerSexp::new(nrow * ncol)?;
+        {
+            let buf = out.as_mut_slice();
+            for j in 0..ncol {
+                for i in 0..nrow {
+                    buf[j * nrow + i] = i64_to_r_int(chains[i][j], "discrete_param_chains")?;
+                }
+            }
+        }
+        out.set_dim(&[nrow, ncol])?;
+        Ok(out.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let mut out = OwnedListSexp::new(4, true)?;
+        out.set_name_and_value(
+            0,
+            "discrete_param_names",
+            OwnedStringSexp::try_from_slice(&self.inner.discrete_param_names)?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "discrete_domains",
+            discrete_domains_to_r_list(&self.inner.discrete_domains)?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "discrete_draws",
+            discrete_draws_to_r_array3(&self.inner.discrete_draws)?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "discrete_diagnostics",
+            discrete_diag_to_r_list(&self.inner.discrete_diagnostics)?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+// ---- Differentiable Numerical Kernels (`so-autodiff`): GK15 & DOPRI5 RK45 ----
+
+fn quad_result_to_r(res: QuadResult<f64>) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(7, true)?;
+    out.set_name_and_value(0, "value", OwnedRealSexp::try_from_scalar(res.value)?)?;
+    out.set_name_and_value(
+        1,
+        "error_estimate",
+        OwnedRealSexp::try_from_scalar(res.error_estimate)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "raw_error",
+        OwnedRealSexp::try_from_scalar(res.raw_error)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "max_component_error",
+        OwnedRealSexp::try_from_scalar(res.max_component_error)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "n_evals",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_evals))?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "n_subdivisions",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_subdivisions))?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "converged",
+        OwnedLogicalSexp::try_from_scalar(res.converged)?,
+    )?;
+    Ok(out.into())
+}
+
+fn eval_r_quad_integrand(f: &FunctionSexp, t: f64) -> SoResult<f64> {
+    let mut args = FunctionArgs::new();
+    let t_sexp = OwnedRealSexp::try_from_scalar(t)
+        .map_err(|e| SoError::InvalidInput(format!("integrand arg error: {e}")))?;
+    args.add("", t_sexp)
+        .map_err(|e| SoError::InvalidInput(format!("integrand args error: {e}")))?;
+    let r = f
+        .call(args)
+        .map_err(|e| SoError::InvalidInput(format!("integrand callback failed: {e}")))?;
+    let val = sexp_to_scalar_f64_allow_neg_inf(Sexp(r.inner()), "integrand", false)?;
+    drop(r);
+    Ok(val)
+}
+
+#[savvy]
+fn rs_autodiff_quad_gk15(func: Sexp, a: f64, b: f64) -> savvy::Result<Sexp> {
+    let f = FunctionSexp::try_from(func)?;
+    let av = validate_scalar_f64(a, "a")?;
+    let bv = validate_scalar_f64(b, "b")?;
+    let res = quad_gk15(|t| eval_r_quad_integrand(&f, t), av, bv).map_err(so_err)?;
+    quad_result_to_r(res)
+}
+
+#[savvy]
+fn rs_autodiff_quad_gk15_adaptive(
+    func: Sexp,
+    abs_tol: f64,
+    rel_tol: f64,
+    max_subdivisions: i32,
+    a: Option<f64>,
+    b: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let f = FunctionSexp::try_from(func)?;
+    if let Some(av) = a {
+        match classify_real(av) {
+            RealSentinel::NaReal | RealSentinel::Nan => {
+                return Err(savvy::Error::new("`a` must not be NA or NaN"));
+            }
+            RealSentinel::Infinite if av.is_sign_positive() => {
+                return Err(savvy::Error::new(
+                    "`a` (lower bound) cannot be +Inf (use finite value or -Inf/NULL)",
+                ));
+            }
+            RealSentinel::Finite | RealSentinel::Infinite => {}
+        }
+    }
+    if let Some(bv) = b {
+        match classify_real(bv) {
+            RealSentinel::NaReal | RealSentinel::Nan => {
+                return Err(savvy::Error::new("`b` must not be NA or NaN"));
+            }
+            RealSentinel::Infinite if bv.is_sign_negative() => {
+                return Err(savvy::Error::new(
+                    "`b` (upper bound) cannot be -Inf (use finite value or +Inf/NULL)",
+                ));
+            }
+            RealSentinel::Finite | RealSentinel::Infinite => {}
+        }
+    }
+    let a_neg_inf = match a {
+        None => true,
+        Some(av) => av.is_infinite() && av.is_sign_negative(),
+    };
+    let b_pos_inf = match b {
+        None => true,
+        Some(bv) => bv.is_infinite() && bv.is_sign_positive(),
+    };
+    let domain = match (a_neg_inf, b_pos_inf, a, b) {
+        (true, true, _, _) => QuadDomain::Infinite,
+        (true, false, _, Some(bv)) => QuadDomain::SemiInfiniteLower(bv),
+        (false, true, Some(av), _) => QuadDomain::SemiInfiniteUpper(av),
+        (false, false, Some(av), Some(bv)) => QuadDomain::Finite(av, bv),
+        _ => QuadDomain::Infinite,
+    };
+    let cfg = QuadConfig::builder()
+        .with_abs_tol(validate_scalar_f64(abs_tol, "abs_tol")?)
+        .with_rel_tol(validate_scalar_f64(rel_tol, "rel_tol")?)
+        .with_max_subdivisions(validate_positive_usize(
+            max_subdivisions,
+            "max_subdivisions",
+        )?)
+        .build()
+        .map_err(so_err)?;
+    let res = quad_gk15_adaptive(|t| eval_r_quad_integrand(&f, t), domain, &cfg).map_err(so_err)?;
+    quad_result_to_r(res)
+}
+
+enum OdeCallbackReq {
+    Rhs(f64, Vec<f64>, Vec<f64>),
+    JacY(f64, Vec<f64>, Vec<f64>),
+    JacTheta(f64, Vec<f64>, Vec<f64>),
+}
+
+enum OdeCallbackResp {
+    Vec(Vec<f64>),
+    Mat(Mat<f64>),
+}
+
+struct ROdeSystemAdapter {
+    state_dim: usize,
+    param_dim: usize,
+    has_jac_y: bool,
+    has_jac_theta: bool,
+    fd_eps: f64,
+    tx: CallbackTx<OdeCallbackReq, OdeCallbackResp>,
+}
+
+impl ROdeSystemAdapter {
+    fn eval_jac_y(&self, t: f64, y: &[f64], theta: &[f64]) -> SoResult<Mat<f64>> {
+        let d = self.state_dim;
+        if self.has_jac_y {
+            return match send_main_thread_req(
+                &self.tx,
+                OdeCallbackReq::JacY(t, y.to_vec(), theta.to_vec()),
+            )? {
+                OdeCallbackResp::Mat(m) => Ok(m),
+                OdeCallbackResp::Vec(_) => Err(SoError::InvalidInput(
+                    "unexpected vector response for jac_y".to_owned(),
+                )),
+            };
+        }
+        let mut jac = Mat::<f64>::zeros(d, d);
+        let mut y_pert = y.to_vec();
+        let mut f_plus = vec![0.0; d];
+        let mut f_minus = vec![0.0; d];
+        for j in 0..d {
+            let h = self.fd_eps * (1.0 + y[j].abs());
+            y_pert[j] = y[j] + h;
+            self.rhs_f64(t, &y_pert, theta, &mut f_plus)?;
+            y_pert[j] = y[j] - h;
+            self.rhs_f64(t, &y_pert, theta, &mut f_minus)?;
+            y_pert[j] = y[j];
+            let inv_2h = 0.5 / h;
+            for i in 0..d {
+                jac[(i, j)] = (f_plus[i] - f_minus[i]) * inv_2h;
+            }
+        }
+        Ok(jac)
+    }
+
+    fn eval_jac_theta(&self, t: f64, y: &[f64], theta: &[f64]) -> SoResult<Mat<f64>> {
+        let d = self.state_dim;
+        let p = self.param_dim;
+        if p == 0 {
+            return Ok(Mat::<f64>::zeros(d, 0));
+        }
+        if self.has_jac_theta {
+            return match send_main_thread_req(
+                &self.tx,
+                OdeCallbackReq::JacTheta(t, y.to_vec(), theta.to_vec()),
+            )? {
+                OdeCallbackResp::Mat(m) => Ok(m),
+                OdeCallbackResp::Vec(_) => Err(SoError::InvalidInput(
+                    "unexpected vector response for jac_theta".to_owned(),
+                )),
+            };
+        }
+        let mut jac = Mat::<f64>::zeros(d, p);
+        let mut th_pert = theta.to_vec();
+        let mut f_plus = vec![0.0; d];
+        let mut f_minus = vec![0.0; d];
+        for k in 0..p {
+            let h = self.fd_eps * (1.0 + theta[k].abs());
+            th_pert[k] = theta[k] + h;
+            self.rhs_f64(t, y, &th_pert, &mut f_plus)?;
+            th_pert[k] = theta[k] - h;
+            self.rhs_f64(t, y, &th_pert, &mut f_minus)?;
+            th_pert[k] = theta[k];
+            let inv_2h = 0.5 / h;
+            for i in 0..d {
+                jac[(i, k)] = (f_plus[i] - f_minus[i]) * inv_2h;
+            }
+        }
+        Ok(jac)
+    }
+}
+
+impl OdeSystem for ROdeSystemAdapter {
+    fn state_dim(&self) -> usize {
+        self.state_dim
+    }
+
+    fn param_dim(&self) -> usize {
+        self.param_dim
+    }
+
+    fn rhs_f64(&self, t: f64, y: &[f64], theta: &[f64], dy: &mut [f64]) -> SoResult<()> {
+        match send_main_thread_req(&self.tx, OdeCallbackReq::Rhs(t, y.to_vec(), theta.to_vec()))? {
+            OdeCallbackResp::Vec(v) => {
+                if v.len() != dy.len() {
+                    return Err(SoError::DimensionMismatch {
+                        context: "ODE rhs output".to_owned(),
+                        expected: dy.len(),
+                        actual: v.len(),
+                    });
+                }
+                dy.copy_from_slice(&v);
+                Ok(())
+            }
+            OdeCallbackResp::Mat(_) => Err(SoError::InvalidInput(
+                "unexpected matrix response for ODE rhs".to_owned(),
+            )),
+        }
+    }
+
+    fn rhs_jvp(
+        &self,
+        t: f64,
+        y: &[f64],
+        y_dot: &[f64],
+        theta: &[f64],
+        theta_dot: &[f64],
+        dy: &mut [f64],
+        jvp: &mut [f64],
+    ) -> SoResult<()> {
+        self.rhs_f64(t, y, theta, dy)?;
+        let jy = self.eval_jac_y(t, y, theta)?;
+        let jt = self.eval_jac_theta(t, y, theta)?;
+        let d = self.state_dim;
+        let p = self.param_dim;
+        for i in 0..d {
+            let mut acc = 0.0_f64;
+            for j in 0..d {
+                acc += jy[(i, j)] * y_dot[j];
+            }
+            for k in 0..p {
+                acc += jt[(i, k)] * theta_dot[k];
+            }
+            jvp[i] = acc;
+        }
+        Ok(())
+    }
+
+    fn rhs_vjp(
+        &self,
+        t: f64,
+        y: &[f64],
+        theta: &[f64],
+        adj_y: &[f64],
+        vjp_y: &mut [f64],
+        vjp_theta: &mut [f64],
+    ) -> SoResult<()> {
+        let jy = self.eval_jac_y(t, y, theta)?;
+        let jt = self.eval_jac_theta(t, y, theta)?;
+        let d = self.state_dim;
+        let p = self.param_dim;
+        for j in 0..d {
+            let mut acc = 0.0_f64;
+            for i in 0..d {
+                acc += jy[(i, j)] * adj_y[i];
+            }
+            vjp_y[j] = acc;
+        }
+        for k in 0..p {
+            let mut acc = 0.0_f64;
+            for i in 0..d {
+                acc += jt[(i, k)] * adj_y[i];
+            }
+            vjp_theta[k] = acc;
+        }
+        Ok(())
+    }
+}
+
+fn build_r_ode_args(t: f64, y: &[f64], theta: &[f64], ctx: &str) -> SoResult<FunctionArgs> {
+    let mut args = FunctionArgs::new();
+    args.add(
+        "",
+        OwnedRealSexp::try_from_scalar(t)
+            .map_err(|e| SoError::InvalidInput(format!("{ctx} t arg error: {e}")))?,
+    )
+    .map_err(|e| SoError::InvalidInput(format!("{ctx} args error: {e}")))?;
+    args.add(
+        "",
+        OwnedRealSexp::try_from_slice(y)
+            .map_err(|e| SoError::InvalidInput(format!("{ctx} y arg error: {e}")))?,
+    )
+    .map_err(|e| SoError::InvalidInput(format!("{ctx} args error: {e}")))?;
+    args.add(
+        "",
+        OwnedRealSexp::try_from_slice(theta)
+            .map_err(|e| SoError::InvalidInput(format!("{ctx} theta arg error: {e}")))?,
+    )
+    .map_err(|e| SoError::InvalidInput(format!("{ctx} args error: {e}")))?;
+    Ok(args)
+}
+
+fn serve_ode_requests(
+    req_rx: &CallbackRx<OdeCallbackReq, OdeCallbackResp>,
+    rhs_fn: &FunctionSexp,
+    jac_y_fn: Option<&FunctionSexp>,
+    jac_theta_fn: Option<&FunctionSexp>,
+    state_dim: usize,
+    param_dim: usize,
+) {
+    while let Ok((req, reply_tx)) = req_rx.recv() {
+        let reply: SoResult<OdeCallbackResp> = match req {
+            OdeCallbackReq::Rhs(t, y, th) => (|| {
+                let args = build_r_ode_args(t, &y, &th, "ODE rhs")?;
+                let r = rhs_fn
+                    .call(args)
+                    .map_err(|e| SoError::InvalidInput(format!("ODE rhs callback failed: {e}")))?;
+                let v = sexp_to_finite_f64_vec(Sexp(r.inner()), state_dim, "ODE rhs")?;
+                drop(r);
+                Ok(OdeCallbackResp::Vec(v))
+            })(),
+            OdeCallbackReq::JacY(t, y, th) => (|| {
+                let jy = jac_y_fn.ok_or_else(|| {
+                    SoError::InvalidInput("jac_y callback was not provided".to_owned())
+                })?;
+                let args = build_r_ode_args(t, &y, &th, "ODE jac_y")?;
+                let r = jy.call(args).map_err(|e| {
+                    SoError::InvalidInput(format!("ODE jac_y callback failed: {e}"))
+                })?;
+                let m = sexp_to_finite_mat(Sexp(r.inner()), state_dim, state_dim, "ODE jac_y")?;
+                drop(r);
+                Ok(OdeCallbackResp::Mat(m))
+            })(),
+            OdeCallbackReq::JacTheta(t, y, th) => (|| {
+                let jt = jac_theta_fn.ok_or_else(|| {
+                    SoError::InvalidInput("jac_theta callback was not provided".to_owned())
+                })?;
+                let args = build_r_ode_args(t, &y, &th, "ODE jac_theta")?;
+                let r = jt.call(args).map_err(|e| {
+                    SoError::InvalidInput(format!("ODE jac_theta callback failed: {e}"))
+                })?;
+                let m = sexp_to_finite_mat(Sexp(r.inner()), state_dim, param_dim, "ODE jac_theta")?;
+                drop(r);
+                Ok(OdeCallbackResp::Mat(m))
+            })(),
+        };
+        let _ = reply_tx.send(reply);
+    }
+}
+
+fn build_r_ode_config(
+    abs_tol: f64,
+    rel_tol: f64,
+    max_steps: i32,
+    min_step: f64,
+    safety: f64,
+    fac_min: f64,
+    fac_max: f64,
+    sens_in_error_control: bool,
+    init_step: Option<f64>,
+    max_step: Option<f64>,
+) -> savvy::Result<OdeConfig> {
+    let ms = match max_step {
+        None => f64::INFINITY,
+        Some(v) => match classify_real(v) {
+            RealSentinel::Finite => v,
+            RealSentinel::Infinite if v.is_sign_positive() => f64::INFINITY,
+            _ => {
+                return Err(savvy::Error::new(
+                    "`max_step` must be a positive finite number, Inf, or NULL",
+                ));
+            }
+        },
+    };
+    let mut b = OdeConfig::builder()
+        .with_abs_tol(validate_scalar_f64(abs_tol, "abs_tol")?)
+        .with_rel_tol(validate_scalar_f64(rel_tol, "rel_tol")?)
+        .with_max_steps(validate_positive_usize(max_steps, "max_steps")?)
+        .with_min_step(validate_scalar_f64(min_step, "min_step")?)
+        .with_max_step(ms)
+        .with_safety(validate_scalar_f64(safety, "safety")?)
+        .with_fac_min(validate_scalar_f64(fac_min, "fac_min")?)
+        .with_fac_max(validate_scalar_f64(fac_max, "fac_max")?)
+        .with_sens_in_error_control(sens_in_error_control);
+    if let Some(h0) = init_step {
+        b = b.with_init_step(validate_scalar_f64(h0, "init_step")?);
+    }
+    b.build().map_err(so_err)
+}
+
+fn mats_to_r_array3(mats: &[Mat<f64>]) -> savvy::Result<Sexp> {
+    let d0 = mats.len();
+    let d1 = mats.first().map_or(0, Mat::nrows);
+    let d2 = mats.first().map_or(0, Mat::ncols);
+    let mut out = OwnedRealSexp::new(d0 * d1 * d2)?;
+    {
+        let buf = out.as_mut_slice();
+        for k in 0..d2 {
+            for j in 0..d1 {
+                for i in 0..d0 {
+                    buf[i + d0 * (j + d1 * k)] = mats[i][(j, k)];
+                }
+            }
+        }
+    }
+    out.set_dim(&[d0, d1, d2])?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct OdeSolutionHandle {
+    inner: OdeSolution,
+}
+
+#[savvy]
+impl OdeSolutionHandle {
+    fn solve(
+        rhs: Sexp,
+        t0: f64,
+        y0: RealSexp,
+        theta: RealSexp,
+        t_obs: RealSexp,
+        abs_tol: f64,
+        rel_tol: f64,
+        max_steps: i32,
+        min_step: f64,
+        safety: f64,
+        fac_min: f64,
+        fac_max: f64,
+        init_step: Option<f64>,
+        max_step: Option<f64>,
+    ) -> savvy::Result<Self> {
+        let rhs_fn = FunctionSexp::try_from(rhs)?;
+        let t0_v = validate_scalar_f64(t0, "t0")?;
+        let y0_vec = validate_finite_real_slice("y0", y0.as_slice())?.to_vec();
+        let th_vec = validate_finite_real_slice("theta", theta.as_slice())?.to_vec();
+        let tobs_vec = validate_finite_real_slice("t_obs", t_obs.as_slice())?.to_vec();
+        let cfg = build_r_ode_config(
+            abs_tol, rel_tol, max_steps, min_step, safety, fac_min, fac_max, true, init_step,
+            max_step,
+        )?;
+        let state_dim = y0_vec.len();
+        let param_dim = th_vec.len();
+        let (req_tx, req_rx) =
+            mpsc::channel::<(OdeCallbackReq, mpsc::SyncSender<SoResult<OdeCallbackResp>>)>();
+        let sys = ROdeSystemAdapter {
+            state_dim,
+            param_dim,
+            has_jac_y: false,
+            has_jac_theta: false,
+            fd_eps: 1e-7,
+            tx: Mutex::new(req_tx),
+        };
+        let inner = std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let r = ode_rk45(&sys, t0_v, &y0_vec, &th_vec, &tobs_vec, &cfg);
+                drop(sys);
+                r
+            });
+            serve_ode_requests(&req_rx, &rhs_fn, None, None, state_dim, param_dim);
+            match worker.join() {
+                Ok(r) => r.map_err(so_err),
+                Err(_) => Err(savvy::Error::new(
+                    "ODE RK45 worker thread terminated unexpectedly",
+                )),
+            }
+        })?;
+        Ok(Self { inner })
+    }
+
+    fn eval(&self, t: f64) -> savvy::Result<Sexp> {
+        let tv = validate_scalar_f64(t, "t")?;
+        let v = self.inner.trajectory.eval(tv).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&v)?.into())
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let mut out = OwnedListSexp::new(7, true)?;
+        out.set_name_and_value(
+            0,
+            "t_obs",
+            OwnedRealSexp::try_from_slice(&self.inner.t_obs)?,
+        )?;
+        out.set_name_and_value(1, "y_obs", rows_to_r_matrix(&self.inner.y_obs)?)?;
+        out.set_name_and_value(
+            2,
+            "t_knots",
+            OwnedRealSexp::try_from_slice(self.inner.trajectory.t_knots())?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "y_end",
+            OwnedRealSexp::try_from_slice(self.inner.trajectory.y_end())?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "n_steps",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.trajectory.n_steps()))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_rejected",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.trajectory.n_rejected()))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "n_rhs_evals",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.trajectory.n_rhs_evals()))?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_autodiff_ode_rk45_forward_sens(
+    rhs: Sexp,
+    t0: f64,
+    y0: RealSexp,
+    theta: RealSexp,
+    t_obs: RealSexp,
+    fd_eps: f64,
+    abs_tol: f64,
+    rel_tol: f64,
+    max_steps: i32,
+    min_step: f64,
+    safety: f64,
+    fac_min: f64,
+    fac_max: f64,
+    sens_in_error_control: bool,
+    jac_y: Option<Sexp>,
+    jac_theta: Option<Sexp>,
+    init_step: Option<f64>,
+    max_step: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let rhs_fn = FunctionSexp::try_from(rhs)?;
+    let jy_fn = match jac_y {
+        Some(s) => Some(FunctionSexp::try_from(s)?),
+        None => None,
+    };
+    let jt_fn = match jac_theta {
+        Some(s) => Some(FunctionSexp::try_from(s)?),
+        None => None,
+    };
+    let t0_v = validate_scalar_f64(t0, "t0")?;
+    let y0_vec = validate_finite_real_slice("y0", y0.as_slice())?.to_vec();
+    let th_vec = validate_finite_real_slice("theta", theta.as_slice())?.to_vec();
+    let tobs_vec = validate_finite_real_slice("t_obs", t_obs.as_slice())?.to_vec();
+    let eps = validate_scalar_f64(fd_eps, "fd_eps")?;
+    let cfg = build_r_ode_config(
+        abs_tol,
+        rel_tol,
+        max_steps,
+        min_step,
+        safety,
+        fac_min,
+        fac_max,
+        sens_in_error_control,
+        init_step,
+        max_step,
+    )?;
+    let state_dim = y0_vec.len();
+    let param_dim = th_vec.len();
+    let (req_tx, req_rx) =
+        mpsc::channel::<(OdeCallbackReq, mpsc::SyncSender<SoResult<OdeCallbackResp>>)>();
+    let sys = ROdeSystemAdapter {
+        state_dim,
+        param_dim,
+        has_jac_y: jy_fn.is_some(),
+        has_jac_theta: jt_fn.is_some(),
+        fd_eps: eps,
+        tx: Mutex::new(req_tx),
+    };
+    let res: OdeForwardSensResult = std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            let r = ode_rk45_forward_sens(&sys, t0_v, &y0_vec, &th_vec, &tobs_vec, &cfg);
+            drop(sys);
+            r
+        });
+        serve_ode_requests(
+            &req_rx,
+            &rhs_fn,
+            jy_fn.as_ref(),
+            jt_fn.as_ref(),
+            state_dim,
+            param_dim,
+        );
+        match worker.join() {
+            Ok(r) => r.map_err(so_err),
+            Err(_) => Err(savvy::Error::new(
+                "ODE RK45 forward sensitivity worker thread terminated unexpectedly",
+            )),
+        }
+    })?;
+
+    let mut out = OwnedListSexp::new(6, true)?;
+    out.set_name_and_value(0, "t_obs", OwnedRealSexp::try_from_slice(&res.t_obs)?)?;
+    out.set_name_and_value(1, "y_obs", rows_to_r_matrix(&res.y_obs)?)?;
+    out.set_name_and_value(2, "dy_dy0", mats_to_r_array3(&res.dy_dy0)?)?;
+    out.set_name_and_value(3, "dy_dtheta", mats_to_r_array3(&res.dy_dtheta)?)?;
+    out.set_name_and_value(
+        4,
+        "n_steps",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_steps))?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "n_rejected",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_rejected))?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_autodiff_ode_rk45_adjoint(
+    rhs: Sexp,
+    t0: f64,
+    y0: RealSexp,
+    theta: RealSexp,
+    t_obs: RealSexp,
+    adj_y_obs: RealSexp,
+    fd_eps: f64,
+    abs_tol: f64,
+    rel_tol: f64,
+    max_steps: i32,
+    min_step: f64,
+    safety: f64,
+    fac_min: f64,
+    fac_max: f64,
+    jac_y: Option<Sexp>,
+    jac_theta: Option<Sexp>,
+    init_step: Option<f64>,
+    max_step: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let rhs_fn = FunctionSexp::try_from(rhs)?;
+    let jy_fn = match jac_y {
+        Some(s) => Some(FunctionSexp::try_from(s)?),
+        None => None,
+    };
+    let jt_fn = match jac_theta {
+        Some(s) => Some(FunctionSexp::try_from(s)?),
+        None => None,
+    };
+    let t0_v = validate_scalar_f64(t0, "t0")?;
+    let y0_vec = validate_finite_real_slice("y0", y0.as_slice())?.to_vec();
+    let th_vec = validate_finite_real_slice("theta", theta.as_slice())?.to_vec();
+    let tobs_vec = validate_finite_real_slice("t_obs", t_obs.as_slice())?.to_vec();
+    let ar = real_matrix_as_mat_ref(&adj_y_obs, "adj_y_obs")?;
+    let mut adj_rows = Vec::with_capacity(ar.nrows());
+    for r in 0..ar.nrows() {
+        adj_rows.push((0..ar.ncols()).map(|c| ar[(r, c)]).collect());
+    }
+    let eps = validate_scalar_f64(fd_eps, "fd_eps")?;
+    let cfg = build_r_ode_config(
+        abs_tol, rel_tol, max_steps, min_step, safety, fac_min, fac_max, true, init_step, max_step,
+    )?;
+    let state_dim = y0_vec.len();
+    let param_dim = th_vec.len();
+    let (req_tx, req_rx) =
+        mpsc::channel::<(OdeCallbackReq, mpsc::SyncSender<SoResult<OdeCallbackResp>>)>();
+    let sys = ROdeSystemAdapter {
+        state_dim,
+        param_dim,
+        has_jac_y: jy_fn.is_some(),
+        has_jac_theta: jt_fn.is_some(),
+        fd_eps: eps,
+        tx: Mutex::new(req_tx),
+    };
+    let res: OdeAdjointResult = std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            let r = ode_rk45_adjoint(&sys, t0_v, &y0_vec, &th_vec, &tobs_vec, &adj_rows, &cfg);
+            drop(sys);
+            r
+        });
+        serve_ode_requests(
+            &req_rx,
+            &rhs_fn,
+            jy_fn.as_ref(),
+            jt_fn.as_ref(),
+            state_dim,
+            param_dim,
+        );
+        match worker.join() {
+            Ok(r) => r.map_err(so_err),
+            Err(_) => Err(savvy::Error::new(
+                "ODE RK45 adjoint worker thread terminated unexpectedly",
+            )),
+        }
+    })?;
+
+    let mut out = OwnedListSexp::new(5, true)?;
+    out.set_name_and_value(0, "y_obs", rows_to_r_matrix(&res.y_obs)?)?;
+    out.set_name_and_value(1, "grad_y0", OwnedRealSexp::try_from_slice(&res.grad_y0)?)?;
+    out.set_name_and_value(
+        2,
+        "grad_theta",
+        OwnedRealSexp::try_from_slice(&res.grad_theta)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "n_forward_steps",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_forward_steps))?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "n_backward_steps",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_backward_steps))?,
+    )?;
+    Ok(out.into())
+}
+
+// ============================================================================
+// Track 4 Slice 4D-2: Chipman-George-McCulloch BART (`BartModel`)
+// ============================================================================
+
+fn parse_bart_kind(name: &str) -> savvy::Result<BartKind> {
+    match name.to_ascii_lowercase().as_str() {
+        "regression" | "gaussian" | "normal" => Ok(BartKind::Regression),
+        "probit" | "binary" | "classification" => Ok(BartKind::Probit),
+        other => Err(savvy::Error::new(format!(
+            "invalid BART kind `{other}` (expected 'regression' or 'probit')"
+        ))),
+    }
+}
+
+fn bart_kind_label(kind: BartKind) -> &'static str {
+    match kind {
+        BartKind::Regression => "regression",
+        BartKind::Probit => "probit",
+    }
+}
+
+fn bart_prediction_to_r(pred: BartPrediction) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(0, "mean", OwnedRealSexp::try_from_slice(&pred.mean)?)?;
+    out.set_name_and_value(
+        1,
+        "latent_mean",
+        OwnedRealSexp::try_from_slice(&pred.latent_mean)?,
+    )?;
+    out.set_name_and_value(2, "sd", OwnedRealSexp::try_from_slice(&pred.sd)?)?;
+    out.set_name_and_value(
+        3,
+        "credible_lower",
+        OwnedRealSexp::try_from_slice(&pred.credible_lower)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "credible_upper",
+        OwnedRealSexp::try_from_slice(&pred.credible_upper)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "pred_lower",
+        OwnedRealSexp::try_from_slice(&pred.pred_lower)?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "pred_upper",
+        OwnedRealSexp::try_from_slice(&pred.pred_upper)?,
+    )?;
+    out.set_name_and_value(7, "alpha", OwnedRealSexp::try_from_scalar(pred.alpha)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct BartHandle {
+    fit: BartFit,
+}
+
+#[savvy]
+impl BartHandle {
+    fn fit(
+        x: RealSexp,
+        y: RealSexp,
+        kind: &str,
+        n_trees: i32,
+        n_chains: i32,
+        n_warmup: i32,
+        n_draws: i32,
+        thin: i32,
+        alpha: f64,
+        beta: f64,
+        k: f64,
+        nu: f64,
+        q: f64,
+        numcut: i32,
+        min_leaf_obs: i32,
+        compute_log_lik: bool,
+        seed: i32,
+    ) -> savvy::Result<Self> {
+        let xref = real_matrix_as_mat_ref(&x, "x")?;
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let bart_kind = parse_bart_kind(kind)?;
+        let cfg = BartConfig::builder()
+            .with_kind(bart_kind)
+            .with_n_trees(validate_positive_usize(n_trees, "n_trees")?)
+            .with_n_chains(validate_positive_usize(n_chains, "n_chains")?)
+            .with_n_warmup(validate_nonneg_usize(n_warmup, "n_warmup")?)
+            .with_n_draws(validate_positive_usize(n_draws, "n_draws")?)
+            .with_thin(validate_positive_usize(thin, "thin")?)
+            .with_alpha(validate_scalar_f64(alpha, "alpha")?)
+            .with_beta(validate_scalar_f64(beta, "beta")?)
+            .with_k(validate_scalar_f64(k, "k")?)
+            .with_nu(validate_scalar_f64(nu, "nu")?)
+            .with_q(validate_scalar_f64(q, "q")?)
+            .with_numcut(validate_positive_usize(numcut, "numcut")?)
+            .with_min_leaf_obs(validate_positive_usize(min_leaf_obs, "min_leaf_obs")?)
+            .with_compute_log_lik(compute_log_lik)
+            .with_seed(validate_seed(seed)?)
+            .build()
+            .map_err(so_err)?;
+        let fit = BartModel::fit(xref, ys, &cfg).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn predict(&self, x_new: RealSexp, alpha: f64, seed: Option<i32>) -> savvy::Result<Sexp> {
+        let xref = real_matrix_as_mat_ref(&x_new, "x_new")?;
+        let a = validate_scalar_f64(alpha, "alpha")?;
+        let rng_seed = match seed {
+            Some(s) => validate_seed(s)?,
+            None => self.fit.config.seed.wrapping_add(0x9E37_79B9_7F4A_7C15),
+        };
+        let mut rng = SoRng::seed(rng_seed);
+        let pred = self.fit.predict(xref, a, &mut rng).map_err(so_err)?;
+        bart_prediction_to_r(pred)
+    }
+
+    fn predict_mean(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let xref = real_matrix_as_mat_ref(&x_new, "x_new")?;
+        let vals = self.fit.predict_mean(xref).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&vals)?.into())
+    }
+
+    fn predict_draws(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let xref = real_matrix_as_mat_ref(&x_new, "x_new")?;
+        let draws = self.fit.predict_draws(xref).map_err(so_err)?;
+        mat_to_r_matrix(draws.as_ref(), None, None)
+    }
+
+    fn idata(&self) -> savvy::Result<BayesIdataHandle> {
+        Ok(BayesIdataHandle {
+            idata: self.fit.inference_data.clone(),
+            method: format!("bart_{}", bart_kind_label(self.fit.kind)),
+            extras_num: Vec::new(),
+        })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let sigma_mean = if self.fit.sigma_draws.is_empty() {
+            match self.fit.kind {
+                BartKind::Regression => 0.0,
+                BartKind::Probit => 1.0,
+            }
+        } else {
+            let sum: f64 = self.fit.sigma_draws.iter().sum();
+            sum / (self.fit.sigma_draws.len() as f64)
+        };
+        let mut out = OwnedListSexp::new(19, true)?;
+        out.set_name_and_value(
+            0,
+            "kind",
+            OwnedStringSexp::try_from_scalar(bart_kind_label(self.fit.kind))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_obs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_features",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_features))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "n_trees",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.config.n_trees))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "n_chains",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.config.n_chains))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_warmup",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.config.n_warmup))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "n_draws",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.config.n_draws))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "thin",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.config.thin))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "y_shift",
+            OwnedRealSexp::try_from_scalar(self.fit.y_shift)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "y_scale",
+            OwnedRealSexp::try_from_scalar(self.fit.y_scale)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "sigma_mu",
+            OwnedRealSexp::try_from_scalar(self.fit.sigma_mu)?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "sigma_hat_rough",
+            OwnedRealSexp::try_from_scalar(self.fit.sigma_hat_rough)?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "prior_lambda",
+            OwnedRealSexp::try_from_scalar(self.fit.lambda)?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "constant_y",
+            OwnedLogicalSexp::try_from_scalar(self.fit.constant_y)?,
+        )?;
+        out.set_name_and_value(14, "vip", OwnedRealSexp::try_from_slice(&self.fit.vip)?)?;
+        out.set_name_and_value(
+            15,
+            "accept_rate",
+            OwnedRealSexp::try_from_slice(&self.fit.accept_rate)?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "f_hat_train",
+            OwnedRealSexp::try_from_slice(&self.fit.f_hat_train)?,
+        )?;
+        out.set_name_and_value(
+            17,
+            "sigma_draws",
+            OwnedRealSexp::try_from_slice(&self.fit.sigma_draws)?,
+        )?;
+        out.set_name_and_value(
+            18,
+            "sigma_mean",
+            OwnedRealSexp::try_from_scalar(sigma_mean)?,
+        )?;
+        Ok(out.into())
+    }
 }

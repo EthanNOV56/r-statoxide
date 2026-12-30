@@ -24,17 +24,20 @@ use savvy::{
 use so_causal::{DmlConfig, DmlIrm, DmlPlr};
 use so_core::{
     ColumnView, ConfInt, HacKernel, MissingPolicy, OwnedColumn, SoError, Table, TableView,
+    TabularFit,
 };
 use so_formula::{ArithExpr, Factor, Formula};
 use so_infer::{
-    ess_basic_matrix, hac_mean_test, weighted_mean_estimate, BootstrapCiMethod, BootstrapEstimate,
-    BootstrapJointEstimate, BootstrapStatus, CheckOutcome, Cr0RestrictionKind, DenominatorCheck,
-    Estimate, EvidenceParadigm, EvidenceReport, Explanation, GeneratedColumn, HacBandwidth,
-    HacSpec, Inference, InferenceRequest, InferenceStatus, InferenceVcov, LeafInfo,
-    PosteriorEstimate, PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme,
-    Rows, Sample, TimeBlockKind,
+    compare_inference, ess_basic_matrix, hac_mean_test, weighted_mean_estimate, BootstrapCiMethod,
+    BootstrapEstimate, BootstrapJointEstimate, BootstrapStatus, CheckOutcome, Cr0RestrictionKind,
+    DenominatorCheck, Estimate, EstimateVec, EvidenceParadigm, EvidenceReport, Explanation,
+    GeneratedColumn, HacBandwidth, HacSpec, Inference, InferenceComparison, InferenceRequest,
+    InferenceStatus, InferenceVcov, JointVcovReport, JointWaldResult, LeafInfo, PosteriorEstimate,
+    PosteriorIntervalKind, PosteriorStatus, ResamplingPlan, ResamplingScheme, Rows, RubinConfig,
+    RubinMultivarResult, RubinPool, RubinScalarResult, RubinWaldResult, Sample,
+    SimultaneousCiResult, TimeBlockKind, TwoWayPsdPolicy,
 };
-use so_linalg::mat_to_row_major;
+use so_linalg::{mat_to_row_major, Col, Mat};
 use so_panel::{FeOlsConfig, FeOlsModel, PreparedFeOls};
 use so_reg::{DesignColumn, LogitModel, LogitStage, OlsModel, OlsStage};
 use so_stats::{
@@ -46,8 +49,9 @@ use so_survival::{CoxConfig, CoxPhModel, CoxTimeVarying};
 use so_tsa::{bootstrap_acf_with_plan, bootstrap_sharpe_with_plan};
 
 use crate::convert::{
-    extract_opt_weights, mat_to_r_matrix, named_real_vec, opt_string_vec, parse_classifier_factory,
-    parse_hac_kernel, parse_regressor_factory, parse_weights, scalar_bool, so_err, usize_to_i32,
+    conf_ints_to_r_matrix, extract_opt_weights, mat_to_r_matrix, named_real_vec, opt_string_vec,
+    parse_classifier_factory, parse_hac_kernel, parse_regressor_factory, parse_weights,
+    scalar_bool, so_err, usize_to_i32,
 };
 use crate::modules::bayes::BayesIdataHandle;
 use crate::modules::causal::{parse_irm_score, parse_plr_score};
@@ -193,9 +197,30 @@ fn extract_strict_scalar_f64_sexp(sexp: Sexp, name: &str) -> savvy::Result<f64> 
     }
 }
 
+fn parse_two_way_psd_policy(name: Option<&str>) -> savvy::Result<TwoWayPsdPolicy> {
+    match name.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("clip_zero" | "clip-zero" | "clip") => Ok(TwoWayPsdPolicy::ClipZero),
+        Some("raw_unclipped" | "raw-unclipped" | "raw" | "unclipped") => {
+            Ok(TwoWayPsdPolicy::RawUnclipped)
+        }
+        Some("strict_reject" | "strict-reject" | "strict") => Ok(TwoWayPsdPolicy::StrictReject),
+        Some(other) => Err(savvy::Error::new(format!(
+            "InvalidInput: invalid psd_policy '{other}' (expected 'clip_zero', 'raw_unclipped', or 'strict_reject')"
+        ))),
+    }
+}
+
+fn psd_policy_str(policy: TwoWayPsdPolicy) -> &'static str {
+    match policy {
+        TwoWayPsdPolicy::ClipZero => "clip_zero",
+        TwoWayPsdPolicy::RawUnclipped => "raw_unclipped",
+        TwoWayPsdPolicy::StrictReject => "strict_reject",
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
-    reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+    reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
 )]
 fn parse_infer_request(
     vcov: &str,
@@ -205,6 +230,7 @@ fn parse_infer_request(
     lags: Option<Sexp>,
     bandwidth: Option<Sexp>,
     auto_rule: Option<&str>,
+    psd_policy: Option<&str>,
 ) -> savvy::Result<InferenceRequest> {
     let a = validate_not_na_real(alpha, "alpha")?;
     let h0 = validate_not_na_real(null, "null")?;
@@ -214,9 +240,11 @@ fn parse_infer_request(
     let has_lags = lags_opt.is_some();
     let has_bw = bw_opt.is_some();
     let has_auto = auto_rule.is_some();
+    let policy = parse_two_way_psd_policy(psd_policy)?;
 
     let design = match vcov_norm.as_str() {
-        "hc0" | "cr0" => {
+        "hc0" | "cr0" | "two_way_cluster" | "two-way-cluster" | "twoway" | "two_way"
+        | "cr0_twoway" => {
             if kernel.is_some() || has_lags || has_bw || has_auto {
                 return Err(savvy::Error::new(format!(
                     "InvalidInput: HAC parameters (kernel, lags, bandwidth, auto) are not valid when vcov='{vcov_norm}'"
@@ -224,8 +252,10 @@ fn parse_infer_request(
             }
             if vcov_norm == "hc0" {
                 InferenceVcov::Hc0
-            } else {
+            } else if vcov_norm == "cr0" {
                 InferenceVcov::Cr0
+            } else {
+                InferenceVcov::TwoWayCluster
             }
         }
         "hac" | "driscoll_kraay" | "driscoll-kraay" => {
@@ -277,12 +307,15 @@ fn parse_infer_request(
         }
         other => {
             return Err(savvy::Error::new(format!(
-                "UnsupportedOperation: so-infer supports 'hc0', 'cr0', 'hac', and 'driscoll_kraay'; got '{other}'"
+                "UnsupportedOperation: so-infer supports 'hc0', 'cr0', 'two_way_cluster', 'hac', and 'driscoll_kraay'; got '{other}'"
             )));
         }
     };
 
-    Ok(InferenceRequest::new(design).with_alpha(a).with_null(h0))
+    Ok(InferenceRequest::new(design)
+        .with_alpha(a)
+        .with_null(h0)
+        .with_psd_policy(policy))
 }
 
 fn parse_resampling_scheme(
@@ -461,6 +494,7 @@ fn vcov_str(vcov: InferenceVcov) -> &'static str {
     match vcov {
         InferenceVcov::Hc0 => "hc0",
         InferenceVcov::Cr0 => "cr0",
+        InferenceVcov::TwoWayCluster => "two_way_cluster",
         InferenceVcov::Hac(_) => "hac",
         InferenceVcov::DriscollKraay(_) => "driscoll_kraay",
     }
@@ -1781,14 +1815,41 @@ fn explanation_to_r(exp: &Explanation) -> savvy::Result<Sexp> {
 // ============================================================================
 
 #[savvy]
-struct InferSampleHandle {
-    root: Sample,
-    rows: Rows,
+pub(crate) struct InferSampleHandle {
+    pub(crate) root: Sample,
+    pub(crate) rows: Rows,
 }
 
 #[savvy]
-struct InferEstimateHandle {
-    inner: Estimate,
+pub(crate) struct InferEstimateHandle {
+    pub(crate) inner: Estimate,
+}
+
+#[savvy]
+pub(crate) struct InferEstimateVecHandle {
+    pub(crate) inner: EstimateVec,
+}
+
+#[savvy]
+struct InferEstimateVecBuilderHandle {
+    items: Vec<Estimate>,
+}
+
+#[savvy]
+struct InferEstimateVecListBuilderHandle {
+    items: Vec<EstimateVec>,
+}
+
+#[savvy]
+struct InferCompareBuilderHandle {
+    requests: Vec<InferenceRequest>,
+    bootstrap: Option<(BootstrapEstimate, BootstrapCiMethod)>,
+    posterior: Option<(PosteriorEstimate, PosteriorIntervalKind)>,
+}
+
+#[savvy]
+struct InferRubinMultivarHandle {
+    inner: RubinMultivarResult,
 }
 
 #[savvy]
@@ -1860,6 +1921,7 @@ impl InferSampleHandle {
         unit_col: &str,
         cluster_col: Option<&str>,
         time_col: Option<&str>,
+        second_cluster_col: Option<&str>,
     ) -> savvy::Result<Self> {
         let id_sexp = find_column_sexp(&data, unit_col)?;
         let ids = extract_strict_i64_ids(id_sexp, unit_col)?;
@@ -1871,6 +1933,13 @@ impl InferSampleHandle {
             }
             None => None,
         };
+        let second_clusters = match second_cluster_col {
+            Some(scol) => {
+                let s_sexp = find_column_sexp(&data, scol)?;
+                Some(extract_strict_i64_ids(s_sexp, scol)?)
+            }
+            None => None,
+        };
         let times = match time_col {
             Some(tcol) => {
                 let t_sexp = find_column_sexp(&data, tcol)?;
@@ -1879,6 +1948,10 @@ impl InferSampleHandle {
             None => None,
         };
         let s = Sample::new(&ids, clusters.as_deref()).map_err(so_err)?;
+        let s = match second_clusters.as_deref() {
+            Some(c2) => s.with_second_cluster(c2).map_err(so_err)?,
+            None => s,
+        };
         let root = match times.as_deref() {
             Some(ts) => s.with_time_axis(ts).map_err(so_err)?,
             None => s,
@@ -1891,10 +1964,15 @@ impl InferSampleHandle {
         unit_ids: Sexp,
         cluster_ids: Option<Sexp>,
         time_ids: Option<Sexp>,
+        second_cluster_ids: Option<Sexp>,
     ) -> savvy::Result<Self> {
         let ids = extract_strict_i64_ids(unit_ids, "unit")?;
         let clusters = match cluster_ids {
             Some(sexp) if !sexp.is_null() => Some(extract_strict_i64_ids(sexp, "cluster")?),
+            _ => None,
+        };
+        let second_clusters = match second_cluster_ids {
+            Some(sexp) if !sexp.is_null() => Some(extract_strict_i64_ids(sexp, "second_cluster")?),
             _ => None,
         };
         let times = match time_ids {
@@ -1902,12 +1980,27 @@ impl InferSampleHandle {
             _ => None,
         };
         let s = Sample::new(&ids, clusters.as_deref()).map_err(so_err)?;
+        let s = match second_clusters.as_deref() {
+            Some(c2) => s.with_second_cluster(c2).map_err(so_err)?,
+            None => s,
+        };
         let root = match times.as_deref() {
             Some(ts) => s.with_time_axis(ts).map_err(so_err)?,
             None => s,
         };
         let rows = root.rows();
         Ok(Self { root, rows })
+    }
+
+    fn has_second_cluster(&self) -> savvy::Result<Sexp> {
+        scalar_bool(self.root.has_second_cluster())
+    }
+
+    fn n_second_clusters(&self) -> savvy::Result<Sexp> {
+        match self.root.n_second_clusters() {
+            Some(g) => Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(g))?.into()),
+            None => Ok(NullSexp.into()),
+        }
     }
 
     fn verify_table_ids(&self, data: ListSexp, unit_col: &str) -> savvy::Result<Sexp> {
@@ -2807,7 +2900,7 @@ impl InferEstimateHandle {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn infer(
         &self,
@@ -2818,15 +2911,18 @@ impl InferEstimateHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let out = self.inner.infer(&req).map_err(so_err)?;
         inference_to_r(out)
     }
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn explain(
         &self,
@@ -2837,15 +2933,18 @@ impl InferEstimateHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<InferExplanationHandle> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let out = self.inner.explain(&req).map_err(so_err)?;
         Ok(InferExplanationHandle { inner: out })
     }
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn evidence_list(
         &self,
@@ -2856,15 +2955,18 @@ impl InferEstimateHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let rep = self.inner.evidence(&req).map_err(so_err)?;
         evidence_report_to_r(&rep)
     }
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn evidence_json(
         &self,
@@ -2875,8 +2977,11 @@ impl InferEstimateHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let rep = self.inner.evidence(&req).map_err(so_err)?;
         evidence_report_to_json(&rep)
     }
@@ -2985,7 +3090,7 @@ impl InferOlsStageHandle {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn infer_contrasts(
         &self,
@@ -2997,8 +3102,11 @@ impl InferOlsStageHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         reject_unsupported_s3_class(contrasts.get_attrib("class")?, "contrasts", false)?;
         let c_ref = real_matrix_as_mat_ref(&contrasts, "contrasts")?;
         let out = self.inner.infer_contrasts(c_ref, &req).map_err(so_err)?;
@@ -3007,7 +3115,7 @@ impl InferOlsStageHandle {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn infer_coefs(
         &self,
@@ -3018,8 +3126,11 @@ impl InferOlsStageHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let out = self.inner.infer_coefs(&req).map_err(so_err)?;
         let names = stage_coef_names(self.inner.predictor_columns(), self.inner.n_features());
         inference_vec_to_r(out, names.as_deref())
@@ -3112,7 +3223,7 @@ impl InferLogitStageHandle {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn infer_contrasts(
         &self,
@@ -3124,8 +3235,11 @@ impl InferLogitStageHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         reject_unsupported_s3_class(contrasts.get_attrib("class")?, "contrasts", false)?;
         let c_ref = real_matrix_as_mat_ref(&contrasts, "contrasts")?;
         let out = self.inner.infer_contrasts(c_ref, &req).map_err(so_err)?;
@@ -3134,7 +3248,7 @@ impl InferLogitStageHandle {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay options"
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
     )]
     fn infer_coefs(
         &self,
@@ -3145,8 +3259,11 @@ impl InferLogitStageHandle {
         lags: Option<Sexp>,
         bandwidth: Option<Sexp>,
         auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
     ) -> savvy::Result<Sexp> {
-        let req = parse_infer_request(vcov, alpha, null, kernel, lags, bandwidth, auto_rule)?;
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
         let out = self.inner.infer_coefs(&req).map_err(so_err)?;
         let names = stage_coef_names(self.inner.predictor_columns(), self.inner.n_features());
         inference_vec_to_r(out, names.as_deref())
@@ -4290,4 +4407,951 @@ fn rs_infer_hac_mean_test(
         OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n))?,
     )?;
     Ok(out.into())
+}
+
+// ============================================================================
+// AutoInfer 2.0: EstimateVec, compare_inference, and RubinPool
+// ============================================================================
+
+fn parse_rubin_config(alpha: f64, null: f64, df_com: Option<f64>) -> savvy::Result<RubinConfig> {
+    let a = validate_not_na_real(alpha, "alpha")?;
+    let h0 = validate_not_na_real(null, "null")?;
+    let df_opt = match df_com {
+        Some(v) => Some(validate_not_na_real(v, "df_com")?),
+        None => None,
+    };
+    let cfg = RubinConfig::new()
+        .with_alpha(a)
+        .with_null(h0)
+        .with_df_com(df_opt);
+    cfg.validate().map_err(so_err)?;
+    Ok(cfg)
+}
+
+fn joint_vcov_report_to_r(rep: &JointVcovReport, names: &[String]) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(
+        0,
+        "vcov",
+        mat_to_r_matrix(rep.vcov.as_ref(), Some(names), Some(names))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "vcov_kind",
+        OwnedStringSexp::try_from_scalar(vcov_str(rep.vcov_kind))?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "psd_policy",
+        OwnedStringSexp::try_from_scalar(psd_policy_str(rep.psd_policy))?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "was_non_psd",
+        OwnedLogicalSexp::try_from_scalar(rep.was_non_psd)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "was_psd_clipped",
+        OwnedLogicalSexp::try_from_scalar(rep.was_psd_clipped)?,
+    )?;
+    match rep.min_raw_eigenvalue {
+        Some(v) => {
+            out.set_name_and_value(5, "min_raw_eigenvalue", OwnedRealSexp::try_from_scalar(v)?)?
+        }
+        None => out.set_name_and_value(5, "min_raw_eigenvalue", NullSexp)?,
+    }
+    match rep.resolved_hac_bandwidth {
+        Some(v) => out.set_name_and_value(
+            6,
+            "resolved_hac_bandwidth",
+            OwnedRealSexp::try_from_scalar(v)?,
+        )?,
+        None => out.set_name_and_value(6, "resolved_hac_bandwidth", NullSexp)?,
+    }
+    match rep.resolved_hac_max_lag {
+        Some(v) => out.set_name_and_value(
+            7,
+            "resolved_hac_max_lag",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(v))?,
+        )?,
+        None => out.set_name_and_value(7, "resolved_hac_max_lag", NullSexp)?,
+    }
+    out.set_name_and_value(
+        8,
+        "diagnostics",
+        OwnedStringSexp::try_from_slice(&rep.diagnostics)?,
+    )?;
+    Ok(out.into())
+}
+
+fn joint_wald_to_r(res: &JointWaldResult, names: &[String]) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(14, true)?;
+    match res.statistic {
+        Some(v) => out.set_name_and_value(0, "statistic", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(0, "statistic", NullSexp)?,
+    }
+    out.set_name_and_value(
+        1,
+        "df",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.df))?,
+    )?;
+    match res.p_value {
+        Some(v) => out.set_name_and_value(2, "p_value", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(2, "p_value", NullSexp)?,
+    }
+    match res.log_p_value {
+        Some(v) => out.set_name_and_value(3, "log_p_value", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(3, "log_p_value", NullSexp)?,
+    }
+    out.set_name_and_value(
+        4,
+        "p_value_underflow",
+        OwnedLogicalSexp::try_from_scalar(res.p_value_underflow)?,
+    )?;
+    out.set_name_and_value(5, "estimates", named_real_vec(&res.estimates, names)?)?;
+    out.set_name_and_value(6, "null", named_real_vec(&res.null, names)?)?;
+    match &res.std_errors {
+        Some(se) => out.set_name_and_value(7, "std_errors", named_real_vec(se, names)?)?,
+        None => out.set_name_and_value(7, "std_errors", NullSexp)?,
+    }
+    match &res.vcov_mat {
+        Some(m) => out.set_name_and_value(
+            8,
+            "vcov",
+            mat_to_r_matrix(m.as_ref(), Some(names), Some(names))?,
+        )?,
+        None => out.set_name_and_value(8, "vcov", NullSexp)?,
+    }
+    out.set_name_and_value(
+        9,
+        "status",
+        OwnedStringSexp::try_from_scalar(status_str(res.status))?,
+    )?;
+    out.set_name_and_value(10, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    out.set_name_and_value(
+        11,
+        "vcov_kind",
+        OwnedStringSexp::try_from_scalar(vcov_str(res.vcov))?,
+    )?;
+    out.set_name_and_value(
+        12,
+        "denominator_checks",
+        denom_checks_to_r(&res.denominator_checks)?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "diagnostics",
+        OwnedStringSexp::try_from_slice(&res.diagnostics)?,
+    )?;
+    Ok(out.into())
+}
+
+fn simultaneous_ci_to_r(res: &SimultaneousCiResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(17, true)?;
+    out.set_name_and_value(0, "names", OwnedStringSexp::try_from_slice(&res.names)?)?;
+    out.set_name_and_value(1, "estimates", named_real_vec(&res.estimates, &res.names)?)?;
+    match &res.std_errors {
+        Some(se) => out.set_name_and_value(2, "std_errors", named_real_vec(se, &res.names)?)?,
+        None => out.set_name_and_value(2, "std_errors", NullSexp)?,
+    }
+    match &res.conf_ints {
+        Some(cis) => {
+            out.set_name_and_value(3, "conf_int", conf_ints_to_r_matrix(cis, Some(&res.names))?)?
+        }
+        None => out.set_name_and_value(3, "conf_int", NullSexp)?,
+    }
+    match &res.half_widths {
+        Some(hw) => out.set_name_and_value(4, "half_widths", named_real_vec(hw, &res.names)?)?,
+        None => out.set_name_and_value(4, "half_widths", NullSexp)?,
+    }
+    match &res.adj_p_values {
+        Some(pv) => out.set_name_and_value(5, "adj_p_values", named_real_vec(pv, &res.names)?)?,
+        None => out.set_name_and_value(5, "adj_p_values", NullSexp)?,
+    }
+    match res.crit_value {
+        Some(v) => out.set_name_and_value(6, "crit_value", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(6, "crit_value", NullSexp)?,
+    }
+    out.set_name_and_value(
+        7,
+        "pointwise_crit_value",
+        OwnedRealSexp::try_from_scalar(res.pointwise_crit_value)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "bonferroni_crit_value",
+        OwnedRealSexp::try_from_scalar(res.bonferroni_crit_value)?,
+    )?;
+    match res.correlation_rank {
+        Some(r) => out.set_name_and_value(
+            9,
+            "correlation_rank",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(r))?,
+        )?,
+        None => out.set_name_and_value(9, "correlation_rank", NullSexp)?,
+    }
+    out.set_name_and_value(
+        10,
+        "status",
+        OwnedStringSexp::try_from_scalar(status_str(res.status))?,
+    )?;
+    out.set_name_and_value(11, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    out.set_name_and_value(
+        12,
+        "vcov",
+        OwnedStringSexp::try_from_scalar(vcov_str(res.vcov))?,
+    )?;
+    out.set_name_and_value(
+        13,
+        "n_draws",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_draws))?,
+    )?;
+    out.set_name_and_value(14, "seed", OwnedRealSexp::try_from_scalar(res.seed as f64)?)?;
+    out.set_name_and_value(
+        15,
+        "denominator_checks",
+        denom_checks_to_r(&res.denominator_checks)?,
+    )?;
+    out.set_name_and_value(
+        16,
+        "diagnostics",
+        OwnedStringSexp::try_from_slice(&res.diagnostics)?,
+    )?;
+    Ok(out.into())
+}
+
+fn comparison_to_r(cmp: &InferenceComparison) -> savvy::Result<Sexp> {
+    let val = serde_json::to_value(cmp).map_err(|e| {
+        savvy::Error::new(format!(
+            "NumericalInstability: failed to serialize InferenceComparison: {e}"
+        ))
+    })?;
+    json_value_to_r(&val)
+}
+
+fn comparison_to_json(cmp: &InferenceComparison) -> savvy::Result<Sexp> {
+    let json = serde_json::to_string(cmp).map_err(|e| {
+        savvy::Error::new(format!(
+            "NumericalInstability: failed to serialize InferenceComparison to JSON: {e}"
+        ))
+    })?;
+    Ok(OwnedStringSexp::try_from_scalar(&json)?.into())
+}
+
+fn rubin_scalar_to_r(res: &RubinScalarResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(21, true)?;
+    out.set_name_and_value(
+        0,
+        "m",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.m))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "pooled_estimate",
+        OwnedRealSexp::try_from_scalar(res.pooled_estimate)?,
+    )?;
+    match res.within_var {
+        Some(v) => out.set_name_and_value(2, "within_var", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(2, "within_var", NullSexp)?,
+    }
+    match res.between_var {
+        Some(v) => out.set_name_and_value(3, "between_var", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(3, "between_var", NullSexp)?,
+    }
+    match res.total_var {
+        Some(v) => out.set_name_and_value(4, "total_var", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(4, "total_var", NullSexp)?,
+    }
+    match res.std_error {
+        Some(v) => out.set_name_and_value(5, "std_error", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(5, "std_error", NullSexp)?,
+    }
+    match res.lambda {
+        Some(v) => out.set_name_and_value(6, "lambda", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(6, "lambda", NullSexp)?,
+    }
+    match res.riv {
+        Some(v) => out.set_name_and_value(7, "riv", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(7, "riv", NullSexp)?,
+    }
+    out.set_name_and_value(
+        8,
+        "riv_extended",
+        OwnedRealSexp::try_from_scalar(res.riv())?,
+    )?;
+    match res.fmi {
+        Some(v) => out.set_name_and_value(9, "fmi", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(9, "fmi", NullSexp)?,
+    }
+    match res.df_old {
+        Some(v) => out.set_name_and_value(10, "df_old", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(10, "df_old", NullSexp)?,
+    }
+    match res.df {
+        Some(v) => out.set_name_and_value(11, "df", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(11, "df", NullSexp)?,
+    }
+    out.set_name_and_value(12, "df_extended", OwnedRealSexp::try_from_scalar(res.df())?)?;
+    match res.df_com {
+        Some(v) => out.set_name_and_value(13, "df_com", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(13, "df_com", NullSexp)?,
+    }
+    match res.statistic {
+        Some(v) => out.set_name_and_value(14, "statistic", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(14, "statistic", NullSexp)?,
+    }
+    match res.p_value {
+        Some(v) => out.set_name_and_value(15, "p_value", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(15, "p_value", NullSexp)?,
+    }
+    match &res.conf_int {
+        Some(ci) => out.set_name_and_value(16, "conf_int", conf_int_to_r(ci)?)?,
+        None => out.set_name_and_value(16, "conf_int", NullSexp)?,
+    }
+    out.set_name_and_value(17, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    out.set_name_and_value(18, "null", OwnedRealSexp::try_from_scalar(res.null)?)?;
+    out.set_name_and_value(
+        19,
+        "status",
+        OwnedStringSexp::try_from_scalar(status_str(res.status))?,
+    )?;
+    match &res.label {
+        Some(lbl) => out.set_name_and_value(20, "label", OwnedStringSexp::try_from_scalar(lbl)?)?,
+        None => out.set_name_and_value(20, "label", NullSexp)?,
+    }
+    Ok(out.into())
+}
+
+fn rubin_wald_to_r(res: &RubinWaldResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(0, "method", OwnedStringSexp::try_from_scalar(&res.method)?)?;
+    out.set_name_and_value(
+        1,
+        "statistic",
+        OwnedRealSexp::try_from_scalar(res.statistic)?,
+    )?;
+    out.set_name_and_value(2, "df1", OwnedRealSexp::try_from_scalar(res.df1)?)?;
+    match res.df2 {
+        Some(v) => out.set_name_and_value(3, "df2", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(3, "df2", NullSexp)?,
+    }
+    out.set_name_and_value(
+        4,
+        "df2_extended",
+        OwnedRealSexp::try_from_scalar(res.df2())?,
+    )?;
+    out.set_name_and_value(5, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+    out.set_name_and_value(6, "riv", OwnedRealSexp::try_from_scalar(res.riv)?)?;
+    out.set_name_and_value(
+        7,
+        "m",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.m))?,
+    )?;
+    Ok(out.into())
+}
+
+fn rubin_multivar_to_r(res: &RubinMultivarResult) -> savvy::Result<Sexp> {
+    let est_vec: Vec<f64> = (0..res.dim).map(|i| res.pooled_estimate[i]).collect();
+    let mut coords_list = OwnedListSexp::new(res.coords.len(), true)?;
+    for (idx, c) in res.coords.iter().enumerate() {
+        let nm = res.names.get(idx).map_or("", String::as_str);
+        coords_list.set_name_and_value(idx, nm, rubin_scalar_to_r(c)?)?;
+    }
+    let mut out = OwnedListSexp::new(10, true)?;
+    out.set_name_and_value(
+        0,
+        "m",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.m))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "dim",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.dim))?,
+    )?;
+    out.set_name_and_value(2, "names", OwnedStringSexp::try_from_slice(&res.names)?)?;
+    out.set_name_and_value(3, "pooled_estimate", named_real_vec(&est_vec, &res.names)?)?;
+    out.set_name_and_value(
+        4,
+        "within_cov",
+        mat_to_r_matrix(res.within_cov.as_ref(), Some(&res.names), Some(&res.names))?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "between_cov",
+        mat_to_r_matrix(res.between_cov.as_ref(), Some(&res.names), Some(&res.names))?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "total_cov",
+        mat_to_r_matrix(res.total_cov.as_ref(), Some(&res.names), Some(&res.names))?,
+    )?;
+    out.set_name_and_value(7, "coords", coords_list)?;
+    out.set_name_and_value(8, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    match res.df_com {
+        Some(v) => out.set_name_and_value(9, "df_com", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(9, "df_com", NullSexp)?,
+    }
+    Ok(out.into())
+}
+
+fn extract_q_cols_from_r_matrix(q_mat: &RealSexp) -> savvy::Result<Vec<Col<f64>>> {
+    reject_unsupported_s3_class(q_mat.get_attrib("class")?, "q", false)?;
+    let mat = real_matrix_as_mat_ref(q_mat, "q")?;
+    let m = mat.nrows();
+    let k = mat.ncols();
+    let mut out = Vec::with_capacity(m);
+    for l in 0..m {
+        out.push(Col::from_fn(k, |j| mat[(l, j)]));
+    }
+    Ok(out)
+}
+
+fn extract_u_mats_from_r_list(u_list: &ListSexp) -> savvy::Result<Vec<Mat<f64>>> {
+    let mut out = Vec::with_capacity(u_list.len());
+    for (idx, (_, sexp)) in u_list.iter().enumerate() {
+        let label = format!("u[[{}]]", idx + 1);
+        match sexp.into_typed() {
+            TypedSexp::Real(r) => {
+                reject_unsupported_s3_class(r.get_attrib("class")?, &label, false)?;
+                let mref = real_matrix_as_mat_ref(&r, &label)?;
+                out.push(mref.to_owned_mat());
+            }
+            _ => {
+                return Err(savvy::Error::new(format!(
+                    "InvalidInput: `{label}` must be a 2D numeric covariance matrix"
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[savvy]
+impl InferEstimateVecBuilderHandle {
+    fn new() -> savvy::Result<Self> {
+        Ok(Self { items: Vec::new() })
+    }
+
+    fn push(&mut self, est: &InferEstimateHandle) -> savvy::Result<()> {
+        self.items.push(est.inner.clone());
+        Ok(())
+    }
+
+    fn build(&self, names: Option<StringSexp>) -> savvy::Result<InferEstimateVecHandle> {
+        let ev = EstimateVec::from_slice(&self.items).map_err(so_err)?;
+        let ev = match opt_string_vec(names) {
+            Some(ns) => ev.with_names(ns).map_err(so_err)?,
+            None => ev,
+        };
+        Ok(InferEstimateVecHandle { inner: ev })
+    }
+}
+
+#[savvy]
+impl InferEstimateVecListBuilderHandle {
+    fn new() -> savvy::Result<Self> {
+        Ok(Self { items: Vec::new() })
+    }
+
+    fn push(&mut self, ev: &InferEstimateVecHandle) -> savvy::Result<()> {
+        self.items.push(ev.inner.clone());
+        Ok(())
+    }
+}
+
+#[savvy]
+impl InferEstimateVecHandle {
+    fn len(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.len()))?.into())
+    }
+
+    fn names(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedStringSexp::try_from_slice(self.inner.names())?.into())
+    }
+
+    fn values(&self) -> savvy::Result<Sexp> {
+        named_real_vec(self.inner.values(), self.inner.names())
+    }
+
+    fn n_root(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_root()))?.into())
+    }
+
+    fn support_len(&self) -> savvy::Result<Sexp> {
+        Ok(OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.support_len()))?.into())
+    }
+
+    fn get(&self, index: i32) -> savvy::Result<InferEstimateHandle> {
+        let idx = parse_1based_index(index, "index")?;
+        let est = self.inner.get(idx).cloned().ok_or_else(|| {
+            savvy::Error::new(format!(
+                "InvalidInput: index {index} out of bounds for EstimateVec of length {}",
+                self.inner.len()
+            ))
+        })?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn with_names(&self, names: StringSexp) -> savvy::Result<Self> {
+        let ns: Vec<String> = names.iter().map(str::to_owned).collect();
+        let inner = self.inner.with_names(ns).map_err(so_err)?;
+        Ok(Self { inner })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
+    )]
+    fn vcov(
+        &self,
+        vcov: &str,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<Sexp> {
+        let req = parse_infer_request(
+            vcov, 0.05, 0.0, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
+        let rep = self
+            .inner
+            .vcov_with_policy(req.vcov, req.psd_policy)
+            .map_err(so_err)?;
+        let names = self.inner.names();
+        mat_to_r_matrix(rep.vcov.as_ref(), Some(names), Some(names))
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
+    )]
+    fn vcov_report(
+        &self,
+        vcov: &str,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<Sexp> {
+        let req = parse_infer_request(
+            vcov, 0.05, 0.0, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
+        let rep = self
+            .inner
+            .vcov_with_policy(req.vcov, req.psd_policy)
+            .map_err(so_err)?;
+        joint_vcov_report_to_r(&rep, self.inner.names())
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD and null options"
+    )]
+    fn joint_wald(
+        &self,
+        vcov: &str,
+        alpha: f64,
+        null_scalar: f64,
+        null_vec: Option<RealSexp>,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<Sexp> {
+        let req = parse_infer_request(
+            vcov,
+            alpha,
+            null_scalar,
+            kernel,
+            lags,
+            bandwidth,
+            auto_rule,
+            psd_policy,
+        )?;
+        let null_owned = match null_vec {
+            Some(ref v) => Some(validate_unclassed_real_vec(v, "null")?.to_vec()),
+            None => None,
+        };
+        let res = self
+            .inner
+            .joint_wald(&req, null_owned.as_deref())
+            .map_err(so_err)?;
+        joint_wald_to_r(&res, self.inner.names())
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD and multiplier options"
+    )]
+    fn simultaneous_ci(
+        &self,
+        vcov: &str,
+        alpha: f64,
+        null: f64,
+        n_draws: Sexp,
+        seed: Sexp,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<Sexp> {
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
+        let nd = extract_strict_nonneg_usize_sexp(n_draws, "n_draws")?;
+        let sd = extract_strict_nonneg_u64_sexp(seed, "seed")?;
+        let res = self.inner.simultaneous_ci(&req, nd, sd).map_err(so_err)?;
+        simultaneous_ci_to_r(&res)
+    }
+
+    fn linear_contrast(
+        &self,
+        weights: RealSexp,
+        label: Option<&str>,
+    ) -> savvy::Result<InferEstimateHandle> {
+        let ws = validate_unclassed_real_vec(&weights, "weights")?;
+        let est = self.inner.linear_contrast(ws, label).map_err(so_err)?;
+        Ok(InferEstimateHandle { inner: est })
+    }
+
+    fn linear_contrasts(
+        &self,
+        contrast_mat: RealSexp,
+        labels: Option<StringSexp>,
+    ) -> savvy::Result<Self> {
+        reject_unsupported_s3_class(contrast_mat.get_attrib("class")?, "contrast_mat", false)?;
+        let cm = real_matrix_as_mat_ref(&contrast_mat, "contrast_mat")?;
+        let lbls = opt_string_vec(labels);
+        let inner = self
+            .inner
+            .linear_contrasts(cm, lbls.as_deref())
+            .map_err(so_err)?;
+        Ok(Self { inner })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
+    )]
+    fn infer_pointwise(
+        &self,
+        vcov: &str,
+        alpha: f64,
+        null: f64,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<Sexp> {
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
+        let out = self.inner.infer_pointwise(&req).map_err(so_err)?;
+        inference_vec_to_r(out, Some(self.inner.names()))
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        let rows = self.inner.coefficient_rows();
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        let estimates: Vec<f64> = rows.iter().map(|r| r.estimate).collect();
+        let std_errors: Vec<f64> = rows.iter().map(|r| r.std_error).collect();
+        let statistics: Vec<f64> = rows.iter().map(|r| r.statistic).collect();
+        let p_values: Vec<f64> = rows.iter().map(|r| r.p_value).collect();
+        let cis: Vec<ConfInt> = rows.iter().map(|r| r.conf_int).collect();
+
+        let mut out = OwnedListSexp::new(8, true)?;
+        out.set_name_and_value(0, "names", OwnedStringSexp::try_from_slice(&names)?)?;
+        out.set_name_and_value(1, "estimates", named_real_vec(&estimates, &names)?)?;
+        out.set_name_and_value(2, "std_errors", named_real_vec(&std_errors, &names)?)?;
+        out.set_name_and_value(3, "statistics", named_real_vec(&statistics, &names)?)?;
+        out.set_name_and_value(4, "p_values", named_real_vec(&p_values, &names)?)?;
+        out.set_name_and_value(5, "conf_int", conf_ints_to_r_matrix(&cis, Some(&names))?)?;
+        out.set_name_and_value(
+            6,
+            "n_root",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.n_root()))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "support_len",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.support_len()))?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+impl InferCompareBuilderHandle {
+    fn new() -> savvy::Result<Self> {
+        Ok(Self {
+            requests: Vec::new(),
+            bootstrap: None,
+            posterior: None,
+        })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "savvy C-ABI shim threads explicit HAC/Driscoll-Kraay/TwoWayCluster PSD options"
+    )]
+    fn add_vcov(
+        &mut self,
+        vcov: &str,
+        alpha: f64,
+        null: f64,
+        kernel: Option<&str>,
+        lags: Option<Sexp>,
+        bandwidth: Option<Sexp>,
+        auto_rule: Option<&str>,
+        psd_policy: Option<&str>,
+    ) -> savvy::Result<()> {
+        let req = parse_infer_request(
+            vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+        )?;
+        self.requests.push(req);
+        Ok(())
+    }
+
+    fn set_bootstrap(
+        &mut self,
+        bootstrap: &InferBootstrapEstimateHandle,
+        ci_method: &str,
+    ) -> savvy::Result<()> {
+        let method = parse_bootstrap_ci_method(ci_method)?;
+        self.bootstrap = Some((bootstrap.inner.clone(), method));
+        Ok(())
+    }
+
+    fn set_posterior(
+        &mut self,
+        posterior: &InferPosteriorEstimateHandle,
+        interval_kind: &str,
+    ) -> savvy::Result<()> {
+        let kind = parse_posterior_interval_kind(interval_kind)?;
+        self.posterior = Some((posterior.inner.clone(), kind));
+        Ok(())
+    }
+
+    fn compare_list(&self, estimate: &InferEstimateHandle) -> savvy::Result<Sexp> {
+        let boot_ref = self.bootstrap.as_ref().map(|(b, m)| (b, *m));
+        let post_ref = self.posterior.as_ref().map(|(p, k)| (p, *k));
+        let cmp = compare_inference(&estimate.inner, &self.requests, boot_ref, post_ref)
+            .map_err(so_err)?;
+        comparison_to_r(&cmp)
+    }
+
+    fn compare_json(&self, estimate: &InferEstimateHandle) -> savvy::Result<Sexp> {
+        let boot_ref = self.bootstrap.as_ref().map(|(b, m)| (b, *m));
+        let post_ref = self.posterior.as_ref().map(|(p, k)| (p, *k));
+        let cmp = compare_inference(&estimate.inner, &self.requests, boot_ref, post_ref)
+            .map_err(so_err)?;
+        comparison_to_json(&cmp)
+    }
+}
+
+#[savvy]
+impl InferRubinMultivarHandle {
+    fn to_r(&self) -> savvy::Result<Sexp> {
+        rubin_multivar_to_r(&self.inner)
+    }
+
+    fn test_d1(&self, null: Option<RealSexp>) -> savvy::Result<Sexp> {
+        let null_vec = match null {
+            Some(ref v) => validate_unclassed_real_vec(v, "null")?.to_vec(),
+            None => vec![0.0; self.inner.dim],
+        };
+        let res = self.inner.test_d1(&null_vec).map_err(so_err)?;
+        rubin_wald_to_r(&res)
+    }
+
+    fn test_d1_contrast(
+        &self,
+        contrast_mat: RealSexp,
+        c0: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        reject_unsupported_s3_class(contrast_mat.get_attrib("class")?, "contrast_mat", false)?;
+        let cm = real_matrix_as_mat_ref(&contrast_mat, "contrast_mat")?;
+        let c0_vec = match c0 {
+            Some(ref v) => validate_unclassed_real_vec(v, "c0")?.to_vec(),
+            None => vec![0.0; cm.nrows()],
+        };
+        let res = self.inner.test_d1_contrast(cm, &c0_vec).map_err(so_err)?;
+        rubin_wald_to_r(&res)
+    }
+
+    fn summary(&self) -> savvy::Result<Sexp> {
+        let tbl = self.inner.summary_table();
+        let names: Vec<String> = tbl.rows.iter().map(|r| r.name.clone()).collect();
+        let estimates: Vec<f64> = tbl.rows.iter().map(|r| r.estimate).collect();
+        let std_errors: Vec<f64> = tbl.rows.iter().map(|r| r.std_error).collect();
+        let statistics: Vec<f64> = tbl.rows.iter().map(|r| r.statistic).collect();
+        let p_values: Vec<f64> = tbl.rows.iter().map(|r| r.p_value).collect();
+        let cis: Vec<ConfInt> = tbl.rows.iter().map(|r| r.conf_int).collect();
+
+        let mut out = OwnedListSexp::new(8, true)?;
+        out.set_name_and_value(0, "names", OwnedStringSexp::try_from_slice(&names)?)?;
+        out.set_name_and_value(1, "estimates", named_real_vec(&estimates, &names)?)?;
+        out.set_name_and_value(2, "std_errors", named_real_vec(&std_errors, &names)?)?;
+        out.set_name_and_value(3, "statistics", named_real_vec(&statistics, &names)?)?;
+        out.set_name_and_value(4, "p_values", named_real_vec(&p_values, &names)?)?;
+        out.set_name_and_value(5, "conf_int", conf_ints_to_r_matrix(&cis, Some(&names))?)?;
+        out.set_name_and_value(
+            6,
+            "m",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.m))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "dim",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.inner.dim))?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_infer_pool_rubin_scalar(
+    q: RealSexp,
+    u: RealSexp,
+    alpha: f64,
+    null: f64,
+    df_com: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let qs = validate_unclassed_real_vec(&q, "q")?;
+    let us = validate_unclassed_real_vec(&u, "u")?;
+    let cfg = parse_rubin_config(alpha, null, df_com)?;
+    let res = RubinPool::pool_scalar(qs, us, &cfg).map_err(so_err)?;
+    rubin_scalar_to_r(&res)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "savvy C-ABI shim threads full InferenceRequest and RubinConfig options"
+)]
+#[savvy]
+fn rs_infer_pool_rubin_estimates(
+    batch: &InferEstimateVecBuilderHandle,
+    vcov: &str,
+    alpha: f64,
+    null: f64,
+    df_com: Option<f64>,
+    psd_policy: Option<&str>,
+    kernel: Option<&str>,
+    lags: Option<Sexp>,
+    bandwidth: Option<Sexp>,
+    auto_rule: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let req = parse_infer_request(
+        vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+    )?;
+    let cfg = parse_rubin_config(alpha, null, df_com)?;
+    let res = RubinPool::pool_estimates(&batch.items, &req, &cfg).map_err(so_err)?;
+    rubin_scalar_to_r(&res)
+}
+
+#[savvy]
+fn rs_infer_pool_rubin_multivar(
+    q_mat: RealSexp,
+    u_list: ListSexp,
+    alpha: f64,
+    null: f64,
+    names: Option<StringSexp>,
+    df_com: Option<f64>,
+) -> savvy::Result<InferRubinMultivarHandle> {
+    let q_cols = extract_q_cols_from_r_matrix(&q_mat)?;
+    let u_mats = extract_u_mats_from_r_list(&u_list)?;
+    let name_vec = opt_string_vec(names);
+    let cfg = parse_rubin_config(alpha, null, df_com)?;
+    let inner =
+        RubinPool::pool_multivar(&q_cols, &u_mats, name_vec.as_deref(), &cfg).map_err(so_err)?;
+    Ok(InferRubinMultivarHandle { inner })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "savvy C-ABI shim threads full InferenceRequest and RubinConfig options"
+)]
+#[savvy]
+fn rs_infer_pool_rubin_estimate_vecs(
+    vecs: &InferEstimateVecListBuilderHandle,
+    vcov: &str,
+    alpha: f64,
+    null: f64,
+    df_com: Option<f64>,
+    psd_policy: Option<&str>,
+    kernel: Option<&str>,
+    lags: Option<Sexp>,
+    bandwidth: Option<Sexp>,
+    auto_rule: Option<&str>,
+) -> savvy::Result<InferRubinMultivarHandle> {
+    let req = parse_infer_request(
+        vcov, alpha, null, kernel, lags, bandwidth, auto_rule, psd_policy,
+    )?;
+    let cfg = parse_rubin_config(alpha, null, df_com)?;
+    let inner = RubinPool::pool_estimate_vecs(&vecs.items, req.vcov, req.psd_policy, &cfg)
+        .map_err(so_err)?;
+    Ok(InferRubinMultivarHandle { inner })
+}
+
+#[savvy]
+fn rs_infer_pool_rubin_d1(
+    q_mat: RealSexp,
+    u_list: ListSexp,
+    alpha: f64,
+    null_vec: Option<RealSexp>,
+    df_com: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let q_cols = extract_q_cols_from_r_matrix(&q_mat)?;
+    let u_mats = extract_u_mats_from_r_list(&u_list)?;
+    let k = q_cols.first().map_or(0, Col::len);
+    let null_v = match null_vec {
+        Some(ref v) => validate_unclassed_real_vec(v, "null")?.to_vec(),
+        None => vec![0.0; k],
+    };
+    let cfg = parse_rubin_config(alpha, 0.0, df_com)?;
+    let res = RubinPool::pool_d1(&q_cols, &u_mats, &null_v, &cfg).map_err(so_err)?;
+    rubin_wald_to_r(&res)
+}
+
+#[savvy]
+fn rs_infer_pool_rubin_d2(d_stats: RealSexp, k: Sexp) -> savvy::Result<Sexp> {
+    let ds = validate_unclassed_real_vec(&d_stats, "d_stats")?;
+    let k_u = extract_strict_nonneg_usize_sexp(k, "k")?;
+    let res = RubinPool::pool_d2(ds, k_u).map_err(so_err)?;
+    rubin_wald_to_r(&res)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "savvy C-ABI shim threads full InferenceRequest options for D2 pooling"
+)]
+#[savvy]
+fn rs_infer_pool_rubin_d2_estimate_vecs(
+    vecs: &InferEstimateVecListBuilderHandle,
+    vcov: &str,
+    alpha: f64,
+    null_vec: Option<RealSexp>,
+    psd_policy: Option<&str>,
+    kernel: Option<&str>,
+    lags: Option<Sexp>,
+    bandwidth: Option<Sexp>,
+    auto_rule: Option<&str>,
+) -> savvy::Result<Sexp> {
+    let k = vecs.items.first().map_or(0, EstimateVec::len);
+    let null_v = match null_vec {
+        Some(ref v) => validate_unclassed_real_vec(v, "null")?.to_vec(),
+        None => vec![0.0; k],
+    };
+    let req = parse_infer_request(
+        vcov, alpha, 0.0, kernel, lags, bandwidth, auto_rule, psd_policy,
+    )?;
+    let res = RubinPool::pool_d2_estimate_vecs(&vecs.items, &null_v, req.vcov, req.alpha)
+        .map_err(so_err)?;
+    rubin_wald_to_r(&res)
 }

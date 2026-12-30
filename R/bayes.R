@@ -447,6 +447,49 @@ so_bayes_model <- function() {
       add_potential = function(name, logp_var) {
         handle$add_potential(as.character(name)[1L], logp_var)
         invisible(self)
+      },
+      add_hsgp = function(
+        name,
+        x,
+        kernel = "matern52",
+        n_basis = 24L,
+        boundary_factors = 1.5,
+        variance = 1.0,
+        length_scales = 1.0,
+        alpha = NULL
+      ) {
+        x_mat <- coerce_gp_design_matrix(x, "x")
+        handle$add_hsgp(
+          ensure_scalar_chr(name, "name"),
+          x_mat,
+          ensure_scalar_chr(kernel, "kernel"),
+          ensure_int_vec(n_basis, "n_basis"),
+          ensure_real_vec(boundary_factors, "boundary_factors"),
+          variance,
+          length_scales,
+          alpha
+        )
+      },
+      hsgp_design_matrix = function(name, x_star) {
+        handle$hsgp_design_matrix(
+          ensure_scalar_chr(name, "name"),
+          coerce_gp_design_matrix(x_star, "x_star")
+        )
+      },
+      observe_hsgp_normal = function(name, hsgp, sigma, y, intercept = NULL) {
+        hsgp_name <- if (is.list(hsgp) && !is.null(hsgp$name)) {
+          ensure_scalar_chr(hsgp$name, "hsgp$name")
+        } else {
+          ensure_scalar_chr(hsgp, "hsgp")
+        }
+        handle$observe_hsgp_normal(
+          ensure_scalar_chr(name, "name"),
+          hsgp_name,
+          sigma,
+          ensure_real_vec(y, "y"),
+          intercept
+        )
+        invisible(self)
       }
     ),
     class = "so_bayes_model"
@@ -2768,4 +2811,1566 @@ so_ess_adjusted_bh_test <- function(
   }
   raw$params <- as.data.frame(raw$params, stringsAsFactors = FALSE)
   raw
+}
+
+# ==============================================================================
+# Wave C2: Composable Gaussian Process Engine (`so-bayes`)
+# ==============================================================================
+
+coerce_gp_design_matrix <- function(x, name = "x") {
+  if (is.matrix(x)) {
+    return(ensure_real_matrix(x, name))
+  }
+  if (is.data.frame(x)) {
+    return(ensure_real_matrix(as.matrix(x), name))
+  }
+  if (is.numeric(x) && !is.logical(x) && is.null(dim(x))) {
+    return(matrix(ensure_real_vec(x, name), ncol = 1L))
+  }
+  ensure_real_matrix(x, name)
+}
+
+coerce_opt_log_param_bounds <- function(bounds) {
+  if (is.null(bounds)) {
+    return(NULL)
+  }
+  v <- ensure_real_vec(bounds, "log_param_bounds")
+  if (length(v) != 2L) {
+    stop("`log_param_bounds` must be a numeric vector of length 2 or NULL.", call. = FALSE)
+  }
+  v
+}
+
+wrap_gp_kernel <- function(handle) {
+  structure(
+    list(
+      .handle = handle,
+      n_params = function() handle$n_params(),
+      param_names = function() handle$param_names(),
+      pack_log_params = function() handle$pack_log_params(),
+      with_log_params = function(log_params) {
+        wrap_gp_kernel(handle$with_log_params(ensure_real_vec(log_params, "log_params")))
+      },
+      scale = function(variance = 1.0) {
+        wrap_gp_kernel(handle$scale(ensure_scalar_real(variance, "variance")))
+      },
+      add = function(rhs) {
+        if (!inherits(rhs, "so_gp_kernel")) {
+          stop("`rhs` must be a `so_gp_kernel` object.", call. = FALSE)
+        }
+        wrap_gp_kernel(handle$add(rhs$.handle))
+      },
+      mul = function(rhs) {
+        if (!inherits(rhs, "so_gp_kernel")) {
+          stop("`rhs` must be a `so_gp_kernel` object.", call. = FALSE)
+        }
+        wrap_gp_kernel(handle$mul(rhs$.handle))
+      },
+      eval = function(x1, x2) {
+        handle$eval(ensure_real_vec(x1, "x1"), ensure_real_vec(x2, "x2"))
+      },
+      eval_with_grads = function(x1, x2) {
+        handle$eval_with_grads(ensure_real_vec(x1, "x1"), ensure_real_vec(x2, "x2"))
+      },
+      eval_diag_with_grads = function(x) {
+        handle$eval_diag_with_grads(ensure_real_vec(x, "x"))
+      },
+      eval_spatial_grad = function(x1, x2) {
+        handle$eval_spatial_grad(ensure_real_vec(x1, "x1"), ensure_real_vec(x2, "x2"))
+      },
+      gram = function(x) {
+        handle$gram(coerce_gp_design_matrix(x, "x"))
+      },
+      cross_gram = function(x1, x2) {
+        handle$cross_gram(
+          coerce_gp_design_matrix(x1, "x1"),
+          coerce_gp_design_matrix(x2, "x2")
+        )
+      },
+      diag = function(x) {
+        handle$diag(coerce_gp_design_matrix(x, "x"))
+      }
+    ),
+    class = "so_gp_kernel"
+  )
+}
+
+#' @export
+print.so_gp_kernel <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide GP Kernel (n_params = %d: %s)\n",
+    x$n_params(),
+    paste(x$param_names(), collapse = ", ")
+  ))
+  invisible(x)
+}
+
+#' @export
+Ops.so_gp_kernel <- function(e1, e2) {
+  op <- .Generic
+  if (op == "+") {
+    if (!inherits(e1, "so_gp_kernel") || !inherits(e2, "so_gp_kernel")) {
+      stop("`+` on `so_gp_kernel` requires two `so_gp_kernel` objects.", call. = FALSE)
+    }
+    return(e1$add(e2))
+  }
+  if (op == "*") {
+    if (inherits(e1, "so_gp_kernel") && inherits(e2, "so_gp_kernel")) {
+      return(e1$mul(e2))
+    }
+    if (inherits(e1, "so_gp_kernel") && is.numeric(e2) && length(e2) == 1L) {
+      return(e1$scale(ensure_scalar_real(e2, "variance")))
+    }
+    if (is.numeric(e1) && length(e1) == 1L && inherits(e2, "so_gp_kernel")) {
+      return(e2$scale(ensure_scalar_real(e1, "variance")))
+    }
+    stop("`*` on `so_gp_kernel` requires two kernels or a positive scalar and a kernel.", call. = FALSE)
+  }
+  stop(sprintf("Operator `%s` is not defined for `so_gp_kernel`.", op), call. = FALSE)
+}
+
+#' Construct a Squared-Exponential (RBF) GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_rbf <- function(length_scale = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$rbf(ensure_scalar_real(length_scale, "length_scale")))
+}
+
+#' Construct a Matern nu=1/2 GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_matern12 <- function(length_scale = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$matern12(ensure_scalar_real(length_scale, "length_scale")))
+}
+
+#' Construct a Matern nu=3/2 GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_matern32 <- function(length_scale = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$matern32(ensure_scalar_real(length_scale, "length_scale")))
+}
+
+#' Construct a Matern nu=5/2 GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_matern52 <- function(length_scale = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$matern52(ensure_scalar_real(length_scale, "length_scale")))
+}
+
+#' Construct a Rational Quadratic GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @param alpha Positive scale-mixture shape hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_rational_quadratic <- function(length_scale = 1.0, alpha = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$rational_quadratic(
+    ensure_scalar_real(length_scale, "length_scale"),
+    ensure_scalar_real(alpha, "alpha")
+  ))
+}
+
+#' Construct a Periodic (Exp-Sine-Squared) GP Covariance Kernel (`so-bayes`)
+#'
+#' @param length_scale Positive length-scale hyperparameter (default `1.0`).
+#' @param period Positive period hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_periodic <- function(length_scale = 1.0, period = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$periodic(
+    ensure_scalar_real(length_scale, "length_scale"),
+    ensure_scalar_real(period, "period")
+  ))
+}
+
+#' Construct a Linear (Dot-Product) GP Covariance Kernel (`so-bayes`)
+#'
+#' @param sigma_0 Positive bias standard deviation hyperparameter (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_linear <- function(sigma_0 = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$linear(ensure_scalar_real(sigma_0, "sigma_0")))
+}
+
+#' Construct an Independent White-Noise GP Covariance Kernel (`so-bayes`)
+#'
+#' @param variance Positive diagonal noise variance (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_white_noise <- function(variance = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$white_noise(ensure_scalar_real(variance, "variance")))
+}
+
+#' Construct a Constant GP Covariance Kernel (`so-bayes`)
+#'
+#' @param c Positive constant covariance value (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_constant <- function(c = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$constant(ensure_scalar_real(c, "c")))
+}
+
+#' Construct an Automatic Relevance Determination (ARD) GP Kernel (`so-bayes`)
+#'
+#' @param base Base stationary kernel (`"rbf"`, `"matern12"`, `"matern32"`,
+#'   `"matern52"`, or `"rational_quadratic"`).
+#' @param length_scales Positive numeric vector of per-dimension length scales.
+#' @param alpha Positive shape parameter for `"rational_quadratic"` (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_ard <- function(base, length_scales, alpha = 1.0) {
+  wrap_gp_kernel(GpKernelHandle$ard(
+    ensure_scalar_chr(base, "base"),
+    ensure_real_vec(length_scales, "length_scales"),
+    ensure_scalar_real(alpha, "alpha")
+  ))
+}
+
+#' Scale a GP Kernel by Signal Variance (`so-bayes`)
+#'
+#' @param kernel A `so_gp_kernel` object.
+#' @param variance Positive signal variance multiplier (default `1.0`).
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_scale <- function(kernel, variance = 1.0) {
+  if (!inherits(kernel, "so_gp_kernel")) {
+    stop("`kernel` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  kernel$scale(variance)
+}
+
+#' Add Two GP Kernels (`so-bayes`)
+#'
+#' @param lhs Left-hand `so_gp_kernel`.
+#' @param rhs Right-hand `so_gp_kernel`.
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_add <- function(lhs, rhs) {
+  if (!inherits(lhs, "so_gp_kernel")) {
+    stop("`lhs` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  lhs$add(rhs)
+}
+
+#' Multiply Two GP Kernels (`so-bayes`)
+#'
+#' @param lhs Left-hand `so_gp_kernel`.
+#' @param rhs Right-hand `so_gp_kernel`.
+#' @returns An S3 object of class `"so_gp_kernel"`.
+#' @export
+so_gp_kernel_mul <- function(lhs, rhs) {
+  if (!inherits(lhs, "so_gp_kernel")) {
+    stop("`lhs` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  lhs$mul(rhs)
+}
+
+wrap_markov_kernel_1d <- function(handle) {
+  structure(
+    list(
+      .handle = handle,
+      state_dim = function() handle$state_dim(),
+      n_params = function() handle$n_params(),
+      param_names = function() handle$param_names(),
+      pack_log_params = function() handle$pack_log_params(),
+      to_gp_kernel = function() wrap_gp_kernel(handle$to_gp_kernel()),
+      add = function(rhs) {
+        if (!inherits(rhs, "so_markov_kernel_1d")) {
+          stop("`rhs` must be a `so_markov_kernel_1d` object.", call. = FALSE)
+        }
+        wrap_markov_kernel_1d(handle$add(rhs$.handle))
+      }
+    ),
+    class = "so_markov_kernel_1d"
+  )
+}
+
+#' @export
+print.so_markov_kernel_1d <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide 1D Markov GP Kernel (state_dim = %d, params: %s)\n",
+    x$state_dim(),
+    paste(x$param_names(), collapse = ", ")
+  ))
+  invisible(x)
+}
+
+#' @export
+Ops.so_markov_kernel_1d <- function(e1, e2) {
+  if (.Generic == "+") {
+    if (!inherits(e1, "so_markov_kernel_1d") || !inherits(e2, "so_markov_kernel_1d")) {
+      stop("`+` on `so_markov_kernel_1d` requires two `so_markov_kernel_1d` objects.", call. = FALSE)
+    }
+    return(e1$add(e2))
+  }
+  stop(sprintf("Operator `%s` is not defined for `so_markov_kernel_1d`.", .Generic), call. = FALSE)
+}
+
+#' Construct a 1D Markov Matern nu=1/2 Kernel (`so-bayes`)
+#'
+#' @param variance Positive signal variance (default `1.0`).
+#' @param length_scale Positive length scale (default `1.0`).
+#' @returns An S3 object of class `"so_markov_kernel_1d"`.
+#' @export
+so_markov_kernel_matern12 <- function(variance = 1.0, length_scale = 1.0) {
+  wrap_markov_kernel_1d(MarkovKernel1dHandle$matern12(
+    ensure_scalar_real(variance, "variance"),
+    ensure_scalar_real(length_scale, "length_scale")
+  ))
+}
+
+#' Construct a 1D Markov Matern nu=3/2 Kernel (`so-bayes`)
+#'
+#' @param variance Positive signal variance (default `1.0`).
+#' @param length_scale Positive length scale (default `1.0`).
+#' @returns An S3 object of class `"so_markov_kernel_1d"`.
+#' @export
+so_markov_kernel_matern32 <- function(variance = 1.0, length_scale = 1.0) {
+  wrap_markov_kernel_1d(MarkovKernel1dHandle$matern32(
+    ensure_scalar_real(variance, "variance"),
+    ensure_scalar_real(length_scale, "length_scale")
+  ))
+}
+
+#' Construct a 1D Markov Matern nu=5/2 Kernel (`so-bayes`)
+#'
+#' @param variance Positive signal variance (default `1.0`).
+#' @param length_scale Positive length scale (default `1.0`).
+#' @returns An S3 object of class `"so_markov_kernel_1d"`.
+#' @export
+so_markov_kernel_matern52 <- function(variance = 1.0, length_scale = 1.0) {
+  wrap_markov_kernel_1d(MarkovKernel1dHandle$matern52(
+    ensure_scalar_real(variance, "variance"),
+    ensure_scalar_real(length_scale, "length_scale")
+  ))
+}
+
+#' Convert a Compatible `so_gp_kernel` into a `so_markov_kernel_1d` (`so-bayes`)
+#'
+#' @param kernel A `so_gp_kernel` composed of 1D Matern 1/2, 3/2, 5/2, scale, and sum.
+#' @returns An S3 object of class `"so_markov_kernel_1d"`.
+#' @export
+so_markov_kernel_from_gp <- function(kernel) {
+  if (!inherits(kernel, "so_gp_kernel")) {
+    stop("`kernel` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  wrap_markov_kernel_1d(MarkovKernel1dHandle$from_gp_kernel(kernel$.handle))
+}
+
+#' Fit an Exact O(N^3) Gaussian Process Regression Model (`so-bayes`)
+#'
+#' Fits an exact Gaussian Process via Cholesky marginal likelihood and
+#' analytic-gradient L-BFGS-B hyperparameter optimization (`so_bayes::ExactGp`).
+#'
+#' @param x Numeric matrix `(n, d)` or 1D numeric vector of training inputs.
+#' @param y Numeric vector of observed targets (length `n`).
+#' @param kernel Optional `so_gp_kernel` (default scaled Matern 5/2).
+#' @param noise_variance Positive initial/fixed observation noise variance (default `1e-2`).
+#' @param optimize_hyperparams Logical; optimize kernel hyperparameters? Default `TRUE`.
+#' @param optimize_noise Logical; optimize `noise_variance`? Default `TRUE`.
+#' @param fit_mean Logical; subtract sample mean of `y`? Default `FALSE`.
+#' @param jitter Non-negative diagonal Cholesky stabilization jitter (default `1e-8`).
+#' @param log_param_bounds Optional length-2 numeric vector `c(low, high)` for log-parameters.
+#' @param max_iter Maximum L-BFGS-B iterations (default `200L`).
+#' @param grad_tol Gradient convergence tolerance (default `1e-6`).
+#' @returns An S3 object of class `"so_exact_gp"`.
+#' @export
+so_exact_gp <- function(
+  x,
+  y,
+  kernel = NULL,
+  noise_variance = 1e-2,
+  optimize_hyperparams = TRUE,
+  optimize_noise = TRUE,
+  fit_mean = FALSE,
+  jitter = 1e-8,
+  log_param_bounds = NULL,
+  max_iter = 200L,
+  grad_tol = 1e-6
+) {
+  k_obj <- if (is.null(kernel)) {
+    so_gp_kernel_scale(so_gp_kernel_matern52(1.0), 1.0)
+  } else {
+    if (!inherits(kernel, "so_gp_kernel")) {
+      stop("`kernel` must be a `so_gp_kernel` object or NULL.", call. = FALSE)
+    }
+    kernel
+  }
+  handle <- ExactGpHandle$fit(
+    coerce_gp_design_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    k_obj$.handle,
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_bool(optimize_hyperparams, "optimize_hyperparams"),
+    ensure_scalar_bool(optimize_noise, "optimize_noise"),
+    ensure_scalar_bool(fit_mean, "fit_mean"),
+    ensure_scalar_real(jitter, "jitter"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    coerce_opt_log_param_bounds(log_param_bounds)
+  )
+  det <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kernel = wrap_gp_kernel(handle$kernel())
+      ),
+      det
+    ),
+    class = "so_exact_gp"
+  )
+}
+
+#' @export
+print.so_exact_gp <- function(x, ...) {
+  cat(x$.handle$summary(), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_exact_gp <- function(object, ...) {
+  cat(object$.handle$summary(), "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+predict.so_exact_gp <- function(object, newdata, cov = FALSE, ...) {
+  xm <- coerce_gp_design_matrix(newdata, "newdata")
+  if (ensure_scalar_bool(cov, "cov")) {
+    object$.handle$predict_cov(xm)
+  } else {
+    object$.handle$predict(xm)
+  }
+}
+
+#' Exact GP Log-Marginal Likelihood and Analytic Gradients (`so-bayes`)
+#'
+#' @param x Numeric matrix `(n, d)` or 1D vector of training inputs.
+#' @param y Numeric vector of targets.
+#' @param kernel A `so_gp_kernel` object.
+#' @param noise_variance Positive observation noise variance (default `1e-2`).
+#' @param jitter Non-negative diagonal jitter (default `1e-8`).
+#' @returns Named list with `log_marginal_likelihood`, `grad_log_kernel`, and `grad_log_noise`.
+#' @export
+so_exact_gp_lml_and_grad <- function(x, y, kernel, noise_variance = 1e-2, jitter = 1e-8) {
+  if (!inherits(kernel, "so_gp_kernel")) {
+    stop("`kernel` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  rs_bayes_exact_gp_lml_and_grad(
+    coerce_gp_design_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    kernel$.handle,
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_real(jitter, "jitter")
+  )
+}
+
+#' Fit a Standalone Hilbert-Space Gaussian Process (HSGP, `so-bayes`)
+#'
+#' Fits an O(M^3) Solin-Sarkka (2020) Hilbert-Space GP (`so_bayes::HsgpModel`)
+#' for input dimension `d` in `1..=3`.
+#'
+#' @param x Numeric matrix `(n, d)` or 1D vector of training inputs.
+#' @param y Numeric vector of targets.
+#' @param kernel Spectral kernel family (`"rbf"`, `"matern12"`, `"matern32"`,
+#'   `"matern52"`, or `"rational_quadratic"`). Default `"matern52"`.
+#' @param n_basis Positive integer or vector of basis counts per dimension (default `24L`).
+#' @param boundary_factors Positive numeric scalar or vector >= 1.2 (default `1.5`).
+#' @param variance Initial/fixed signal variance (default `1.0`).
+#' @param length_scales Positive numeric scalar or vector of length scales (default `1.0`).
+#' @param isotropic Logical; share one isotropic length scale? Default `TRUE`.
+#' @param alpha Positive shape parameter for `"rational_quadratic"` (default `1.0`).
+#' @param noise_variance Initial/fixed observation noise variance (default `1e-2`).
+#' @param optimize_hyperparams Logical; optimize kernel hyperparameters? Default `TRUE`.
+#' @param optimize_noise Logical; optimize `noise_variance`? Default `TRUE`.
+#' @param fit_mean Logical; subtract sample mean of `y`? Default `FALSE`.
+#' @param log_param_bounds Optional length-2 numeric vector `c(low, high)`.
+#' @param max_iter Maximum L-BFGS-B iterations (default `200L`).
+#' @param grad_tol Gradient convergence tolerance (default `1e-6`).
+#' @returns An S3 object of class `"so_hsgp"`.
+#' @export
+so_hsgp <- function(
+  x,
+  y,
+  kernel = "matern52",
+  n_basis = 24L,
+  boundary_factors = 1.5,
+  variance = 1.0,
+  length_scales = 1.0,
+  isotropic = TRUE,
+  alpha = 1.0,
+  noise_variance = 1e-2,
+  optimize_hyperparams = TRUE,
+  optimize_noise = TRUE,
+  fit_mean = FALSE,
+  log_param_bounds = NULL,
+  max_iter = 200L,
+  grad_tol = 1e-6
+) {
+  handle <- HsgpFitHandle$fit(
+    coerce_gp_design_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    ensure_scalar_chr(kernel, "kernel"),
+    ensure_int_vec(n_basis, "n_basis"),
+    ensure_real_vec(boundary_factors, "boundary_factors"),
+    ensure_scalar_real(variance, "variance"),
+    ensure_real_vec(length_scales, "length_scales"),
+    ensure_scalar_bool(isotropic, "isotropic"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_bool(optimize_hyperparams, "optimize_hyperparams"),
+    ensure_scalar_bool(optimize_noise, "optimize_noise"),
+    ensure_scalar_bool(fit_mean, "fit_mean"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    coerce_opt_log_param_bounds(log_param_bounds)
+  )
+  det <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call()), det),
+    class = "so_hsgp"
+  )
+}
+
+#' @export
+print.so_hsgp <- function(x, ...) {
+  cat(x$.handle$summary(), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_hsgp <- function(object, ...) {
+  cat(object$.handle$summary(), "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+predict.so_hsgp <- function(object, newdata, cov = FALSE, ...) {
+  xm <- coerce_gp_design_matrix(newdata, "newdata")
+  if (ensure_scalar_bool(cov, "cov")) {
+    object$.handle$predict_cov(xm)
+  } else {
+    object$.handle$predict(xm)
+  }
+}
+
+#' Evaluate d-Dimensional HSGP Spectral Density `S(omega)` (`so-bayes`)
+#'
+#' @param kernel Spectral kernel family (`"rbf"`, `"matern12"`, `"matern32"`,
+#'   `"matern52"`, or `"rational_quadratic"`).
+#' @param omega Numeric frequency vector of length `d`.
+#' @param variance Positive signal variance (default `1.0`).
+#' @param length_scales Positive numeric scalar or length-`d` vector (default `1.0`).
+#' @param alpha Optional positive shape parameter (required for `"rational_quadratic"`).
+#' @returns Scalar spectral density `S(omega)`.
+#' @export
+so_hsgp_spectral_density <- function(
+  kernel,
+  omega,
+  variance = 1.0,
+  length_scales = 1.0,
+  alpha = NULL
+) {
+  rs_bayes_hsgp_spectral_density(
+    ensure_scalar_chr(kernel, "kernel"),
+    ensure_real_vec(omega, "omega"),
+    ensure_scalar_real(variance, "variance"),
+    ensure_real_vec(length_scales, "length_scales"),
+    as_opt_real(alpha, "alpha")
+  )
+}
+
+#' Rational Quadratic Spectral Density via 64-Point Quadrature (`so-bayes`)
+#'
+#' @param omega Numeric frequency vector of length `d`.
+#' @param variance Positive signal variance (default `1.0`).
+#' @param length_scales Positive numeric scalar or length-`d` vector (default `1.0`).
+#' @param alpha Positive Rational Quadratic shape parameter (default `1.0`).
+#' @returns Scalar spectral density `S(omega)`.
+#' @export
+so_hsgp_rq_spectral_density_quad <- function(
+  omega,
+  variance = 1.0,
+  length_scales = 1.0,
+  alpha = 1.0
+) {
+  rs_bayes_hsgp_rq_spectral_density_quad(
+    ensure_real_vec(omega, "omega"),
+    ensure_scalar_real(variance, "variance"),
+    ensure_real_vec(length_scales, "length_scales"),
+    ensure_scalar_real(alpha, "alpha")
+  )
+}
+
+coerce_markov_kernel_1d <- function(kernel) {
+  if (is.null(kernel)) {
+    return(so_markov_kernel_matern52(1.0, 1.0))
+  }
+  if (inherits(kernel, "so_markov_kernel_1d")) {
+    return(kernel)
+  }
+  if (inherits(kernel, "so_gp_kernel")) {
+    return(so_markov_kernel_from_gp(kernel))
+  }
+  stop(
+    "`kernel` must be a `so_markov_kernel_1d`, a compatible `so_gp_kernel`, or NULL.",
+    call. = FALSE
+  )
+}
+
+#' Fit an Exact O(N) 1D Markov SDE Gaussian Process (`so-bayes`)
+#'
+#' Fits an exact O(N) quasiseparable / state-space 1D GP on arbitrary irregular
+#' coordinates `t` (`so_bayes::QuasiseparableGp1d`).
+#'
+#' @param t Numeric vector of 1D input coordinates.
+#' @param y Numeric vector of observations (same length as `t`).
+#' @param kernel Optional `so_markov_kernel_1d` or compatible `so_gp_kernel`
+#'   (default Matern 5/2).
+#' @param noise_variance Initial/fixed observation noise variance (default `1e-2`).
+#' @param optimize_hyperparams Logical; optimize kernel hyperparameters? Default `TRUE`.
+#' @param optimize_noise Logical; optimize `noise_variance`? Default `TRUE`.
+#' @param fit_mean Logical; subtract sample mean of `y`? Default `FALSE`.
+#' @param log_param_bounds Optional length-2 numeric vector `c(low, high)`.
+#' @param max_iter Maximum L-BFGS-B iterations (default `200L`).
+#' @param grad_tol Gradient convergence tolerance (default `1e-6`).
+#' @returns An S3 object of class `"so_quasiseparable_gp1d"`.
+#' @export
+so_quasiseparable_gp1d <- function(
+  t,
+  y,
+  kernel = NULL,
+  noise_variance = 1e-2,
+  optimize_hyperparams = TRUE,
+  optimize_noise = TRUE,
+  fit_mean = FALSE,
+  log_param_bounds = NULL,
+  max_iter = 200L,
+  grad_tol = 1e-6
+) {
+  mk <- coerce_markov_kernel_1d(kernel)
+  handle <- QuasiseparableGp1dHandle$fit(
+    ensure_real_vec(t, "t"),
+    ensure_real_vec(y, "y"),
+    mk$.handle,
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_bool(optimize_hyperparams, "optimize_hyperparams"),
+    ensure_scalar_bool(optimize_noise, "optimize_noise"),
+    ensure_scalar_bool(fit_mean, "fit_mean"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    coerce_opt_log_param_bounds(log_param_bounds)
+  )
+  det <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kernel = wrap_markov_kernel_1d(handle$kernel())
+      ),
+      det
+    ),
+    class = "so_quasiseparable_gp1d"
+  )
+}
+
+#' @export
+print.so_quasiseparable_gp1d <- function(x, ...) {
+  cat(x$.handle$summary(), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_quasiseparable_gp1d <- function(object, ...) {
+  cat(object$.handle$summary(), "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+predict.so_quasiseparable_gp1d <- function(object, newdata, ...) {
+  object$.handle$predict(ensure_real_vec(newdata, "newdata"))
+}
+
+#' Exact O(N) 1D Markov GP Log-Marginal Likelihood and Gradients (`so-bayes`)
+#'
+#' @param t Numeric vector of 1D input coordinates.
+#' @param y Numeric vector of observations.
+#' @param kernel A `so_markov_kernel_1d` or compatible `so_gp_kernel`.
+#' @param noise_variance Positive observation noise variance (default `1e-2`).
+#' @returns Named list with `log_marginal_likelihood`, `grad_log_kernel`, and `grad_log_noise`.
+#' @export
+so_quasiseparable_gp1d_lml_and_grad <- function(t, y, kernel, noise_variance = 1e-2) {
+  mk <- coerce_markov_kernel_1d(kernel)
+  rs_bayes_quasiseparable_gp1d_lml_and_grad(
+    ensure_real_vec(t, "t"),
+    ensure_real_vec(y, "y"),
+    mk$.handle,
+    ensure_scalar_real(noise_variance, "noise_variance")
+  )
+}
+
+#' Fit an Inducing-Point O(N M^2) Sparse Gaussian Process (`so-bayes`)
+#'
+#' Fits Titsias VFE (`"vfe"`), Seeger DTC (`"dtc"`), or Snelson-Ghahramani FITC
+#' (`"fitc"`) inducing-point Sparse GP (`so_bayes::SparseGp`).
+#'
+#' @param x Numeric matrix `(n, d)` or 1D vector of training inputs.
+#' @param y Numeric vector of targets.
+#' @param kernel Optional `so_gp_kernel` (default scaled Matern 5/2).
+#' @param method Sparse GP approximation: `"vfe"` (default), `"dtc"`, or `"fitc"`.
+#' @param n_inducing Positive integer number of inducing points (default `64L`).
+#' @param inducing_points Optional numeric matrix `(m, d)` of initial inducing locations.
+#' @param noise_variance Initial/fixed observation noise variance (default `1e-2`).
+#' @param optimize_hyperparams Logical; optimize kernel hyperparameters? Default `TRUE`.
+#' @param optimize_noise Logical; optimize `noise_variance`? Default `TRUE`.
+#' @param optimize_inducing Logical; jointly optimize inducing locations `Z`? Default `FALSE`.
+#' @param fit_mean Logical; subtract sample mean of `y`? Default `FALSE`.
+#' @param jitter Non-negative diagonal jitter (default `1e-6`).
+#' @param log_param_bounds Optional length-2 numeric vector `c(low, high)`.
+#' @param max_iter Maximum L-BFGS-B iterations (default `200L`).
+#' @param grad_tol Gradient convergence tolerance (default `1e-6`).
+#' @param seed Deterministic RNG seed for inducing point initialization (default `42L`).
+#' @returns An S3 object of class `"so_sparse_gp"`.
+#' @export
+so_sparse_gp <- function(
+  x,
+  y,
+  kernel = NULL,
+  method = "vfe",
+  n_inducing = 64L,
+  inducing_points = NULL,
+  noise_variance = 1e-2,
+  optimize_hyperparams = TRUE,
+  optimize_noise = TRUE,
+  optimize_inducing = FALSE,
+  fit_mean = FALSE,
+  jitter = 1e-6,
+  log_param_bounds = NULL,
+  max_iter = 200L,
+  grad_tol = 1e-6,
+  seed = 42L
+) {
+  k_obj <- if (is.null(kernel)) {
+    so_gp_kernel_scale(so_gp_kernel_matern52(1.0), 1.0)
+  } else {
+    if (!inherits(kernel, "so_gp_kernel")) {
+      stop("`kernel` must be a `so_gp_kernel` object or NULL.", call. = FALSE)
+    }
+    kernel
+  }
+  z_mat <- if (is.null(inducing_points)) NULL else coerce_gp_design_matrix(inducing_points, "inducing_points")
+  handle <- SparseGpHandle$fit(
+    coerce_gp_design_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    k_obj$.handle,
+    ensure_scalar_chr(method, "method"),
+    ensure_scalar_int(n_inducing, "n_inducing"),
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_bool(optimize_hyperparams, "optimize_hyperparams"),
+    ensure_scalar_bool(optimize_noise, "optimize_noise"),
+    ensure_scalar_bool(optimize_inducing, "optimize_inducing"),
+    ensure_scalar_bool(fit_mean, "fit_mean"),
+    ensure_scalar_real(jitter, "jitter"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    ensure_scalar_int(seed, "seed"),
+    z_mat,
+    coerce_opt_log_param_bounds(log_param_bounds)
+  )
+  det <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kernel = wrap_gp_kernel(handle$kernel())
+      ),
+      det
+    ),
+    class = "so_sparse_gp"
+  )
+}
+
+#' @export
+print.so_sparse_gp <- function(x, ...) {
+  cat(x$.handle$summary(), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_sparse_gp <- function(object, ...) {
+  cat(object$.handle$summary(), "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+predict.so_sparse_gp <- function(object, newdata, cov = FALSE, ...) {
+  xm <- coerce_gp_design_matrix(newdata, "newdata")
+  if (ensure_scalar_bool(cov, "cov")) {
+    object$.handle$predict_cov(xm)
+  } else {
+    object$.handle$predict(xm)
+  }
+}
+
+#' Sparse GP Objective and Exact Analytic Gradients (`so-bayes`)
+#'
+#' @param x Numeric matrix `(n, d)` or 1D vector of training inputs.
+#' @param z Numeric matrix `(m, d)` or 1D vector of inducing points.
+#' @param y Numeric vector of targets.
+#' @param kernel A `so_gp_kernel` object.
+#' @param noise_variance Positive observation noise variance (default `1e-2`).
+#' @param method Sparse GP approximation: `"vfe"` (default), `"dtc"`, or `"fitc"`.
+#' @param jitter Non-negative diagonal jitter (default `1e-6`).
+#' @returns Named list with `objective`, `grad_log_kernel`, `grad_log_noise`,
+#'   and `grad_inducing`.
+#' @export
+so_sparse_gp_objective_and_grad <- function(
+  x,
+  z,
+  y,
+  kernel,
+  noise_variance = 1e-2,
+  method = "vfe",
+  jitter = 1e-6
+) {
+  if (!inherits(kernel, "so_gp_kernel")) {
+    stop("`kernel` must be a `so_gp_kernel` object.", call. = FALSE)
+  }
+  rs_bayes_sparse_gp_objective_and_grad(
+    coerce_gp_design_matrix(x, "x"),
+    coerce_gp_design_matrix(z, "z"),
+    ensure_real_vec(y, "y"),
+    kernel$.handle,
+    ensure_scalar_real(noise_variance, "noise_variance"),
+    ensure_scalar_chr(method, "method"),
+    ensure_scalar_real(jitter, "jitter")
+  )
+}
+
+# ==============================================================================
+# Wave C3/D1: SMC-ABC, Discrete Gibbs, Compound NUTS+Gibbs, GK15 & DOPRI5 RK45
+# ==============================================================================
+
+#' Adaptive Sequential Monte Carlo ABC Sampler (`so-bayes`)
+#'
+#' Del Moral-Doucet-Jasra (2012) likelihood-free adaptive SMC-ABC sampler
+#' (`so_bayes::sample_smc_abc`).
+#'
+#' @param dim Positive integer parameter dimension.
+#' @param observed_summary Numeric vector of observed summary statistics.
+#' @param sample_prior R function `function(seed)` returning a numeric vector of length `dim`.
+#' @param log_prior R function `function(z)` returning scalar log prior density (`-Inf` allowed).
+#' @param simulate R function `function(z, seed)` returning a numeric summary vector matching `observed_summary`.
+#' @param param_names Optional character vector of parameter names.
+#' @param n_chains Number of independent chains (default `2L`).
+#' @param n_particles Particles per chain (default `500L`).
+#' @param n_replicates Simulator replicates per particle (default `1L`).
+#' @param ess_reduction_factor Target relative ESS drop per adaptive stage (default `0.5`).
+#' @param resample_threshold Resampling ESS threshold fraction (default `0.5`).
+#' @param eps_target Target discrepancy tolerance (default `1e-2`).
+#' @param n_rejuvenation_steps MH rejuvenation steps after resampling (default `5L`).
+#' @param min_accept_rate Early stopping acceptance-rate floor (default `0.01`).
+#' @param max_stages Maximum adaptive tolerance stages (default `100L`).
+#' @param distance Distance metric: `"euclidean"`, `"weighted_euclidean"`, or `"mahalanobis"`.
+#' @param distance_scales Optional numeric scale vector for `"weighted_euclidean"`.
+#' @param use_mad Logical; use MAD scaling when `distance_scales` is NULL? Default `TRUE`.
+#' @param distance_cov Optional numeric covariance matrix for `"mahalanobis"`.
+#' @param kernel ABC kernel: `"uniform_indicator"`, `"gaussian"`, or `"epanechnikov"`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_smc_abc"` containing `$idata` (`so_bayes_idata`),
+#'   `epsilon_schedule`, `ess_history`, `accept_rate_history`, `final_distances`,
+#'   `final_weights`, and `stop_reason`.
+#' @export
+so_sample_smc_abc <- function(
+  dim,
+  observed_summary,
+  sample_prior,
+  log_prior,
+  simulate,
+  param_names = NULL,
+  n_chains = 2L,
+  n_particles = 500L,
+  n_replicates = 1L,
+  ess_reduction_factor = 0.5,
+  resample_threshold = 0.5,
+  eps_target = 1e-2,
+  n_rejuvenation_steps = 5L,
+  min_accept_rate = 0.01,
+  max_stages = 100L,
+  distance = "euclidean",
+  distance_scales = NULL,
+  use_mad = TRUE,
+  distance_cov = NULL,
+  kernel = "uniform_indicator",
+  seed = 42L
+) {
+  if (!is.function(sample_prior) || !is.function(log_prior) || !is.function(simulate)) {
+    stop("`sample_prior`, `log_prior`, and `simulate` must all be R functions.", call. = FALSE)
+  }
+  handle <- SmcAbcHandle$sample(
+    ensure_scalar_int(dim, "dim"),
+    ensure_real_vec(observed_summary, "observed_summary"),
+    sample_prior,
+    log_prior,
+    simulate,
+    ensure_scalar_int(n_chains, "n_chains"),
+    ensure_scalar_int(n_particles, "n_particles"),
+    ensure_scalar_int(n_replicates, "n_replicates"),
+    ensure_scalar_real(ess_reduction_factor, "ess_reduction_factor"),
+    ensure_scalar_real(resample_threshold, "resample_threshold"),
+    ensure_scalar_real(eps_target, "eps_target"),
+    ensure_scalar_int(n_rejuvenation_steps, "n_rejuvenation_steps"),
+    ensure_scalar_real(min_accept_rate, "min_accept_rate"),
+    ensure_scalar_int(max_stages, "max_stages"),
+    ensure_scalar_chr(distance, "distance"),
+    ensure_scalar_bool(use_mad, "use_mad"),
+    ensure_scalar_chr(kernel, "kernel"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(param_names, "param_names"),
+    if (is.null(distance_scales)) NULL else ensure_real_vec(distance_scales, "distance_scales"),
+    if (is.null(distance_cov)) NULL else ensure_real_matrix(distance_cov, "distance_cov")
+  )
+  det <- handle$details()
+  idata <- wrap_bayes_idata(handle$idata(), match.call())
+  structure(
+    c(list(.handle = handle, call = match.call(), idata = idata), det),
+    class = "so_smc_abc"
+  )
+}
+
+#' @export
+print.so_smc_abc <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide SMC-ABC Result (chains = %d, particles = %d, stop_reason = %s)\n",
+    x$idata$n_chains,
+    x$idata$n_draws,
+    paste(x$stop_reason, collapse = ", ")
+  ))
+  invisible(x)
+}
+
+#' Standalone Discrete Gibbs / Metropolized Gibbs Sampler (`so-bayes`)
+#'
+#' Multi-chain exact discrete Gibbs or Liu (1996) Metropolized Gibbs sampler
+#' (`so_bayes::sample_discrete_gibbs`).
+#'
+#' @param domains List of discrete domain specs: `"binary"`, a positive integer `k`
+#'   (categorical `0..(k-1)`), length-2 integer `c(low, high)`, or named list
+#'   `list(kind = "binary" | "categorical" | "bounded_int", ...)`.
+#' @param logp_conditional R function `function(coord, candidate_val, state)` returning
+#'   unnormalized log conditional density (`coord` is 1-based `1..length(domains)`).
+#' @param param_names Optional character vector of discrete parameter names.
+#' @param n_chains Number of chains (default `4L`).
+#' @param n_warmup Warmup sweeps per chain (default `200L`).
+#' @param n_draws Retained draws per chain (default `500L`).
+#' @param n_sweeps_per_draw Full coordinate sweeps per retained draw (default `1L`).
+#' @param kernel `"metropolized_gibbs"` (default) or `"standard_gibbs"`.
+#' @param scan_order `"systematic"` (default), `"random_permutation"`, or `"random_coordinate"`.
+#' @param init Optional integer initial state vector.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_discrete_gibbs"`.
+#' @export
+so_sample_discrete_gibbs <- function(
+  domains,
+  logp_conditional,
+  param_names = NULL,
+  n_chains = 4L,
+  n_warmup = 200L,
+  n_draws = 500L,
+  n_sweeps_per_draw = 1L,
+  kernel = "metropolized_gibbs",
+  scan_order = "systematic",
+  init = NULL,
+  seed = 42L
+) {
+  if (!is.list(domains)) {
+    domains <- as.list(domains)
+  }
+  if (!is.function(logp_conditional)) {
+    stop("`logp_conditional` must be an R function.", call. = FALSE)
+  }
+  res <- rs_bayes_sample_discrete_gibbs(
+    domains,
+    logp_conditional,
+    ensure_scalar_int(n_chains, "n_chains"),
+    ensure_scalar_int(n_warmup, "n_warmup"),
+    ensure_scalar_int(n_draws, "n_draws"),
+    ensure_scalar_int(n_sweeps_per_draw, "n_sweeps_per_draw"),
+    ensure_scalar_chr(kernel, "kernel"),
+    ensure_scalar_chr(scan_order, "scan_order"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(param_names, "param_names"),
+    if (is.null(init)) NULL else ensure_int_vec(init, "init")
+  )
+  res$call <- match.call()
+  structure(res, class = "so_discrete_gibbs")
+}
+
+#' @export
+print.so_discrete_gibbs <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Discrete Gibbs Result (chains = %d, draws = %d, params = %d)\n",
+    x$n_chains,
+    x$n_draws,
+    length(x$param_names)
+  ))
+  invisible(x)
+}
+
+#' Hybrid Compound NUTS + Discrete Gibbs Sampler (`so-bayes`)
+#'
+#' Samples hybrid continuous-discrete target posteriors by alternating dynamic
+#' NUTS updates for continuous parameters with exact/Metropolized discrete Gibbs
+#' updates (`so_bayes::sample_compound_nuts_gibbs`).
+#'
+#' @param continuous_dim Positive integer unconstrained continuous dimension.
+#' @param discrete_domains List of discrete domain specs (see [so_sample_discrete_gibbs()]).
+#' @param logp_and_grad_continuous R function `function(x, z)` returning
+#'   `list(logp = <scalar>, grad = <numeric vector length continuous_dim>)`.
+#' @param logp_discrete_conditional R function `function(coord, val, x, z)` returning
+#'   scalar unnormalized log conditional density (`coord` is 1-based).
+#' @param continuous_param_names Optional character vector of continuous parameter names.
+#' @param discrete_param_names Optional character vector of discrete parameter names.
+#' @param n_chains Number of chains (default `4L`).
+#' @param n_warmup Warmup iterations per chain (default `500L`).
+#' @param n_draws Retained draws per chain (default `500L`).
+#' @param target_accept NUTS dual-averaging target acceptance rate (default `0.8`).
+#' @param max_treedepth Maximum NUTS tree depth (default `10L`).
+#' @param max_delta_h Maximum Hamiltonian energy divergence threshold (default `1000.0`).
+#' @param mass_matrix Mass matrix adaptation (`"diagonal"`, `"dense"`, `"unit"`,
+#'   `"fisher_diag"`, or `"low_rank"`).
+#' @param max_rank Optional positive integer rank cap for `"low_rank"`.
+#' @param init_step_size Optional positive initial leapfrog step size.
+#' @param init_continuous Optional numeric initial continuous state vector.
+#' @param init_discrete Optional integer initial discrete state vector.
+#' @param init_radius Random jitter radius around initialization (default `1.0`).
+#' @param discrete_kernel `"metropolized_gibbs"` (default) or `"standard_gibbs"`.
+#' @param discrete_scan_order `"systematic"` (default), `"random_permutation"`, or `"random_coordinate"`.
+#' @param n_discrete_sweeps Discrete sweeps per NUTS transition (default `1L`).
+#' @param compute_log_lik Logical; compute pointwise log-likelihood if supported? Default `TRUE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_compound_idata"`.
+#' @export
+so_sample_compound_nuts_gibbs <- function(
+  continuous_dim,
+  discrete_domains,
+  logp_and_grad_continuous,
+  logp_discrete_conditional,
+  continuous_param_names = NULL,
+  discrete_param_names = NULL,
+  n_chains = 4L,
+  n_warmup = 500L,
+  n_draws = 500L,
+  target_accept = 0.8,
+  max_treedepth = 10L,
+  max_delta_h = 1000.0,
+  mass_matrix = "diagonal",
+  max_rank = NULL,
+  init_step_size = NULL,
+  init_continuous = NULL,
+  init_discrete = NULL,
+  init_radius = 1.0,
+  discrete_kernel = "metropolized_gibbs",
+  discrete_scan_order = "systematic",
+  n_discrete_sweeps = 1L,
+  compute_log_lik = TRUE,
+  seed = 42L
+) {
+  if (!is.list(discrete_domains)) {
+    discrete_domains <- as.list(discrete_domains)
+  }
+  if (!is.function(logp_and_grad_continuous) || !is.function(logp_discrete_conditional)) {
+    stop(
+      "`logp_and_grad_continuous` and `logp_discrete_conditional` must both be R functions.",
+      call. = FALSE
+    )
+  }
+  handle <- CompoundIdataHandle$sample(
+    ensure_scalar_int(continuous_dim, "continuous_dim"),
+    discrete_domains,
+    logp_and_grad_continuous,
+    logp_discrete_conditional,
+    ensure_scalar_int(n_chains, "n_chains"),
+    ensure_scalar_int(n_warmup, "n_warmup"),
+    ensure_scalar_int(n_draws, "n_draws"),
+    ensure_scalar_real(target_accept, "target_accept"),
+    ensure_scalar_int(max_treedepth, "max_treedepth"),
+    ensure_scalar_real(max_delta_h, "max_delta_h"),
+    ensure_scalar_chr(mass_matrix, "mass_matrix"),
+    ensure_scalar_real(init_radius, "init_radius"),
+    ensure_scalar_chr(discrete_kernel, "discrete_kernel"),
+    ensure_scalar_chr(discrete_scan_order, "discrete_scan_order"),
+    ensure_scalar_int(n_discrete_sweeps, "n_discrete_sweeps"),
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(continuous_param_names, "continuous_param_names"),
+    as_opt_chr_vec(discrete_param_names, "discrete_param_names"),
+    as_opt_int(max_rank, "max_rank"),
+    as_opt_real(init_step_size, "init_step_size"),
+    if (is.null(init_continuous)) NULL else ensure_real_vec(init_continuous, "init_continuous"),
+    if (is.null(init_discrete)) NULL else ensure_int_vec(init_discrete, "init_discrete")
+  )
+  det <- handle$details()
+  cont <- wrap_bayes_idata(handle$continuous(), match.call())
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        continuous = cont,
+        discrete_param_chains = function(name) {
+          handle$discrete_param_chains(ensure_scalar_chr(name, "name"))
+        }
+      ),
+      det
+    ),
+    class = "so_compound_idata"
+  )
+}
+
+#' @export
+print.so_compound_idata <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Compound NUTS+Gibbs Result (chains = %d, draws = %d, continuous = %d, discrete = %d)\n",
+    x$continuous$n_chains,
+    x$continuous$n_draws,
+    length(x$continuous$param_names),
+    length(x$discrete_param_names)
+  ))
+  invisible(x)
+}
+
+#' Single-Panel 15-Point Gauss-Kronrod Quadrature (`so-autodiff`)
+#'
+#' Evaluates a single `(G7, K15)` Gauss-Kronrod panel over finite `[a, b]`.
+#'
+#' @param func R function `function(t)` returning a finite numeric scalar.
+#' @param a Finite lower integration bound.
+#' @param b Finite upper integration bound.
+#' @returns Named list with `value`, `error_estimate`, `raw_error`,
+#'   `max_component_error`, `n_evals`, `n_subdivisions`, and `converged`.
+#' @export
+so_quad_gk15 <- function(func, a, b) {
+  if (!is.function(func)) {
+    stop("`func` must be an R function.", call. = FALSE)
+  }
+  rs_autodiff_quad_gk15(
+    func,
+    ensure_scalar_real(a, "a"),
+    ensure_scalar_real(b, "b")
+  )
+}
+
+coerce_opt_quad_bound <- function(x, name) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (is.object(x) || is.logical(x) || !is.numeric(x) || length(x) != 1L || is.na(x)) {
+    stop(sprintf("`%s` must be a scalar numeric (finite or Inf/-Inf) or NULL.", name), call. = FALSE)
+  }
+  as.double(x)[1L]
+}
+
+#' Global Adaptive 15-Point Gauss-Kronrod Quadrature (`so-autodiff`)
+#'
+#' Adaptive `(G7, K15)` quadrature over finite `[a, b]`, semi-infinite
+#' `(-Inf, b]` / `[a, +Inf)`, or doubly-infinite `(-Inf, +Inf)` domains.
+#'
+#' @param func R function `function(t)` returning a finite numeric scalar.
+#' @param a Lower integration bound (finite numeric, `-Inf`, or `NULL` for `-Inf`).
+#' @param b Upper integration bound (finite numeric, `Inf`, or `NULL` for `+Inf`).
+#' @param abs_tol Absolute error tolerance (default `1e-10`).
+#' @param rel_tol Relative error tolerance (default `1e-10`).
+#' @param max_subdivisions Maximum adaptive panel subdivisions (default `256L`).
+#' @returns Named list with `value`, `error_estimate`, `raw_error`,
+#'   `max_component_error`, `n_evals`, `n_subdivisions`, and `converged`.
+#' @export
+so_quad_gk15_adaptive <- function(
+  func,
+  a = NULL,
+  b = NULL,
+  abs_tol = 1e-10,
+  rel_tol = 1e-10,
+  max_subdivisions = 256L
+) {
+  if (!is.function(func)) {
+    stop("`func` must be an R function.", call. = FALSE)
+  }
+  rs_autodiff_quad_gk15_adaptive(
+    func,
+    ensure_scalar_real(abs_tol, "abs_tol"),
+    ensure_scalar_real(rel_tol, "rel_tol"),
+    ensure_scalar_int(max_subdivisions, "max_subdivisions"),
+    coerce_opt_quad_bound(a, "a"),
+    coerce_opt_quad_bound(b, "b")
+  )
+}
+
+#' Dormand-Prince RK45 (`DOPRI5`) ODE Integrator (`so-autodiff`)
+#'
+#' Integrates `dy/dt = rhs(t, y, theta)` with 4th-order `CONTD5` dense Hermite
+#' interpolation (`so_autodiff::ode_rk45`).
+#'
+#' @param rhs R function `function(t, y, theta)` returning a numeric vector of length `length(y0)`.
+#' @param t0 Initial time scalar.
+#' @param y0 Numeric vector of initial state values.
+#' @param theta Numeric vector of ODE parameters (may be `numeric(0)`).
+#' @param t_obs Strictly increasing numeric vector of observation times (`t_obs >= t0`).
+#' @param abs_tol Absolute step error tolerance (default `1e-8`).
+#' @param rel_tol Relative step error tolerance (default `1e-8`).
+#' @param max_steps Maximum RK45 steps (default `100000L`).
+#' @param init_step Optional positive initial step size.
+#' @param min_step Minimum allowed step size (default `1e-15`).
+#' @param max_step Optional maximum step size (`Inf` or `NULL` for unbounded).
+#' @param safety Step controller safety factor (default `0.9`).
+#' @param fac_min Minimum step shrink factor (default `0.2`).
+#' @param fac_max Maximum step growth factor (default `10.0`).
+#' @returns An S3 object of class `"so_ode_solution"` with dense `$eval(t)` interpolation.
+#' @export
+so_ode_rk45 <- function(
+  rhs,
+  t0,
+  y0,
+  theta,
+  t_obs,
+  abs_tol = 1e-8,
+  rel_tol = 1e-8,
+  max_steps = 100000L,
+  init_step = NULL,
+  min_step = 1e-15,
+  max_step = NULL,
+  safety = 0.9,
+  fac_min = 0.2,
+  fac_max = 10.0
+) {
+  if (!is.function(rhs)) {
+    stop("`rhs` must be an R function.", call. = FALSE)
+  }
+  handle <- OdeSolutionHandle$solve(
+    rhs,
+    ensure_scalar_real(t0, "t0"),
+    ensure_real_vec(y0, "y0"),
+    ensure_real_vec(theta, "theta"),
+    ensure_real_vec(t_obs, "t_obs"),
+    ensure_scalar_real(abs_tol, "abs_tol"),
+    ensure_scalar_real(rel_tol, "rel_tol"),
+    ensure_scalar_int(max_steps, "max_steps"),
+    ensure_scalar_real(min_step, "min_step"),
+    ensure_scalar_real(safety, "safety"),
+    ensure_scalar_real(fac_min, "fac_min"),
+    ensure_scalar_real(fac_max, "fac_max"),
+    as_opt_real(init_step, "init_step"),
+    coerce_opt_quad_bound(max_step, "max_step")
+  )
+  det <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        eval = function(t) handle$eval(ensure_scalar_real(t, "t"))
+      ),
+      det
+    ),
+    class = "so_ode_solution"
+  )
+}
+
+#' @export
+print.so_ode_solution <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide DOPRI5 ODE Solution (n_obs = %d, state_dim = %d, n_steps = %d)\n",
+    length(x$t_obs),
+    ncol(x$y_obs),
+    x$n_steps
+  ))
+  invisible(x)
+}
+
+#' @export
+predict.so_ode_solution <- function(object, newdata, ...) {
+  ts <- ensure_real_vec(newdata, "newdata")
+  if (length(ts) == 1L) {
+    return(object$.handle$eval(ts[1L]))
+  }
+  do.call(rbind, lapply(ts, function(tv) object$.handle$eval(tv)))
+}
+
+#' Dormand-Prince RK45 Forward Sensitivity ODE Solver (`so-autodiff`)
+#'
+#' Integrates `dy/dt = rhs(t, y, theta)` alongside forward sensitivity matrices
+#' `dy/dy0` and `dy/dtheta` (`so_autodiff::ode_rk45_forward_sens`).
+#'
+#' @inheritParams so_ode_rk45
+#' @param jac_y Optional R function `function(t, y, theta)` returning `(d x d)` Jacobian `df/dy`.
+#' @param jac_theta Optional R function `function(t, y, theta)` returning `(d x p)` Jacobian `df/dtheta`.
+#' @param fd_eps Central finite-difference step size when `jac_y`/`jac_theta` is omitted (default `1e-7`).
+#' @param sens_in_error_control Logical; include sensitivities in step-size error control? Default `TRUE`.
+#' @returns Named list with `t_obs`, `y_obs`, `dy_dy0` (3D array `[n_obs, d, d]`),
+#'   `dy_dtheta` (3D array `[n_obs, d, p]`), `n_steps`, and `n_rejected`.
+#' @export
+so_ode_rk45_forward_sens <- function(
+  rhs,
+  t0,
+  y0,
+  theta,
+  t_obs,
+  jac_y = NULL,
+  jac_theta = NULL,
+  fd_eps = 1e-7,
+  abs_tol = 1e-8,
+  rel_tol = 1e-8,
+  max_steps = 100000L,
+  init_step = NULL,
+  min_step = 1e-15,
+  max_step = NULL,
+  safety = 0.9,
+  fac_min = 0.2,
+  fac_max = 10.0,
+  sens_in_error_control = TRUE
+) {
+  if (!is.function(rhs)) {
+    stop("`rhs` must be an R function.", call. = FALSE)
+  }
+  if (!is.null(jac_y) && !is.function(jac_y)) {
+    stop("`jac_y` must be an R function or NULL.", call. = FALSE)
+  }
+  if (!is.null(jac_theta) && !is.function(jac_theta)) {
+    stop("`jac_theta` must be an R function or NULL.", call. = FALSE)
+  }
+  rs_autodiff_ode_rk45_forward_sens(
+    rhs,
+    ensure_scalar_real(t0, "t0"),
+    ensure_real_vec(y0, "y0"),
+    ensure_real_vec(theta, "theta"),
+    ensure_real_vec(t_obs, "t_obs"),
+    ensure_scalar_real(fd_eps, "fd_eps"),
+    ensure_scalar_real(abs_tol, "abs_tol"),
+    ensure_scalar_real(rel_tol, "rel_tol"),
+    ensure_scalar_int(max_steps, "max_steps"),
+    ensure_scalar_real(min_step, "min_step"),
+    ensure_scalar_real(safety, "safety"),
+    ensure_scalar_real(fac_min, "fac_min"),
+    ensure_scalar_real(fac_max, "fac_max"),
+    ensure_scalar_bool(sens_in_error_control, "sens_in_error_control"),
+    jac_y,
+    jac_theta,
+    as_opt_real(init_step, "init_step"),
+    coerce_opt_quad_bound(max_step, "max_step")
+  )
+}
+
+#' Checkpointed Reverse Continuous Adjoint ODE Gradients (`so-autodiff`)
+#'
+#' Computes reverse-mode adjoint gradients `grad_y0` and `grad_theta` for a
+#' scalar loss with observation adjoints `adj_y_obs` (`so_autodiff::ode_rk45_adjoint`).
+#'
+#' @inheritParams so_ode_rk45_forward_sens
+#' @param adj_y_obs Numeric matrix `(length(t_obs), length(y0))` of terminal/observation adjoints.
+#' @returns Named list with `y_obs`, `grad_y0`, `grad_theta`, `n_forward_steps`,
+#'   and `n_backward_steps`.
+#' @export
+so_ode_rk45_adjoint <- function(
+  rhs,
+  t0,
+  y0,
+  theta,
+  t_obs,
+  adj_y_obs,
+  jac_y = NULL,
+  jac_theta = NULL,
+  fd_eps = 1e-7,
+  abs_tol = 1e-8,
+  rel_tol = 1e-8,
+  max_steps = 100000L,
+  init_step = NULL,
+  min_step = 1e-15,
+  max_step = NULL,
+  safety = 0.9,
+  fac_min = 0.2,
+  fac_max = 10.0
+) {
+  if (!is.function(rhs)) {
+    stop("`rhs` must be an R function.", call. = FALSE)
+  }
+  if (!is.null(jac_y) && !is.function(jac_y)) {
+    stop("`jac_y` must be an R function or NULL.", call. = FALSE)
+  }
+  if (!is.null(jac_theta) && !is.function(jac_theta)) {
+    stop("`jac_theta` must be an R function or NULL.", call. = FALSE)
+  }
+  rs_autodiff_ode_rk45_adjoint(
+    rhs,
+    ensure_scalar_real(t0, "t0"),
+    ensure_real_vec(y0, "y0"),
+    ensure_real_vec(theta, "theta"),
+    ensure_real_vec(t_obs, "t_obs"),
+    coerce_gp_design_matrix(adj_y_obs, "adj_y_obs"),
+    ensure_scalar_real(fd_eps, "fd_eps"),
+    ensure_scalar_real(abs_tol, "abs_tol"),
+    ensure_scalar_real(rel_tol, "rel_tol"),
+    ensure_scalar_int(max_steps, "max_steps"),
+    ensure_scalar_real(min_step, "min_step"),
+    ensure_scalar_real(safety, "safety"),
+    ensure_scalar_real(fac_min, "fac_min"),
+    ensure_scalar_real(fac_max, "fac_max"),
+    jac_y,
+    jac_theta,
+    as_opt_real(init_step, "init_step"),
+    coerce_opt_quad_bound(max_step, "max_step")
+  )
+}
+
+# ==============================================================================
+# Track 4 Slice 4D-2: Chipman-George-McCulloch BART (`so-bayes`)
+# ==============================================================================
+
+#' Fit Bayesian Additive Regression Trees (BART, `so-bayes`)
+#'
+#' Fits Chipman-George-McCulloch (2010) BART for Gaussian regression
+#' (`kind = "regression"`) or Albert-Chib binary probit classification
+#' (`kind = "probit"`) with full `InferenceData` integration (`so_bayes::BartModel`).
+#'
+#' @param x Numeric matrix `(n, p)` or 1D vector of predictors.
+#' @param y Numeric response vector (continuous for `"regression"`, 0/1 for `"probit"`).
+#' @param kind `"regression"` (default) or `"probit"`.
+#' @param n_trees Number of trees in the sum-of-trees ensemble (default `200L`).
+#' @param n_chains Number of parallel MCMC chains (default `4L`).
+#' @param n_warmup Warmup iterations per chain (default `500L`).
+#' @param n_draws Retained posterior draws per chain (default `500L`).
+#' @param thin Thinning interval (default `1L`).
+#' @param alpha Tree prior base split probability (default `0.95`).
+#' @param beta Tree prior depth power penalty (default `2.0`).
+#' @param k Leaf mean prior shrinkage factor (default `2.0`).
+#' @param nu Residual variance inverse-chi-square degrees of freedom (default `3.0`).
+#' @param q Residual variance prior quantile calibration (default `0.90`).
+#' @param numcut Maximum candidate split thresholds per predictor (default `100L`).
+#' @param min_leaf_obs Minimum observations per terminal leaf (default `5L`).
+#' @param compute_log_lik Logical; store pointwise log-likelihoods for PSIS-LOO/WAIC? Default `TRUE`.
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_bart"` containing posterior diagnostics,
+#'   variable inclusion proportions (`vip`), `$idata` (`so_bayes_idata`), and
+#'   prediction helpers (`$predict()`, `$predict_mean()`, `$predict_draws()`).
+#' @export
+so_bart <- function(
+  x,
+  y,
+  kind = "regression",
+  n_trees = 200L,
+  n_chains = 4L,
+  n_warmup = 500L,
+  n_draws = 500L,
+  thin = 1L,
+  alpha = 0.95,
+  beta = 2.0,
+  k = 2.0,
+  nu = 3.0,
+  q = 0.90,
+  numcut = 100L,
+  min_leaf_obs = 5L,
+  compute_log_lik = TRUE,
+  seed = 42L
+) {
+  handle <- BartHandle$fit(
+    coerce_gp_design_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    ensure_scalar_chr(kind, "kind"),
+    ensure_scalar_int(n_trees, "n_trees"),
+    ensure_scalar_int(n_chains, "n_chains"),
+    ensure_scalar_int(n_warmup, "n_warmup"),
+    ensure_scalar_int(n_draws, "n_draws"),
+    ensure_scalar_int(thin, "thin"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_real(beta, "beta"),
+    ensure_scalar_real(k, "k"),
+    ensure_scalar_real(nu, "nu"),
+    ensure_scalar_real(q, "q"),
+    ensure_scalar_int(numcut, "numcut"),
+    ensure_scalar_int(min_leaf_obs, "min_leaf_obs"),
+    ensure_scalar_bool(compute_log_lik, "compute_log_lik"),
+    ensure_scalar_int(seed, "seed")
+  )
+  det <- handle$details()
+  idata <- wrap_bayes_idata(handle$idata(), match.call())
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        idata = idata,
+        predict = function(newdata, alpha = 0.05, seed = NULL) {
+          handle$predict(
+            coerce_gp_design_matrix(newdata, "newdata"),
+            ensure_scalar_real(alpha, "alpha"),
+            as_opt_int(seed, "seed")
+          )
+        },
+        predict_mean = function(newdata) {
+          handle$predict_mean(coerce_gp_design_matrix(newdata, "newdata"))
+        },
+        predict_draws = function(newdata) {
+          handle$predict_draws(coerce_gp_design_matrix(newdata, "newdata"))
+        }
+      ),
+      det
+    ),
+    class = "so_bart"
+  )
+}
+
+#' @export
+print.so_bart <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide BART (%s | n = %d, p = %d, trees = %d, chains = %d, draws = %d, sigma_mean = %.4f)\n",
+    x$kind,
+    x$n_obs,
+    x$n_features,
+    x$n_trees,
+    x$n_chains,
+    x$n_draws,
+    x$sigma_mean
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_bart <- function(object, ...) {
+  print(object)
+  invisible(object)
+}
+
+#' @export
+predict.so_bart <- function(
+  object,
+  newdata,
+  type = c("full", "mean", "draws"),
+  alpha = 0.05,
+  seed = NULL,
+  ...
+) {
+  type <- match.arg(type)
+  xm <- coerce_gp_design_matrix(newdata, "newdata")
+  if (type == "mean") {
+    return(object$.handle$predict_mean(xm))
+  }
+  if (type == "draws") {
+    return(object$.handle$predict_draws(xm))
+  }
+  object$.handle$predict(
+    xm,
+    ensure_scalar_real(alpha, "alpha"),
+    as_opt_int(seed, "seed")
+  )
 }

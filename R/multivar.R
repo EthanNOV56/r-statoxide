@@ -409,7 +409,7 @@ so_box_m <- function(groups) {
 #' @param std_lv Logical; standardize exogenous latent variances to `1.0`?
 #'   Default `FALSE`.
 #' @param estimator Discrepancy estimator: `"ml"` (default), `"gls"`, `"uls"`,
-#'   or `"dwls"`.
+#'   `"dwls"`, or `"wlsmv"`.
 #' @param se Standard error strategy: `"expected"` (default), `"observed"`, or
 #'   `"robust"` (Satorra-Bentler sandwich SEs and scaled chi-square).
 #' @returns An S3 object of class `c("so_sem", "so_multivar")`.
@@ -418,7 +418,7 @@ so_sem <- function(
   syntax,
   data,
   std_lv = FALSE,
-  estimator = c("ml", "gls", "uls", "dwls"),
+  estimator = c("ml", "gls", "uls", "dwls", "wlsmv"),
   se = c("expected", "observed", "robust")
 ) {
   estimator <- match.arg(estimator)
@@ -426,7 +426,7 @@ so_sem <- function(
   mat <- if (is.matrix(data)) {
     ensure_real_matrix(data, "data")
   } else {
-    as.matrix(as.data.frame(as_so_table(data)))
+    ensure_real_matrix(as.matrix(as.data.frame(as_so_table(data))), "data")
   }
   cnames <- colnames(mat)
   if (is.null(cnames)) {
@@ -525,6 +525,24 @@ print.so_multivar <- function(x, ...) {
       x$nobs,
       x$n_components
     ))
+  } else if (inherits(x, "so_sem_wlsmv")) {
+    cat(sprintf(
+      "StatOxide Ordinal WLSMV SEM (wlsmv_chi2 = %.4f, df = %d, p = %.4g, CFI = %.4f, RMSEA = %.4f)\n",
+      x$wlsmv_chi2,
+      x$df,
+      x$wlsmv_p_value,
+      x$cfi,
+      x$rmsea
+    ))
+  } else if (inherits(x, "so_sem_fiml")) {
+    cat(sprintf(
+      "StatOxide FIML SEM (patterns = %d, chisq = %.4f, df = %d, CFI = %.4f, RMSEA = %.4f)\n",
+      x$n_patterns,
+      x$chisq,
+      x$df,
+      x$cfi,
+      x$rmsea
+    ))
   } else if (inherits(x, "so_sem")) {
     cat(sprintf(
       "StatOxide SEM (chisq = %.4f, df = %d, CFI = %.4f, RMSEA = %.4f)\n",
@@ -532,6 +550,118 @@ print.so_multivar <- function(x, ...) {
       x$df,
       x$cfi,
       x$rmsea
+    ))
+  } else if (inherits(x, "so_mirt")) {
+    cat(sprintf(
+      "StatOxide MIRT (%s, n = %d, items = %d, factors = %d, logLik = %.2f, BIC = %.2f, converged = %s)\n",
+      x$algorithm,
+      x$nobs,
+      x$n_items,
+      x$n_factors,
+      x$log_likelihood,
+      x$bic,
+      x$converged
+    ))
+  } else if (inherits(x, "so_dif")) {
+    cat(sprintf(
+      "StatOxide DIF (%s, items = %d)\n",
+      x$method,
+      nrow(x$rows)
+    ))
+  } else if (inherits(x, "so_polychoric")) {
+    cat(sprintf(
+      "StatOxide Polychoric Correlation (rho = %.4f, SE = %.4f, n = %d)\n",
+      x$rho,
+      x$std_error,
+      x$nobs
+    ))
+  } else if (inherits(x, "so_polyserial")) {
+    cat(sprintf(
+      "StatOxide Polyserial Correlation (rho = %.4f, SE = %.4f, n = %d)\n",
+      x$rho,
+      x$std_error,
+      x$nobs
+    ))
+  } else if (inherits(x, "so_polychoric_matrix")) {
+    cat(sprintf(
+      "StatOxide Polychoric Correlation Matrix (vars = %d, n = %d)\n",
+      length(x$n_categories),
+      x$nobs
+    ))
+  } else if (inherits(x, "so_lca")) {
+    cat(sprintf(
+      "StatOxide LCA (n = %d, items = %d, classes = %d, logLik = %.2f, BIC = %.2f, entropy = %.4f)\n",
+      x$nobs,
+      x$n_items,
+      x$n_classes,
+      x$log_likelihood,
+      x$bic,
+      x$entropy
+    ))
+  } else if (inherits(x, "so_lpa")) {
+    cat(sprintf(
+      "StatOxide LPA (%s, n = %d, features = %d, profiles = %d, logLik = %.2f, BIC = %.2f, entropy = %.4f)\n",
+      x$profile,
+      x$nobs,
+      x$n_features,
+      x$n_profiles,
+      x$log_likelihood,
+      x$bic,
+      x$entropy
+    ))
+  } else if (inherits(x, "so_blrt")) {
+    cat(sprintf(
+      "StatOxide BLRT (%d vs %d, LR = %.4f, p = %.4g, n_boot = %d)\n",
+      x$c_null,
+      x$c_alt,
+      x$lr_stat,
+      x$p_value,
+      x$n_boot
+    ))
+  } else if (inherits(x, "so_compositional_regression")) {
+    cat(sprintf(
+      "StatOxide Compositional Regression (n = %d, parts = %d, predictors = %d, R2_A = %.4f)\n",
+      x$nobs,
+      x$n_parts,
+      x$n_predictors,
+      x$r_squared_aitchison
+    ))
+  } else if (inherits(x, "so_compositional_predictor_regression")) {
+    cat(sprintf(
+      "StatOxide Compositional Predictor Regression (n = %d, parts = %d, R2 = %.4f, sigma = %.4f)\n",
+      x$nobs,
+      x$n_parts,
+      x$r_squared,
+      x$sigma
+    ))
+  } else if (inherits(x, "so_ca")) {
+    cat(sprintf(
+      "StatOxide Correspondence Analysis (%d x %d, dims = %d, total inertia = %.4f, chi2 = %.4f, p = %.4g)\n",
+      x$n_rows,
+      x$n_cols,
+      x$n_components,
+      x$total_inertia,
+      x$chi2_stat,
+      x$chi2_p_value
+    ))
+  } else if (inherits(x, "so_mca")) {
+    cat(sprintf(
+      "StatOxide Multiple Correspondence Analysis (%s, n = %d, vars = %d, cats = %d, dims = %d, inertia = %.4f)\n",
+      x$method,
+      x$nobs,
+      x$n_vars,
+      x$total_categories,
+      x$n_components,
+      x$total_inertia
+    ))
+  } else if (inherits(x, "so_mds")) {
+    cat(sprintf(
+      "StatOxide MDS (%s, n = %d, dims = %d, stress_1 = %.4f, converged = %s)\n",
+      x$method,
+      x$n_samples,
+      x$n_components,
+      x$stress_1,
+      x$converged
     ))
   } else if (inherits(x, "so_randomized_pca")) {
     cat(sprintf(
@@ -625,6 +755,19 @@ summary.so_multivar <- function(object, ...) {
   if (inherits(object, "so_sem")) {
     return(object$params)
   }
+  if (inherits(object, "so_dif")) {
+    return(object$rows)
+  }
+  if (inherits(object, c("so_ca", "so_mca"))) {
+    return(data.frame(
+      dimension = paste0("Dim", seq_len(object$n_components)),
+      singular_value = object$singular_values,
+      eigenvalue = object$eigenvalues,
+      proportion = object$explained_inertia_ratio,
+      cumulative = cumsum(object$explained_inertia_ratio),
+      stringsAsFactors = FALSE
+    ))
+  }
   object
 }
 
@@ -648,15 +791,25 @@ predict.so_multivar <- function(object, newdata, type = c("class", "prob", "logl
     }
     return(object$.handle$predict(x_mat))
   }
-  if (inherits(object, c("so_lda", "so_qda"))) {
+  if (inherits(object, c("so_lda", "so_qda", "so_lca", "so_lpa"))) {
     type <- match.arg(type, c("class", "prob"))
     if (type == "prob") {
       return(object$.handle$predict_proba(x_mat))
     }
     return(object$.handle$predict(x_mat))
   }
-  if (inherits(object, "so_pls")) {
+  if (inherits(object, c("so_pls", "so_compositional_regression", "so_compositional_predictor_regression"))) {
     return(object$.handle$predict(x_mat))
+  }
+  if (inherits(object, "so_mirt")) {
+    score_type <- if (missing(type)) "eap" else match.arg(type, c("eap", "map", "mle"))
+    if (score_type == "map") {
+      return(object$.handle$score_map(x_mat))
+    }
+    if (score_type == "mle") {
+      return(object$.handle$score_mle(x_mat))
+    }
+    return(object$.handle$score_eap(x_mat))
   }
   stop(
     sprintf("`predict()` is not supported for objects of class `%s`.", class(object)[1L]),
@@ -1257,5 +1410,1031 @@ so_sample_cov_low_rank <- function(x, ddof = 1L) {
   rs_multivar_sample_cov_low_rank(
     ensure_real_matrix(x, "x"),
     as.integer(ddof)[1L]
+  )
+}
+
+# ============================================================================
+# 0.9.0 Additions: SEM WLSMV/FIML, Polychoric/Polyserial/Tetrachoric,
+# MIRT & DIF, LCA/LPA & BLRT, CoDA (14 fns), CA/MCA, and MDS
+# ============================================================================
+
+sem_params_df <- function(raw_sem) {
+  data.frame(
+    lhs = raw_sem$lhs,
+    op = raw_sem$op,
+    rhs = raw_sem$rhs,
+    estimate = raw_sem$estimate,
+    std.error = raw_sem$std_error,
+    z.value = raw_sem$z_value,
+    p.value = raw_sem$p_value,
+    std.all = raw_sem$std_all,
+    stringsAsFactors = FALSE
+  )
+}
+
+prepare_sem_matrix <- function(data) {
+  mat <- if (is.matrix(data)) {
+    ensure_real_matrix(data, "data")
+  } else {
+    ensure_real_matrix(as.matrix(as.data.frame(as_so_table(data))), "data")
+  }
+  cnames <- colnames(mat)
+  if (is.null(cnames) || anyNA(cnames)) {
+    stop("`data` must have non-missing column names matching `syntax`.", call. = FALSE)
+  }
+  list(mat = mat, cnames = cnames)
+}
+
+#' Ordinal Structural Equation Modeling via WLSMV (`so-multivar`)
+#'
+#' Fits an ordinal Structural Equation Model using polychoric/tetrachoric
+#' correlations, Delta parameterization, robust sandwich standard errors, and
+#' the Asparouhov-Muthen (2010) mean-and-variance-adjusted scaled-shifted
+#' chi-square statistic (`so-multivar`).
+#'
+#' @param syntax Character string containing lavaan-style SEM equations
+#'   (`=~`, `~`, `~~`).
+#' @param data A `data.frame` or named numeric/integer `matrix` of ordinal
+#'   indicators matching `syntax`.
+#' @param std_lv Logical; standardize exogenous latent variances to `1.0`?
+#'   Default `FALSE`.
+#' @param max_iter Maximum L-BFGS-B iterations (default `1000L`).
+#' @param tol Gradient convergence tolerance (default `1e-9`).
+#' @returns An S3 object of class `c("so_sem_wlsmv", "so_sem", "so_multivar")`.
+#' @export
+so_sem_wlsmv <- function(syntax, data, std_lv = FALSE, max_iter = 1000L, tol = 1e-9) {
+  prep <- prepare_sem_matrix(data)
+  raw <- rs_multivar_sem_wlsmv(
+    ensure_scalar_chr(syntax, "syntax"),
+    prep$mat,
+    prep$cnames,
+    ensure_scalar_bool(std_lv, "std_lv"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol")
+  )
+  sf <- raw$sem_fit
+  params <- sem_params_df(sf)
+  structure(
+    list(
+      call = match.call(),
+      kind = "sem_wlsmv",
+      estimator = "wlsmv",
+      se = "robust",
+      params = params,
+      chisq = sf$chisq,
+      df = sf$df,
+      cfi = sf$cfi,
+      tli = sf$tli,
+      rmsea = sf$rmsea,
+      srmr = sf$srmr,
+      aic = sf$aic,
+      bic = sf$bic,
+      sb_scaling_factor = sf$sb_scaling_factor,
+      sb_chi2 = sf$sb_chi2,
+      sb_p_value = sf$sb_p_value,
+      converged = sf$converged,
+      thresholds = raw$thresholds,
+      polychoric_corr = raw$polychoric_corr,
+      gamma_corr = raw$gamma_corr,
+      naive_chi2 = raw$naive_chi2,
+      shift_scale_a = raw$shift_scale_a,
+      shift_b = raw$shift_b,
+      wlsmv_chi2 = raw$wlsmv_chi2,
+      wlsmv_p_value = raw$wlsmv_p_value,
+      mv_df = raw$mv_df,
+      mv_chi2 = raw$mv_chi2
+    ),
+    class = c("so_sem_wlsmv", "so_sem", "so_multivar")
+  )
+}
+
+#' Missing-Data Structural Equation Modeling via FIML (`so-multivar`)
+#'
+#' Fits a Structural Equation Model under MAR missingness (`NA`/`NaN`) via
+#' pattern-sufficient Full Information Maximum Likelihood with observed Hessian
+#' standard errors and SQUAREM saturated `H1` baseline (`so-multivar`).
+#'
+#' @param syntax Character string containing lavaan-style SEM equations
+#'   (`=~`, `~`, `~~`).
+#' @param data A `data.frame` or named numeric `matrix` (may contain `NA`/`NaN`,
+#'   rejects `Inf` and all-missing rows).
+#' @param std_lv Logical; standardize exogenous latent variances to `1.0`?
+#'   Default `FALSE`.
+#' @param max_iter Maximum L-BFGS-B iterations (default `1000L`).
+#' @param tol Gradient convergence tolerance (default `1e-9`).
+#' @returns An S3 object of class `c("so_sem_fiml", "so_sem", "so_multivar")`.
+#' @export
+so_sem_fiml <- function(syntax, data, std_lv = FALSE, max_iter = 1000L, tol = 1e-9) {
+  prep <- prepare_sem_matrix(data)
+  raw <- rs_multivar_sem_fiml(
+    ensure_scalar_chr(syntax, "syntax"),
+    prep$mat,
+    prep$cnames,
+    ensure_scalar_bool(std_lv, "std_lv"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol")
+  )
+  sf <- raw$sem_fit
+  params <- sem_params_df(sf)
+  structure(
+    list(
+      call = match.call(),
+      kind = "sem_fiml",
+      estimator = "ml",
+      se = "observed",
+      params = params,
+      chisq = sf$chisq,
+      df = sf$df,
+      cfi = sf$cfi,
+      tli = sf$tli,
+      rmsea = sf$rmsea,
+      srmr = sf$srmr,
+      aic = sf$aic,
+      bic = sf$bic,
+      sb_scaling_factor = sf$sb_scaling_factor,
+      sb_chi2 = sf$sb_chi2,
+      sb_p_value = sf$sb_p_value,
+      converged = sf$converged,
+      intercepts = raw$intercepts,
+      intercept_std_errors = raw$intercept_std_errors,
+      implied_means = raw$implied_means,
+      h1_means = raw$h1_means,
+      h1_cov = raw$h1_cov,
+      h1_log_likelihood = raw$h1_log_likelihood,
+      baseline_log_likelihood = raw$baseline_log_likelihood,
+      n_patterns = raw$n_patterns
+    ),
+    class = c("so_sem_fiml", "so_sem", "so_multivar")
+  )
+}
+
+#' Standard Bivariate Normal CDF via StatOxide
+#'
+#' Evaluates the standard bivariate normal cumulative distribution function
+#' `P(X <= h, Y <= k)` with correlation `rho` to `< 1e-14` accuracy using
+#' Owen's T function and Genz's trigonometric quadrature (`so-multivar`).
+#'
+#' @param h Numeric scalar or vector of upper limits for `X`.
+#' @param k Numeric scalar or vector of upper limits for `Y`.
+#' @param rho Numeric scalar or vector of correlations in `[-1, 1]`.
+#' @returns Numeric vector of bivariate normal probabilities.
+#' @export
+so_bivariate_normal_cdf <- function(h, k, rho) {
+  rs_multivar_bivariate_normal_cdf(
+    ensure_real_vec(h, "h"),
+    ensure_real_vec(k, "k"),
+    ensure_real_vec(rho, "rho")
+  )
+}
+
+#' Two-Step Polychoric Correlation via StatOxide
+#'
+#' Estimates the two-step Olsson (1979) polychoric correlation between two
+#' ordinal variables with exact casewise-influence standard error (`so-multivar`).
+#'
+#' @param x Ordinal vector (integer, factor, or integer-valued numeric).
+#' @param y Ordinal vector of the same length as `x`.
+#' @param zero_add Optional non-negative continuity correction added strictly
+#'   to zero cells of `2 x 2` tables (e.g. `0.5`).
+#' @returns An S3 object of class `c("so_polychoric", "so_multivar")`.
+#' @export
+so_polychoric_corr <- function(x, y, zero_add = NULL) {
+  xv <- if (is.factor(x)) as.integer(x) else x
+  yv <- if (is.factor(y)) as.integer(y) else y
+  raw <- rs_multivar_polychoric_corr(xv, yv, as_opt_real(zero_add, "zero_add"))
+  structure(
+    c(list(call = match.call(), kind = "polychoric"), raw),
+    class = c("so_polychoric", "so_multivar")
+  )
+}
+
+#' Tetrachoric Correlation via StatOxide
+#'
+#' Estimates the tetrachoric correlation between two binary variables
+#' (`so-multivar`).
+#'
+#' @param x Binary vector (logical or `0`/`1` integer/numeric).
+#' @param y Binary vector of the same length as `x`.
+#' @param zero_add Optional non-negative continuity correction for zero cells.
+#' @returns An S3 object of class `c("so_polychoric", "so_multivar")`.
+#' @export
+so_tetrachoric_corr <- function(x, y, zero_add = NULL) {
+  raw <- rs_multivar_tetrachoric_corr(x, y, as_opt_real(zero_add, "zero_add"))
+  structure(
+    c(list(call = match.call(), kind = "tetrachoric"), raw),
+    class = c("so_polychoric", "so_multivar")
+  )
+}
+
+#' Two-Step Polyserial Correlation via StatOxide
+#'
+#' Estimates the two-step Olsson (1982) polyserial correlation between a
+#' continuous variable `x_cont` and an ordinal variable `y_ord` (`so-multivar`).
+#'
+#' @param x_cont Numeric vector of continuous observations.
+#' @param y_ord Ordinal vector (integer, factor, or integer-valued numeric).
+#' @returns An S3 object of class `c("so_polyserial", "so_multivar")`.
+#' @export
+so_polyserial_corr <- function(x_cont, y_ord) {
+  yv <- if (is.factor(y_ord)) as.integer(y_ord) else y_ord
+  raw <- rs_multivar_polyserial_corr(ensure_real_vec(x_cont, "x_cont"), yv)
+  structure(
+    c(list(call = match.call(), kind = "polyserial"), raw),
+    class = c("so_polyserial", "so_multivar")
+  )
+}
+
+#' Polychoric Correlation Matrix & Asymptotic Covariance via StatOxide
+#'
+#' Computes the pairwise polychoric correlation matrix, per-variable thresholds,
+#' and exact Olsson / Muthen-Satorra joint asymptotic covariance matrix `gamma`
+#' (`so-multivar`).
+#'
+#' @param data An integer-valued ordinal numeric `matrix` (`n x p`),
+#'   `data.frame`, or list of equal-length ordinal column vectors.
+#' @param zero_add Optional non-negative continuity correction applied strictly
+#'   to `2 x 2` tables with a zero cell.
+#' @returns An S3 object of class `c("so_polychoric_matrix", "so_multivar")`.
+#' @export
+so_polychoric_matrix <- function(data, zero_add = NULL) {
+  za <- as_opt_real(zero_add, "zero_add")
+  raw <- if (is.matrix(data)) {
+    rs_multivar_polychoric_matrix(ensure_real_matrix(data, "data"), za)
+  } else if (is.list(data)) {
+    cols <- lapply(data, function(col) if (is.factor(col)) as.integer(col) else col)
+    rs_multivar_polychoric_matrix_list(cols, za)
+  } else {
+    stop("`data` must be a numeric/integer matrix, data.frame, or list of ordinal vectors.", call. = FALSE)
+  }
+  structure(
+    c(list(call = match.call(), kind = "polychoric_matrix"), raw),
+    class = c("so_polychoric_matrix", "so_multivar")
+  )
+}
+
+#' Multidimensional Item Response Theory (MIRT) via StatOxide
+#'
+#' Fits dichotomous (`"1pl"`, `"2pl"`, `"3pl"`, `"4pl"`) and polytomous
+#' (`"grm"`, `"gpcm"`) multidimensional IRT models via Bock-Aitkin
+#' Gauss-Hermite EM or Cai (2010) MHRM (`so-multivar`).
+#'
+#' @param responses Numeric/integer response matrix (`n x J`) with `0..K_j-1`
+#'   codes (`NA`/`NaN` allowed for missing item responses).
+#' @param n_factors Positive integer number of latent factors `D` (default `1L`).
+#' @param item_types Optional character scalar or length-`J` vector of item
+#'   model types (`"1pl"`, `"2pl"`, `"3pl"`, `"4pl"`, `"grm"`, `"gpcm"`).
+#' @param algorithm Estimation algorithm: `"em"` (default) or `"mhrm"`.
+#' @param n_quad Optional positive integer quadrature points per dimension.
+#' @param factor_mask Optional `J x D` logical (or `0`/`1`) confirmatory loading
+#'   mask (`NULL` for exploratory echelon identification).
+#' @param estimate_factor_cov Logical; estimate free off-diagonal factor
+#'   correlations in confirmatory `D >= 2` models? Default `FALSE`.
+#' @param rasch_fixed_slope Logical; fix Rasch slope to `1.0` (`TRUE`, default)
+#'   vs. estimate a shared 1PL slope (`FALSE`)?
+#' @param guessing_prior Optional length-2 numeric vector `c(mean, sd)` for
+#'   normal prior on logit guessing parameter in 3PL/4PL items, or `NULL`.
+#' @param max_iter Maximum EM iterations (default `300L`).
+#' @param tol Convergence tolerance (default `1e-5`).
+#' @param mhrm_burnin MHRM burn-in steps (default `80L`).
+#' @param mhrm_iter MHRM stochastic-approximation steps (default `200L`).
+#' @param mhrm_avg MHRM Polyak-Ruppert averaging window (default `80L`).
+#' @param mhrm_step_power MHRM gain decay exponent in `(0.5, 1]` (default `0.75`).
+#' @param seed Deterministic RNG seed for MHRM (default `42L`).
+#' @returns An S3 object of class `c("so_mirt", "so_multivar")` with methods
+#'   `$item_probs(item_idx, theta)`, `$item_information(item_idx, theta)`,
+#'   `$test_information(theta)`, `$score_eap(responses)`, `$score_map(responses)`,
+#'   `$score_mle(responses)`, `$item_fit_s_chi2(responses)`, and
+#'   `$m2_fit(responses)`. Note that `item_idx` is 1-based.
+#' @export
+so_mirt <- function(
+  responses,
+  n_factors = 1L,
+  item_types = NULL,
+  algorithm = c("em", "mhrm"),
+  n_quad = NULL,
+  factor_mask = NULL,
+  estimate_factor_cov = FALSE,
+  rasch_fixed_slope = TRUE,
+  guessing_prior = c(-1.3862943611198906, 1.0),
+  max_iter = 300L,
+  tol = 1e-5,
+  mhrm_burnin = 80L,
+  mhrm_iter = 200L,
+  mhrm_avg = 80L,
+  mhrm_step_power = 0.75,
+  seed = 42L
+) {
+  algorithm <- match.arg(algorithm)
+  gp <- if (is.null(guessing_prior)) NULL else ensure_real_vec(guessing_prior, "guessing_prior")
+  handle <- MirtHandle$fit(
+    ensure_real_matrix(responses, "responses"),
+    ensure_scalar_int(n_factors, "n_factors"),
+    algorithm,
+    ensure_scalar_bool(estimate_factor_cov, "estimate_factor_cov"),
+    ensure_scalar_bool(rasch_fixed_slope, "rasch_fixed_slope"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(mhrm_burnin, "mhrm_burnin"),
+    ensure_scalar_int(mhrm_iter, "mhrm_iter"),
+    ensure_scalar_int(mhrm_avg, "mhrm_avg"),
+    ensure_scalar_real(mhrm_step_power, "mhrm_step_power"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_chr_vec(item_types, "item_types"),
+    as_opt_int(n_quad, "n_quad"),
+    factor_mask,
+    gp
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "mirt",
+        item_probs = function(item_idx, theta) {
+          handle$item_probs(ensure_scalar_int(item_idx, "item_idx"), ensure_real_vec(theta, "theta"))
+        },
+        item_information = function(item_idx, theta) {
+          handle$item_information(ensure_scalar_int(item_idx, "item_idx"), ensure_real_vec(theta, "theta"))
+        },
+        test_information = function(theta) {
+          handle$test_information(ensure_real_vec(theta, "theta"))
+        },
+        score_eap = function(resp) handle$score_eap(ensure_real_matrix(resp, "responses")),
+        score_map = function(resp) handle$score_map(ensure_real_matrix(resp, "responses")),
+        score_mle = function(resp) handle$score_mle(ensure_real_matrix(resp, "responses")),
+        item_fit_s_chi2 = function(resp) {
+          as.data.frame(
+            handle$item_fit_s_chi2(ensure_real_matrix(resp, "responses")),
+            stringsAsFactors = FALSE
+          )
+        },
+        m2_fit = function(resp) handle$m2_fit(ensure_real_matrix(resp, "responses"))
+      ),
+      d
+    ),
+    class = c("so_mirt", "so_multivar")
+  )
+}
+
+#' Mantel-Haenszel Differential Item Functioning (DIF) Test via StatOxide
+#'
+#' Tests binary items for uniform DIF stratified by total test score with ETS
+#' delta effect sizes (`"A"`, `"B"`, `"C"`) (`so-multivar`).
+#'
+#' @param responses Binary (`0`/`1`) response matrix (`n x J`).
+#' @param focal_mask Logical (or `0`/`1`) vector of length `n` marking focal
+#'   group examinees (`TRUE` = focal, `FALSE` = reference).
+#' @param yates_correction Logical; apply Yates `0.5` continuity correction?
+#'   Default `TRUE`.
+#' @returns An S3 object of class `c("so_dif", "so_multivar")` containing
+#'   `rows` (`data.frame` with 1-based `item_index`) and vector fields.
+#' @export
+so_mantel_haenszel_dif <- function(responses, focal_mask, yates_correction = TRUE) {
+  raw <- rs_multivar_mantel_haenszel_dif(
+    ensure_real_matrix(responses, "responses"),
+    focal_mask,
+    ensure_scalar_bool(yates_correction, "yates_correction")
+  )
+  rows <- data.frame(
+    item_index = raw$item_index,
+    alpha_mh = raw$alpha_mh,
+    delta_mh = raw$delta_mh,
+    log_alpha_se = raw$log_alpha_se,
+    chi2 = raw$chi2,
+    p_value = raw$p_value,
+    ets_flag = raw$ets_flag,
+    stringsAsFactors = FALSE
+  )
+  structure(
+    list(
+      call = match.call(),
+      kind = "dif",
+      method = raw$method,
+      dif_type = NULL,
+      n_items = nrow(rows),
+      item_indices = raw$item_index,
+      statistics = raw$chi2,
+      df = rep(1L, nrow(rows)),
+      p_values = raw$p_value,
+      p_values_adj = NULL,
+      ets_flags = raw$ets_flag,
+      alpha_mh = raw$alpha_mh,
+      delta_mh = raw$delta_mh,
+      log_alpha_se = raw$log_alpha_se,
+      rows = rows
+    ),
+    class = c("so_dif", "so_multivar")
+  )
+}
+
+#' Two-Group Likelihood-Ratio DIF Test via StatOxide
+#'
+#' Performs the Thissen et al. (1993) likelihood-ratio DIF test across all
+#' items with Benjamini-Hochberg FDR-adjusted p-values (`so-multivar`).
+#'
+#' @param responses Numeric/integer response matrix (`n x J`, `NA`/`NaN` allowed).
+#' @param focal_mask Logical (or `0`/`1`) vector of length `n` marking focal
+#'   group examinees.
+#' @param dif_type Hypothesis family: `"omnibus"` (default), `"uniform"`, or
+#'   `"non_uniform"`.
+#' @param n_factors Positive integer number of latent factors (default `1L`).
+#' @param item_types Optional character scalar or length-`J` vector of item
+#'   model types.
+#' @param n_quad Optional positive integer quadrature points per dimension.
+#' @param factor_mask Optional `J x D` logical confirmatory loading mask.
+#' @param rasch_fixed_slope Logical; fix Rasch slope to `1.0`? Default `TRUE`.
+#' @param guessing_prior Optional length-2 numeric vector `c(mean, sd)` or `NULL`.
+#' @param max_iter Maximum EM iterations (default `300L`).
+#' @param tol Convergence tolerance (default `1e-5`).
+#' @returns An S3 object of class `c("so_dif", "so_multivar")` containing
+#'   `rows` (`data.frame` with 1-based `item_index`, `g2`, `df`, `p_value`,
+#'   `p_value_adj`) and vector fields.
+#' @export
+so_lr_dif <- function(
+  responses,
+  focal_mask,
+  dif_type = c("omnibus", "uniform", "non_uniform"),
+  n_factors = 1L,
+  item_types = NULL,
+  n_quad = NULL,
+  factor_mask = NULL,
+  rasch_fixed_slope = TRUE,
+  guessing_prior = c(-1.3862943611198906, 1.0),
+  max_iter = 300L,
+  tol = 1e-5
+) {
+  dif_type <- match.arg(dif_type)
+  gp <- if (is.null(guessing_prior)) NULL else ensure_real_vec(guessing_prior, "guessing_prior")
+  raw <- rs_multivar_lr_dif(
+    ensure_real_matrix(responses, "responses"),
+    focal_mask,
+    dif_type,
+    ensure_scalar_int(n_factors, "n_factors"),
+    ensure_scalar_bool(rasch_fixed_slope, "rasch_fixed_slope"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    as_opt_chr_vec(item_types, "item_types"),
+    as_opt_int(n_quad, "n_quad"),
+    factor_mask,
+    gp
+  )
+  rows <- data.frame(
+    item_index = raw$item_index,
+    g2 = raw$g2,
+    df = raw$df,
+    p_value = raw$p_value,
+    p_value_adj = raw$p_value_adj,
+    stringsAsFactors = FALSE
+  )
+  structure(
+    list(
+      call = match.call(),
+      kind = "dif",
+      method = raw$method,
+      dif_type = raw$dif_type,
+      n_items = nrow(rows),
+      item_indices = raw$item_index,
+      statistics = raw$g2,
+      df = raw$df,
+      p_values = raw$p_value,
+      p_values_adj = raw$p_value_adj,
+      ets_flags = NULL,
+      alpha_mh = NULL,
+      delta_mh = NULL,
+      log_alpha_se = NULL,
+      rows = rows
+    ),
+    class = c("so_dif", "so_multivar")
+  )
+}
+
+#' Polytomous Latent Class Analysis (LCA) via StatOxide
+#'
+#' Fits polytomous Latent Class Analysis via multi-start log-space EM with
+#' AIC/BIC/aBIC, relative entropy, pattern `G2`, and exact all-cells Pearson
+#' chi-square (`so-multivar`).
+#'
+#' @param y Numeric/integer matrix (`n x J`) of `0..K_j-1` category codes.
+#' @param n_classes Positive integer number of latent classes (default `2L`).
+#' @param n_categories Optional integer vector of length `J` giving category
+#'   counts `K_j >= 2` per manifest item.
+#' @param dirichlet_prior Non-negative symmetric Dirichlet smoothing pseudo-count
+#'   (default `0.0`).
+#' @param n_init Number of random EM restarts (default `10L`).
+#' @param max_iter Maximum EM iterations per restart (default `500L`).
+#' @param tol Absolute log-likelihood convergence tolerance (default `1e-8`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_lca", "so_multivar")` with 1-based
+#'   `predicted_class` labels and `predict(..., type = c("class", "prob"))`.
+#' @export
+so_lca <- function(
+  y,
+  n_classes = 2L,
+  n_categories = NULL,
+  dirichlet_prior = 0.0,
+  n_init = 10L,
+  max_iter = 500L,
+  tol = 1e-8,
+  seed = 42L
+) {
+  handle <- LcaHandle$fit(
+    ensure_real_matrix(y, "y"),
+    ensure_scalar_int(n_classes, "n_classes"),
+    ensure_scalar_real(dirichlet_prior, "dirichlet_prior"),
+    ensure_scalar_int(n_init, "n_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(seed, "seed"),
+    if (is.null(n_categories)) NULL else ensure_int_vec(n_categories, "n_categories")
+  )
+  d <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call(), kind = "lca"), d),
+    class = c("so_lca", "so_multivar")
+  )
+}
+
+#' Parametric Bootstrap Likelihood Ratio Test (BLRT) for LCA via StatOxide
+#'
+#' Compares `c_null` latent classes against `c_null + 1` classes via parallel
+#' parametric bootstrap (`so-multivar`).
+#'
+#' @param y Numeric/integer matrix (`n x J`) of `0..K_j-1` category codes.
+#' @param c_null Positive integer number of classes under `H0` (default `1L`).
+#' @param n_boot Positive integer number of bootstrap replicates (default `50L`).
+#' @param n_categories Optional integer vector of category counts per item.
+#' @param dirichlet_prior Symmetric Dirichlet prior pseudo-count (default `0.0`).
+#' @param n_init Number of random EM restarts (default `10L`).
+#' @param max_iter Maximum EM iterations per restart (default `500L`).
+#' @param tol Convergence tolerance (default `1e-8`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_blrt", "so_multivar")`.
+#' @export
+so_lca_blrt <- function(
+  y,
+  c_null = 1L,
+  n_boot = 50L,
+  n_categories = NULL,
+  dirichlet_prior = 0.0,
+  n_init = 10L,
+  max_iter = 500L,
+  tol = 1e-8,
+  seed = 42L
+) {
+  raw <- rs_multivar_lca_blrt(
+    ensure_real_matrix(y, "y"),
+    ensure_scalar_int(c_null, "c_null"),
+    ensure_scalar_int(n_boot, "n_boot"),
+    ensure_scalar_real(dirichlet_prior, "dirichlet_prior"),
+    ensure_scalar_int(n_init, "n_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(seed, "seed"),
+    if (is.null(n_categories)) NULL else ensure_int_vec(n_categories, "n_categories")
+  )
+  structure(
+    c(list(call = match.call(), kind = "lca_blrt"), raw),
+    class = c("so_blrt", "so_multivar")
+  )
+}
+
+#' Gaussian Latent Profile Analysis (LPA) via StatOxide
+#'
+#' Fits Gaussian Latent Profile Analysis across all four covariance profiles
+#' (`"equal_diag"`/`EEI`, `"free_diag"`/`VVI`, `"equal_full"`/`EEE`,
+#' `"free_full"`/`VVV`) (`so-multivar`).
+#'
+#' @param x Numeric indicator matrix (`n x D`).
+#' @param n_profiles Positive integer number of latent profiles (default `2L`).
+#' @param profile Covariance profile: `"equal_diag"` (default), `"free_diag"`,
+#'   `"equal_full"`, or `"free_full"`.
+#' @param reg_covar Positive variance/eigenvalue floor (default `1e-6`).
+#' @param n_init Number of k-means++ EM restarts (default `10L`).
+#' @param max_iter Maximum EM iterations per restart (default `300L`).
+#' @param tol Relative log-likelihood convergence tolerance (default `1e-6`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_lpa", "so_multivar")` with 1-based
+#'   `predicted_profile` labels and `predict(..., type = c("class", "prob"))`.
+#' @export
+so_lpa <- function(
+  x,
+  n_profiles = 2L,
+  profile = c("equal_diag", "free_diag", "equal_full", "free_full"),
+  reg_covar = 1e-6,
+  n_init = 10L,
+  max_iter = 300L,
+  tol = 1e-6,
+  seed = 42L
+) {
+  profile <- match.arg(profile)
+  handle <- LpaHandle$fit(
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_int(n_profiles, "n_profiles"),
+    profile,
+    ensure_scalar_real(reg_covar, "reg_covar"),
+    ensure_scalar_int(n_init, "n_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(seed, "seed")
+  )
+  d <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call(), kind = "lpa"), d),
+    class = c("so_lpa", "so_multivar")
+  )
+}
+
+#' Parametric Bootstrap Likelihood Ratio Test (BLRT) for LPA via StatOxide
+#'
+#' Compares `c_null` latent profiles against `c_null + 1` profiles via parallel
+#' parametric bootstrap (`so-multivar`).
+#'
+#' @param x Numeric indicator matrix (`n x D`).
+#' @param c_null Positive integer number of profiles under `H0` (default `1L`).
+#' @param n_boot Positive integer number of bootstrap replicates (default `50L`).
+#' @param profile Covariance profile: `"equal_diag"` (default), `"free_diag"`,
+#'   `"equal_full"`, or `"free_full"`.
+#' @param reg_covar Positive variance/eigenvalue floor (default `1e-6`).
+#' @param n_init Number of k-means++ EM restarts (default `10L`).
+#' @param max_iter Maximum EM iterations per restart (default `300L`).
+#' @param tol Convergence tolerance (default `1e-6`).
+#' @param seed Deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_blrt", "so_multivar")`.
+#' @export
+so_lpa_blrt <- function(
+  x,
+  c_null = 1L,
+  n_boot = 50L,
+  profile = c("equal_diag", "free_diag", "equal_full", "free_full"),
+  reg_covar = 1e-6,
+  n_init = 10L,
+  max_iter = 300L,
+  tol = 1e-6,
+  seed = 42L
+) {
+  profile <- match.arg(profile)
+  raw <- rs_multivar_lpa_blrt(
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_int(c_null, "c_null"),
+    ensure_scalar_int(n_boot, "n_boot"),
+    profile,
+    ensure_scalar_real(reg_covar, "reg_covar"),
+    ensure_scalar_int(n_init, "n_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(seed, "seed")
+  )
+  structure(
+    c(list(call = match.call(), kind = "lpa_blrt"), raw),
+    class = c("so_blrt", "so_multivar")
+  )
+}
+
+#' Simplex Closure Operator (CoDA) via StatOxide
+#'
+#' Closes each row of a non-negative compositional matrix to constant sum
+#' `kappa > 0` (`so-multivar`).
+#'
+#' @param x Non-negative numeric matrix (`n x D`, `D >= 2`).
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Closed numeric matrix (`n x D`).
+#' @export
+so_coda_closure <- function(x, kappa = 1.0) {
+  rs_multivar_coda_closure(ensure_real_matrix(x, "x"), ensure_scalar_real(kappa, "kappa"))
+}
+
+#' Multiplicative Zero Replacement (CoDA) via StatOxide
+#'
+#' Applies Martin-Fernandez et al. (2003) multiplicative zero replacement on
+#' the `kappa`-simplex (`so-multivar`).
+#'
+#' @param x Non-negative numeric matrix (`n x D`).
+#' @param detection_limits Positive numeric vector of length `D`.
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Strictly positive closed numeric matrix (`n x D`).
+#' @export
+so_coda_replace_zeros <- function(x, detection_limits, kappa = 1.0) {
+  rs_multivar_coda_replace_zeros(
+    ensure_real_matrix(x, "x"),
+    ensure_real_vec(detection_limits, "detection_limits"),
+    ensure_scalar_real(kappa, "kappa")
+  )
+}
+
+#' Centered Log-Ratio Transform (CLR) via StatOxide
+#'
+#' @param x Strictly positive compositional matrix (`n x D`).
+#' @returns Zero-row-sum CLR numeric matrix (`n x D`).
+#' @export
+so_coda_clr <- function(x) {
+  rs_multivar_coda_clr(ensure_real_matrix(x, "x"))
+}
+
+#' Inverse Centered Log-Ratio Transform (`inv_clr`) via StatOxide
+#'
+#' @param z Numeric matrix (`n x D`) in CLR space.
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Closed compositional matrix (`n x D`).
+#' @export
+so_coda_inv_clr <- function(z, kappa = 1.0) {
+  rs_multivar_coda_inv_clr(ensure_real_matrix(z, "z"), ensure_scalar_real(kappa, "kappa"))
+}
+
+#' Additive Log-Ratio Transform (ALR) via StatOxide
+#'
+#' @param x Strictly positive compositional matrix (`n x D`).
+#' @param ref_idx Optional 1-based reference part index in `1..D` (defaults to
+#'   the last column `D`).
+#' @returns Numeric ALR matrix (`n x (D - 1)`).
+#' @export
+so_coda_alr <- function(x, ref_idx = NULL) {
+  rs_multivar_coda_alr(ensure_real_matrix(x, "x"), as_opt_int(ref_idx, "ref_idx"))
+}
+
+#' Inverse Additive Log-Ratio Transform (`inv_alr`) via StatOxide
+#'
+#' @param y Numeric matrix (`n x (D - 1)`) in ALR space.
+#' @param ref_idx Optional 1-based reference part index in `1..D` (defaults to `D`).
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Closed compositional matrix (`n x D`).
+#' @export
+so_coda_inv_alr <- function(y, ref_idx = NULL, kappa = 1.0) {
+  rs_multivar_coda_inv_alr(
+    ensure_real_matrix(y, "y"),
+    ensure_scalar_real(kappa, "kappa"),
+    as_opt_int(ref_idx, "ref_idx")
+  )
+}
+
+#' Orthonormal ILR Contrast Basis Matrix via StatOxide
+#'
+#' Constructs and validates the `(D - 1) x D` orthonormal contrast matrix `Psi`
+#' for `"helmert"` or custom Sequential Binary Partition (`"sbp"`) coordinates
+#' (`so-multivar`).
+#'
+#' @param d Integer compositional dimension `D >= 2`.
+#' @param basis Contrast basis: `"helmert"` (default) or `"sbp"`.
+#' @param sbp Optional `(D - 1) x D` integer/numeric sign matrix in `{-1, 0, +1}`
+#'   required when `basis = "sbp"`.
+#' @returns Orthonormal `(D - 1) x D` numeric matrix.
+#' @export
+so_coda_ilr_basis_matrix <- function(d, basis = c("helmert", "sbp"), sbp = NULL) {
+  basis <- match.arg(basis)
+  rs_multivar_coda_ilr_basis_matrix(ensure_scalar_int(d, "d"), basis, sbp)
+}
+
+#' Isometric Log-Ratio Transform (ILR) via StatOxide
+#'
+#' @param x Strictly positive compositional matrix (`n x D`).
+#' @param basis Contrast basis: `"helmert"` (default) or `"sbp"`.
+#' @param sbp Optional `(D - 1) x D` sign matrix when `basis = "sbp"`.
+#' @returns Numeric ILR coordinate matrix (`n x (D - 1)`).
+#' @export
+so_coda_ilr <- function(x, basis = c("helmert", "sbp"), sbp = NULL) {
+  basis <- match.arg(basis)
+  rs_multivar_coda_ilr(ensure_real_matrix(x, "x"), basis, sbp)
+}
+
+#' Inverse Isometric Log-Ratio Transform (`inv_ilr`) via StatOxide
+#'
+#' @param v Numeric ILR coordinate matrix (`n x (D - 1)`).
+#' @param basis Contrast basis: `"helmert"` (default) or `"sbp"`.
+#' @param sbp Optional `(D - 1) x D` sign matrix when `basis = "sbp"`.
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Closed compositional matrix (`n x D`).
+#' @export
+so_coda_inv_ilr <- function(v, basis = c("helmert", "sbp"), sbp = NULL, kappa = 1.0) {
+  basis <- match.arg(basis)
+  rs_multivar_coda_inv_ilr(
+    ensure_real_matrix(v, "v"),
+    basis,
+    ensure_scalar_real(kappa, "kappa"),
+    sbp
+  )
+}
+
+#' Aitchison Distance Between Two Compositions via StatOxide
+#'
+#' @param x Strictly positive numeric composition vector of length `D >= 2`.
+#' @param y Strictly positive numeric composition vector of length `D`.
+#' @returns Non-negative scalar Aitchison distance.
+#' @export
+so_coda_aitchison_distance <- function(x, y) {
+  rs_multivar_coda_aitchison_distance(ensure_real_vec(x, "x"), ensure_real_vec(y, "y"))
+}
+
+#' Aitchison Geometric Center (Closed Geometric Mean) via StatOxide
+#'
+#' @param x Strictly positive compositional matrix (`n x D`).
+#' @param kappa Positive closure constant (default `1.0`).
+#' @returns Numeric vector of length `D` summing to `kappa`.
+#' @export
+so_coda_aitchison_center <- function(x, kappa = 1.0) {
+  rs_multivar_coda_aitchison_center(
+    ensure_real_matrix(x, "x"),
+    ensure_scalar_real(kappa, "kappa")
+  )
+}
+
+#' Aitchison Variation Matrix via StatOxide
+#'
+#' Computes `T[j, k] = Var(log(x_j / x_k))` with `ddof = 1` (`so-multivar`).
+#'
+#' @param x Strictly positive compositional matrix (`n x D`, `n >= 2`).
+#' @returns Symmetric `D x D` numeric variation matrix with zero diagonal.
+#' @export
+so_coda_variation_matrix <- function(x) {
+  rs_multivar_coda_variation_matrix(ensure_real_matrix(x, "x"))
+}
+
+#' Compositional-Response Regression via StatOxide
+#'
+#' Fits simplex-response regression `ilr(Y) = [1, X] B + E` via column-equilibrated
+#' QR OLS with basis-invariant `clr_coef`, `fitted_comp`, and Aitchison
+#' `r_squared_aitchison` (`so-multivar`).
+#'
+#' @param y_comp Strictly positive compositional response matrix (`n x D`).
+#' @param x Real predictor matrix (`n x p`).
+#' @param basis Contrast basis: `"helmert"` (default) or `"sbp"`.
+#' @param sbp Optional `(D - 1) x D` sign matrix when `basis = "sbp"`.
+#' @param kappa Positive closure constant for simplex predictions (default `1.0`).
+#' @returns An S3 object of class `c("so_compositional_regression", "so_multivar")`.
+#' @export
+so_compositional_regression <- function(
+  y_comp,
+  x,
+  basis = c("helmert", "sbp"),
+  sbp = NULL,
+  kappa = 1.0
+) {
+  basis <- match.arg(basis)
+  handle <- CompositionalRegHandle$fit(
+    ensure_real_matrix(y_comp, "y_comp"),
+    ensure_real_matrix(x, "x"),
+    basis,
+    ensure_scalar_real(kappa, "kappa"),
+    sbp
+  )
+  d <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call(), kind = "compositional_regression"), d),
+    class = c("so_compositional_regression", "so_multivar")
+  )
+}
+
+#' Regression on Compositional Predictors via StatOxide
+#'
+#' Fits real-response regression `y = alpha + ilr(X) gamma + eps` and recovers
+#' basis-invariant zero-sum CLR coefficients, standard errors, t-statistics,
+#' and p-values (`so-multivar`).
+#'
+#' @param y Numeric response vector of length `n`.
+#' @param x_comp Strictly positive compositional predictor matrix (`n x D`).
+#' @param basis Contrast basis: `"helmert"` (default) or `"sbp"`.
+#' @param sbp Optional `(D - 1) x D` sign matrix when `basis = "sbp"`.
+#' @returns An S3 object of class `c("so_compositional_predictor_regression", "so_multivar")`.
+#' @export
+so_compositional_predictor_regression <- function(
+  y,
+  x_comp,
+  basis = c("helmert", "sbp"),
+  sbp = NULL
+) {
+  basis <- match.arg(basis)
+  handle <- CompositionalPredHandle$fit(
+    ensure_real_vec(y, "y"),
+    ensure_real_matrix(x_comp, "x_comp"),
+    basis,
+    sbp
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(.handle = handle, call = match.call(), kind = "compositional_predictor_regression"),
+      d
+    ),
+    class = c("so_compositional_predictor_regression", "so_multivar")
+  )
+}
+
+#' Simple Correspondence Analysis (CA) via StatOxide
+#'
+#' Performs two-way contingency table Correspondence Analysis on standardized
+#' Pearson residuals with row/column principal and standard coordinates,
+#' squared cosines (`cos2`), contributions, chi-square inertia test, and
+#' supplementary row/column projection (`so-multivar`).
+#'
+#' @param table Non-negative two-way contingency matrix (`I x J`, `I >= 2`, `J >= 2`).
+#' @param n_components Optional positive integer number of retained dimensions
+#'   (defaults to `min(I - 1, J - 1)`).
+#' @returns An S3 object of class `c("so_ca", "so_multivar")` with methods
+#'   `$project_supplementary_rows(rows)` and `$project_supplementary_cols(cols)`.
+#' @export
+so_ca <- function(table, n_components = NULL) {
+  handle <- CaHandle$fit(
+    ensure_real_matrix(table, "table"),
+    as_opt_int(n_components, "n_components")
+  )
+  d <- handle$details()
+  structure(
+    c(
+      list(
+        .handle = handle,
+        call = match.call(),
+        kind = "ca",
+        project_supplementary_rows = function(rows) {
+          handle$project_supplementary_rows(ensure_real_matrix(rows, "rows"))
+        },
+        project_supplementary_cols = function(cols) {
+          handle$project_supplementary_cols(ensure_real_matrix(cols, "cols"))
+        }
+      ),
+      d
+    ),
+    class = c("so_ca", "so_multivar")
+  )
+}
+
+#' Multiple Correspondence Analysis (MCA) via StatOxide
+#'
+#' Performs multi-way categorical Multiple Correspondence Analysis supporting
+#' `"indicator"` and `"burt"` parameterizations with Benzécri and Greenacre
+#' adjusted inertias (`so-multivar`).
+#'
+#' @param categories Numeric/integer matrix (`n x Q`) of contiguous `0..J_q-1`
+#'   category codes (`Q >= 2`, `J_q >= 2`).
+#' @param n_components Optional positive integer number of retained dimensions.
+#' @param method Parameterization: `"indicator"` (default) or `"burt"`.
+#' @returns An S3 object of class `c("so_mca", "so_multivar")`.
+#' @export
+so_mca <- function(categories, n_components = NULL, method = c("indicator", "burt")) {
+  method <- match.arg(method)
+  handle <- McaHandle$fit(
+    ensure_real_matrix(categories, "categories"),
+    method,
+    as_opt_int(n_components, "n_components")
+  )
+  d <- handle$details()
+  structure(
+    c(list(.handle = handle, call = match.call(), kind = "mca"), d),
+    class = c("so_mca", "so_multivar")
+  )
+}
+
+#' Multidimensional Scaling (MDS) via StatOxide
+#'
+#' Fits Classical Torgerson MDS, Metric SMACOF, or provably monotone Non-Metric
+#' SMACOF with optional symmetric non-negative weights and missing (`NA`/`NaN`)
+#' dissimilarities (`so-multivar`).
+#'
+#' @param dissimilarities Symmetric `n x n` dissimilarity matrix (or base R
+#'   `"dist"` object). Off-diagonal `NA`/`NaN` pairs are permitted for SMACOF
+#'   methods.
+#' @param n_components Positive integer target embedding dimension (default `2L`).
+#' @param method MDS algorithm: `"classical"` (default), `"metric_smacof"`, or
+#'   `"non_metric_smacof"`.
+#' @param tie_handling Tie-breaking rule for `"non_metric_smacof"`: `"primary"`
+#'   (default) or `"secondary"`.
+#' @param weights Optional symmetric non-negative `n x n` weight matrix.
+#' @param n_init Number of SMACOF starts (`>= 1L`, default `1L`).
+#' @param max_iter Maximum SMACOF iterations (default `300L`).
+#' @param tol Stress-1 convergence tolerance (default `1e-7`).
+#' @param seed Deterministic RNG seed for extra SMACOF starts (default `42L`).
+#' @returns An S3 object of class `c("so_mds", "so_multivar")`.
+#' @export
+so_mds <- function(
+  dissimilarities,
+  n_components = 2L,
+  method = c("classical", "metric_smacof", "non_metric_smacof"),
+  tie_handling = c("primary", "secondary"),
+  weights = NULL,
+  n_init = 1L,
+  max_iter = 300L,
+  tol = 1e-7,
+  seed = 42L
+) {
+  method <- match.arg(method)
+  tie_handling <- match.arg(tie_handling)
+  d_mat <- if (inherits(dissimilarities, "dist")) {
+    as.matrix(dissimilarities)
+  } else {
+    ensure_real_matrix(dissimilarities, "dissimilarities")
+  }
+  w_mat <- if (is.null(weights)) NULL else ensure_real_matrix(weights, "weights")
+  raw <- rs_multivar_mds(
+    d_mat,
+    ensure_scalar_int(n_components, "n_components"),
+    method,
+    tie_handling,
+    ensure_scalar_int(n_init, "n_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_int(seed, "seed"),
+    w_mat
+  )
+  structure(
+    c(list(call = match.call(), kind = "mds"), raw),
+    class = c("so_mds", "so_multivar")
   )
 }

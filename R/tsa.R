@@ -215,31 +215,51 @@ so_auto_arima <- function(
   )
 }
 
-#' Multi-Step ARIMA Forecasting via StatOxide
+#' Multi-Step Forecasting via StatOxide
 #'
-#' Generates exact h-step-ahead point forecasts, standard errors, and symmetric
-#' Gaussian prediction intervals from a fitted [so_arima()] or
-#' [so_auto_arima()] object.
+#' Generates h-step-ahead point forecasts, standard errors, and prediction
+#' intervals from a fitted [so_arima()], [so_auto_arima()], [so_tbats()],
+#' [so_auto_ces()], intermittent demand ([so_croston_classic()],
+#' [so_croston_sba()], [so_tsb()], [so_adida()], [so_imapa()]), or
+#' [so_dfm_mq()] object.
 #'
-#' @param object A fitted `so_arima` model.
+#' @param object A fitted StatOxide forecasting model (`so_arima`, `so_tbats`,
+#'   `so_auto_ces`, `so_intermittent`, or `so_dfm_mq`).
 #' @param h Forecast horizon (positive integer, default `1L`).
-#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`,
+#'   ignored for `so_dfm_mq` which returns state-space mean and covariance
+#'   matrices).
 #' @param exog_future Optional `h x k` matrix (or length-`h` vector) of future
-#'   exogenous regressors when the model was fit with `exog`.
-#' @returns An S3 object of class `"so_forecast"` containing `mean`, `se`,
-#'   `lower`, `upper`, and `level`.
+#'   exogenous regressors when an `so_arima` model was fit with `exog`.
+#' @returns An S3 object of class `"so_forecast"` (or `"so_ss_forecast"` for
+#'   `so_dfm_mq`).
 #' @export
 so_forecast <- function(object, h = 1L, level = 0.95, exog_future = NULL) {
-  if (!inherits(object, "so_arima")) {
-    stop("`object` must be a fitted `so_arima` model.", call. = FALSE)
+  h_int <- as.integer(h)[1L]
+  if (inherits(object, "so_arima")) {
+    res <- object$.handle$forecast(
+      h_int,
+      as.double(level)[1L],
+      tsa_as_opt_matrix(exog_future, "exog_future")
+    )
+    class(res) <- "so_forecast"
+    return(res)
   }
-  res <- object$.handle$forecast(
-    as.integer(h)[1L],
-    as.double(level)[1L],
-    tsa_as_opt_matrix(exog_future, "exog_future")
+  if (inherits(object, c("so_tbats", "so_auto_ces", "so_intermittent"))) {
+    alpha <- tsa_level_to_alpha(level, "level")
+    res <- object$.handle$forecast(h_int, alpha)
+    class(res) <- "so_forecast"
+    return(res)
+  }
+  if (inherits(object, "so_dfm_mq")) {
+    res <- object$.handle$forecast(h_int)
+    class(res) <- "so_ss_forecast"
+    return(res)
+  }
+  stop(
+    "`object` must be a fitted `so_arima`, `so_tbats`, `so_auto_ces`, `so_intermittent`, or `so_dfm_mq` model.",
+    call. = FALSE
   )
-  class(res) <- "so_forecast"
-  res
 }
 
 #' @export
@@ -2221,4 +2241,1768 @@ so_cscv_overfitting_test <- function(
   )
   class(res) <- "so_cscv"
   res
+}
+
+# Internal helpers for Batch R-3 extensions -----------------------------------
+
+tsa_as_hmm_input <- function(x, name = "x") {
+  if (is.list(x) && !is.data.frame(x)) {
+    return(lapply(x, function(el) tsa_as_matrix_or_vec(el, name)))
+  }
+  tsa_as_matrix_or_vec(x, name)
+}
+
+tsa_as_hawkes_alpha <- function(alpha, name = "alpha") {
+  if (is.list(alpha) && !is.data.frame(alpha)) {
+    return(lapply(alpha, function(m) ensure_real_matrix(as.matrix(m), name)))
+  }
+  if (is.array(alpha) && length(dim(alpha)) == 3L) {
+    return(ensure_real_array3(alpha, name))
+  }
+  if (is.matrix(alpha)) {
+    return(ensure_real_matrix(alpha, name))
+  }
+  ensure_real_vec(as.numeric(alpha), name)
+}
+
+tsa_as_permbu_samples <- function(samples, name = "marginal_samples") {
+  if (is.list(samples) && !is.data.frame(samples)) {
+    return(lapply(samples, function(m) ensure_real_matrix(as.matrix(m), name)))
+  }
+  ensure_real_array3(samples, name)
+}
+
+tsa_as_panel_series <- function(series) {
+  if (is.data.frame(series)) {
+    if (!all(c("unique_id", "y") %in% names(series))) {
+      stop("`series` data.frame must contain columns `unique_id` and `y` (and optional `ds`).", call. = FALSE)
+    }
+    ids <- as.character(series$unique_id)
+    if (anyNA(ids)) {
+      stop("`series$unique_id` must not contain NA.", call. = FALSE)
+    }
+    u_ids <- unique(ids)
+    y_all <- ensure_real_vec(as.numeric(series$y), "y")
+    has_ds <- "ds" %in% names(series)
+    ds_all <- if (has_ds) ensure_real_vec(as.numeric(series$ds), "ds") else NULL
+    return(lapply(u_ids, function(uid) {
+      idx <- which(ids == uid)
+      yv <- y_all[idx]
+      dv <- if (has_ds) ds_all[idx] else as.double(seq_along(yv))
+      list(unique_id = uid, ds = dv, y = yv)
+    }))
+  }
+  if (is.list(series)) {
+    if (length(series) == 0L) {
+      stop("`series` must not be empty.", call. = FALSE)
+    }
+    nms <- names(series)
+    return(lapply(seq_along(series), function(i) {
+      el <- series[[i]]
+      if (is.list(el) && !is.data.frame(el)) {
+        uid <- el$unique_id
+        if (is.null(uid) && !is.null(nms) && nzchar(nms[i])) {
+          uid <- nms[i]
+        }
+        if (is.null(uid)) {
+          stop(sprintf("`series[[%d]]` missing `unique_id`.", i), call. = FALSE)
+        }
+        yv <- ensure_real_vec(as.numeric(el$y), "y")
+        dv <- if (is.null(el$ds)) as.double(seq_along(yv)) else ensure_real_vec(as.numeric(el$ds), "ds")
+        list(unique_id = as.character(uid)[1L], ds = dv, y = yv)
+      } else {
+        uid <- if (!is.null(nms) && nzchar(nms[i])) nms[i] else paste0("series_", i)
+        yv <- ensure_real_vec(as.numeric(el), uid)
+        list(unique_id = uid, ds = as.double(seq_along(yv)), y = yv)
+      }
+    }))
+  }
+  stop("`series` must be a data.frame(unique_id, y[, ds]), a list of series lists, or a named list of numeric vectors.", call. = FALSE)
+}
+
+tsa_as_batch_models <- function(models) {
+  if (is.character(models)) {
+    if (length(models) == 0L || anyNA(models)) {
+      stop("`models` must be a non-empty character vector without NA.", call. = FALSE)
+    }
+    return(as.list(models))
+  }
+  if (is.list(models) && !is.data.frame(models)) {
+    if (length(models) == 0L) {
+      stop("`models` must not be empty.", call. = FALSE)
+    }
+    return(models)
+  }
+  stop("`models` must be a character vector of model names or a list of model names / config lists.", call. = FALSE)
+}
+
+# Changepoint Detection (PELT, BinSeg, Kernel CPD & BOCPD) --------------------
+
+#' Pruned Exact Linear Time (PELT) Changepoint Detection via StatOxide
+#'
+#' Exact O(n) global dynamic programming changepoint detection (Killick,
+#' Fearnhead & Eckley 2012) across 6 segment cost functionals (`"l2"`,
+#' `"normal"`, `"poisson"`, `"linear_trend"`, `"rbf_kernel"`, `"rank"`) and 4
+#' penalty rules (`"bic"`, `"aic"`, `"mbic"`, or a non-negative numeric manual
+#' penalty).
+#'
+#' @param data Numeric vector or `T x D` matrix of observations.
+#' @param cost Segment cost functional: `"l2"` (default), `"normal"`,
+#'   `"poisson"`, `"linear_trend"`, `"rbf_kernel"`, or `"rank"`.
+#' @param penalty Complexity penalty: `"bic"` (default), `"aic"`, `"mbic"`, or
+#'   a non-negative numeric scalar.
+#' @param min_size Positive integer minimum segment length (default `2L`).
+#' @param var_floor Positive variance ridge floor for `cost = "normal"`
+#'   (default `1e-6`).
+#' @param gamma Optional positive RBF bandwidth for `cost = "rbf_kernel"`
+#'   (`NULL` uses the median pairwise squared-distance heuristic).
+#' @param clip_exponent Logical; clip RBF kernel exponents? Default `FALSE`.
+#' @param nystrom_threshold Sample size threshold above which `rbf_kernel`
+#'   switches to Nystrom RKHS approximation (default `4096L`).
+#' @param nystrom_rank Nystrom landmark rank (default `256L`).
+#' @returns An S3 object of class `"so_changepoint"` containing `changepoints`,
+#'   `segments` (1-based inclusive `[start, end]` matrix), `total_cost`,
+#'   `penalty_value`, `nobs`, and `n_dims`.
+#' @export
+so_pelt_detect <- function(
+  data,
+  cost = c("l2", "normal", "poisson", "linear_trend", "rbf_kernel", "rank"),
+  penalty = "bic",
+  min_size = 2L,
+  var_floor = 1e-6,
+  gamma = NULL,
+  clip_exponent = FALSE,
+  nystrom_threshold = 4096L,
+  nystrom_rank = 256L
+) {
+  cost <- match.arg(cost)
+  res <- rs_tsa_pelt_detect(
+    tsa_as_matrix_or_vec(data, "data"),
+    cost,
+    penalty,
+    as.integer(min_size)[1L],
+    as.double(var_floor)[1L],
+    isTRUE(clip_exponent),
+    as.integer(nystrom_threshold)[1L],
+    as.integer(nystrom_rank)[1L],
+    tsa_as_opt_double(gamma, "gamma")
+  )
+  class(res) <- "so_changepoint"
+  res
+}
+
+#' Binary Segmentation Changepoint Detection via StatOxide
+#'
+#' Max-heap greedy binary segmentation offline changepoint detection with
+#' optional maximum changepoint count `max_bkps`.
+#'
+#' @inheritParams so_pelt_detect
+#' @param max_bkps Optional positive integer cap on the number of detected
+#'   changepoints (`NULL` imposes no cap).
+#' @returns An S3 object of class `"so_changepoint"`.
+#' @export
+so_binseg_detect <- function(
+  data,
+  cost = c("l2", "normal", "poisson", "linear_trend", "rbf_kernel", "rank"),
+  penalty = "bic",
+  min_size = 2L,
+  max_bkps = NULL,
+  var_floor = 1e-6,
+  gamma = NULL,
+  clip_exponent = FALSE,
+  nystrom_threshold = 4096L,
+  nystrom_rank = 256L
+) {
+  cost <- match.arg(cost)
+  res <- rs_tsa_binseg_detect(
+    tsa_as_matrix_or_vec(data, "data"),
+    cost,
+    penalty,
+    as.integer(min_size)[1L],
+    as.double(var_floor)[1L],
+    isTRUE(clip_exponent),
+    as.integer(nystrom_threshold)[1L],
+    as.integer(nystrom_rank)[1L],
+    as_opt_int(max_bkps, "max_bkps"),
+    tsa_as_opt_double(gamma, "gamma")
+  )
+  class(res) <- "so_changepoint"
+  res
+}
+
+#' Nonparametric RBF Kernel Changepoint Detection via StatOxide
+#'
+#' Detects distributional changepoints using exact RBF Gram prefix sums (for
+#' `n <= nystrom_threshold`) or Nystrom RKHS features with exact PELT pruning.
+#'
+#' @param data Numeric vector or `T x D` matrix of observations.
+#' @param gamma Optional positive RBF bandwidth (`NULL` uses the median
+#'   heuristic).
+#' @param penalty Complexity penalty: `"bic"` (default), `"aic"`, `"mbic"`, or
+#'   a non-negative numeric scalar.
+#' @param min_size Positive integer minimum segment length (default `2L`).
+#' @param nystrom_threshold Exact-vs-Nystrom sample threshold (default `4096L`).
+#' @param nystrom_rank Nystrom landmark rank (default `256L`).
+#' @returns An S3 object of class `"so_changepoint"`.
+#' @export
+so_kernel_cpd_detect <- function(
+  data,
+  gamma = NULL,
+  penalty = "bic",
+  min_size = 2L,
+  nystrom_threshold = 4096L,
+  nystrom_rank = 256L
+) {
+  res <- rs_tsa_kernel_cpd_detect(
+    tsa_as_matrix_or_vec(data, "data"),
+    penalty,
+    as.integer(min_size)[1L],
+    as.integer(nystrom_threshold)[1L],
+    as.integer(nystrom_rank)[1L],
+    tsa_as_opt_double(gamma, "gamma")
+  )
+  class(res) <- "so_changepoint"
+  res
+}
+
+#' @export
+print.so_changepoint <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Changepoint Detection (n = %d, dims = %d, cost = %.4f, penalty = %.4f)\n",
+    x$nobs,
+    x$n_dims,
+    x$total_cost,
+    x$penalty_value
+  ))
+  if (length(x$changepoints) == 0L) {
+    cat("Detected changepoints: none\n")
+  } else {
+    cat("Detected changepoints:", paste(x$changepoints, collapse = ", "), "\n")
+  }
+  invisible(x)
+}
+
+#' Bayesian Online Changepoint Detection (BOCPD) via StatOxide
+#'
+#' Runs exact log-space Adams & MacKay (2007) Bayesian Online Changepoint
+#' Detection with Normal-Inverse-Gamma (`"normal"`) or Poisson-Gamma
+#' (`"poisson_gamma"`) conjugate predictive models. `detected_changepoints` are
+#' returned as 1-based R indices into `y`.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param model Conjugate model: `"normal"` (default) or `"poisson_gamma"`.
+#' @param hazard Constant hazard rate in `(0, 1)` (default `0.01`).
+#' @param prune_tol Run-length probability pruning threshold in `[0, 1)`
+#'   (default `1e-6`).
+#' @param cp_threshold Posterior changepoint probability threshold in `[0, 1]`
+#'   for flagging `detected_changepoints` (default `0.5`).
+#' @param mu0 Normal-Inverse-Gamma prior mean (default `0.0`).
+#' @param kappa0 Normal-Inverse-Gamma prior precision weight `> 0` (default
+#'   `1.0`).
+#' @param alpha0 Prior Gamma shape `> 0` (default `1.0`).
+#' @param beta0 Prior Gamma rate `> 0` (default `1.0`).
+#' @returns An S3 object of class `"so_bocpd"` with `map_run_lengths`,
+#'   `changepoint_probs`, `expected_run_lengths`, `detected_changepoints`
+#'   (1-based), and `log_evidence`.
+#' @export
+so_bocpd_detect <- function(
+  y,
+  model = c("normal", "poisson_gamma"),
+  hazard = 0.01,
+  prune_tol = 1e-6,
+  cp_threshold = 0.5,
+  mu0 = 0.0,
+  kappa0 = 1.0,
+  alpha0 = 1.0,
+  beta0 = 1.0
+) {
+  model <- match.arg(model)
+  res <- rs_tsa_bocpd_detect(
+    ensure_real_vec(as.numeric(y), "y"),
+    model,
+    as.double(hazard)[1L],
+    as.double(prune_tol)[1L],
+    as.double(cp_threshold)[1L],
+    as.double(mu0)[1L],
+    as.double(kappa0)[1L],
+    as.double(alpha0)[1L],
+    as.double(beta0)[1L]
+  )
+  class(res) <- "so_bocpd"
+  res
+}
+
+#' @export
+print.so_bocpd <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide BOCPD (n = %d, log_evidence = %.4f)\n",
+    length(x$map_run_lengths),
+    x$log_evidence
+  ))
+  if (length(x$detected_changepoints) == 0L) {
+    cat("Detected changepoints: none\n")
+  } else {
+    cat("Detected changepoints (1-based):", paste(x$detected_changepoints, collapse = ", "), "\n")
+  }
+  invisible(x)
+}
+
+# Hierarchical & Probabilistic Forecast Reconciliation -------------------------
+
+#' Hierarchical & Grouped Forecast Reconciliation via StatOxide
+#'
+#' Reconciles base forecasts to satisfy exact hierarchical/grouped coherence
+#' `Y_tilde = S %*% Y_bot_tilde` using Bottom-Up, Top-Down (`top_down_ahp`,
+#' `top_down_pha`, `top_down_forecast`), Minimum Trace (`mint_ols`,
+#' `mint_wls_struct`, `mint_wls_var`, `mint_shrink`), or Empirical Risk
+#' Minimization (`erm_closed`, `erm_reg`, `erm_reg_bu`).
+#'
+#' @param hierarchy Binary summing matrix `S` of shape `n_all x n_bot`.
+#' @param base_forecasts Numeric `n_all x H` matrix (or length-`n_all` vector)
+#'   of base forecasts.
+#' @param method Reconciliation method (default `"mint_shrink"`).
+#' @param residuals Optional `T x n_all` matrix of 1-step in-sample forecast
+#'   residuals (required for `"mint_wls_var"` and `"mint_shrink"`).
+#' @param actuals Optional `T x n_all` matrix of historical actuals (required
+#'   for `"top_down_ahp"`, `"top_down_pha"`, and ERM variants).
+#' @param base_in_sample Optional `T x n_all` matrix of in-sample base
+#'   forecasts (for ERM variants).
+#' @param erm_lambda Non-negative L1 penalty for `"erm_reg"` and `"erm_reg_bu"`
+#'   (default `0.0`).
+#' @returns An S3 object of class `"so_reconcile"` containing `reconciled`,
+#'   `bottom_forecasts`, `p_matrix`, `shrinkage_lambda`, `reconciled_cov`, and
+#'   `coherence_error`.
+#' @export
+so_reconcile_forecasts <- function(
+  hierarchy,
+  base_forecasts,
+  method = c(
+    "mint_shrink",
+    "bottom_up",
+    "top_down_ahp",
+    "top_down_pha",
+    "top_down_forecast",
+    "mint_ols",
+    "mint_wls_struct",
+    "mint_wls_var",
+    "erm_closed",
+    "erm_reg",
+    "erm_reg_bu"
+  ),
+  residuals = NULL,
+  actuals = NULL,
+  base_in_sample = NULL,
+  erm_lambda = 0.0
+) {
+  method <- match.arg(method)
+  res <- rs_tsa_reconcile_forecasts(
+    ensure_real_matrix(as.matrix(hierarchy), "hierarchy"),
+    tsa_as_matrix_or_vec(base_forecasts, "base_forecasts"),
+    method,
+    as.double(erm_lambda)[1L],
+    tsa_as_opt_matrix(residuals, "residuals"),
+    tsa_as_opt_matrix(actuals, "actuals"),
+    tsa_as_opt_matrix(base_in_sample, "base_in_sample")
+  )
+  class(res) <- "so_reconcile"
+  res
+}
+
+#' @export
+print.so_reconcile <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Forecast Reconciliation (%d series x %d horizons, coherence_error = %.3e)\n",
+    nrow(x$reconciled),
+    ncol(x$reconciled),
+    x$coherence_error
+  ))
+  invisible(x)
+}
+
+#' Probabilistic PERMBU Forecast Reconciliation via StatOxide
+#'
+#' Produces coherent joint predictive sample trajectories via the Taieb, Taylor
+#' & Hyndman (2017) PERMBU empirical rank-copula algorithm.
+#'
+#' @param hierarchy Binary summing matrix `S` of shape `n_all x n_bot`.
+#' @param marginal_samples Either a 3D numeric array of dim `(H, n_all, M)` or
+#'   a list of `H` numeric matrices each of shape `n_all x M`.
+#' @param residuals Numeric `T x n_all` matrix of in-sample residuals supplying
+#'   the empirical rank copula.
+#' @param seed Optional non-negative integer RNG seed for subsampling residuals
+#'   when `M != nrow(residuals)`.
+#' @returns An S3 object of class `"so_permbu"` containing `samples` (3D array
+#'   `H x n_all x M`), `mean` (`n_all x H` matrix), and `coherence_error`.
+#' @export
+so_reconcile_permbu <- function(hierarchy, marginal_samples, residuals, seed = NULL) {
+  res <- rs_tsa_reconcile_permbu(
+    ensure_real_matrix(as.matrix(hierarchy), "hierarchy"),
+    tsa_as_permbu_samples(marginal_samples, "marginal_samples"),
+    ensure_real_matrix(as.matrix(residuals), "residuals"),
+    as_opt_int(seed, "seed")
+  )
+  class(res) <- "so_permbu"
+  res
+}
+
+#' @export
+print.so_permbu <- function(x, ...) {
+  d <- dim(x$samples)
+  cat(sprintf(
+    "StatOxide PERMBU Reconciliation (%d horizons x %d series x %d draws, coherence_error = %.3e)\n",
+    d[1L],
+    d[2L],
+    d[3L],
+    x$coherence_error
+  ))
+  invisible(x)
+}
+
+# Macroeconometrics: MIDAS, ARDL-ECM, Politis-White, DM, CW, VaR/ES & DFM-MQ --
+
+#' Mixed Data Sampling (MIDAS) Regression via StatOxide
+#'
+#' Fits a Ghysels, Sinko & Valkanov (2007) MIDAS regression with Exponential
+#' Almon (`"exp_almon"`), Beta (`"beta"`), Zero-end Beta (`"beta_zero"`), or
+#' linear Almon polynomial (`"almon_poly"`) lag weights and Newey-West HAC
+#' standard errors.
+#'
+#' @param y Numeric vector of low-frequency target observations (length `T`).
+#' @param x_hf Numeric `T x K` matrix of high-frequency lagged regressors.
+#' @param z_lf Optional numeric `T x d` matrix (or vector) of low-frequency
+#'   exogenous regressors.
+#' @param weight Lag weight polynomial: `"exp_almon"` (default), `"beta"`,
+#'   `"beta_zero"`, or `"almon_poly"`.
+#' @param degree Non-negative integer polynomial degree for `"exp_almon"`
+#'   (`>= 1L`, default `2L`) or `"almon_poly"` (`>= 0L`).
+#' @param include_intercept Logical; include low-frequency intercept? Default
+#'   `TRUE`.
+#' @param hac_lags Optional non-negative integer Newey-West Bartlett lag
+#'   truncation (`NULL` selects automatically).
+#' @param max_iter Maximum Levenberg-Marquardt iterations (default `250L`).
+#' @returns An S3 object of class `"so_midas"` supporting `predict()`,
+#'   `coef()`, `vcov()`, `fitted()`, `residuals()`, `print()`, and `summary()`.
+#' @export
+so_midas <- function(
+  y,
+  x_hf,
+  z_lf = NULL,
+  weight = c("exp_almon", "beta", "beta_zero", "almon_poly"),
+  degree = 2L,
+  include_intercept = TRUE,
+  hac_lags = NULL,
+  max_iter = 250L
+) {
+  weight <- match.arg(weight)
+  handle <- MidasHandle$fit(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_matrix_or_vec(x_hf, "x_hf"),
+    weight,
+    as.integer(degree)[1L],
+    isTRUE(include_intercept),
+    as.integer(max_iter)[1L],
+    tsa_as_opt_matrix(z_lf, "z_lf"),
+    as_opt_int(hac_lags, "hac_lags")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_midas"
+  res
+}
+
+#' @export
+predict.so_midas <- function(object, newdata, z_lf = NULL, ...) {
+  object$.handle$predict(
+    tsa_as_matrix_or_vec(newdata, "newdata"),
+    tsa_as_opt_matrix(z_lf, "z_lf")
+  )
+}
+
+#' @export
+coef.so_midas <- function(object, ...) {
+  object$params
+}
+
+#' @export
+vcov.so_midas <- function(object, hac = TRUE, ...) {
+  if (isTRUE(hac)) object$hac_vcov else object$vcov
+}
+
+#' @export
+fitted.so_midas <- function(object, ...) {
+  object$fitted
+}
+
+#' @export
+residuals.so_midas <- function(object, ...) {
+  object$residuals
+}
+
+#' @export
+print.so_midas <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide MIDAS (%s, K = %d, n = %d, R2 = %.4f, converged = %s)\n",
+    x$weight,
+    x$k_lags,
+    x$nobs,
+    x$r_squared,
+    x$converged
+  ))
+  print(x$params, ...)
+  invisible(x)
+}
+
+#' @export
+summary.so_midas <- function(object, ...) {
+  tbl <- cbind(
+    Estimate = object$params,
+    `HAC Std. Error` = object$hac_std_errors,
+    `z value` = object$t_values,
+    `Pr(>|z|)` = object$p_values
+  )
+  cat(sprintf(
+    "StatOxide MIDAS Summary (%s, K = %d, n = %d)\nR2 = %.4f, Adj. R2 = %.4f, AIC = %.4f, BIC = %.4f\n\n",
+    object$weight,
+    object$k_lags,
+    object$nobs,
+    object$r_squared,
+    object$adj_r_squared,
+    object$aic,
+    object$bic
+  ))
+  print(tbl, ...)
+  invisible(tbl)
+}
+
+#' ARDL-ECM & Pesaran-Shin-Smith (2001) Bounds Test via StatOxide
+#'
+#' Estimates an Autoregressive Distributed Lag Error-Correction Model
+#' (`ARDL-ECM`) with automatic or fixed lag selection, Delta-method long-run
+#' multipliers, and exact Pesaran, Shin & Smith (2001) Cases I-V cointegration
+#' bounds F and t tests.
+#'
+#' @param y Numeric vector of dependent series observations.
+#' @param x Numeric vector or `T x k` matrix of exogenous regressor series.
+#' @param max_p Positive integer maximum AR lag order for automatic selection
+#'   (default `4L`).
+#' @param max_q Non-negative integer maximum distributed lag order for
+#'   automatic selection (default `4L`).
+#' @param p Optional fixed AR lag order `>= 1L`.
+#' @param q Optional fixed integer vector of distributed lag orders (length `k`,
+#'   or scalar replicated to `k`).
+#' @param case PSS deterministic specification: `"case_iii"` (default),
+#'   `"case_i"`, `"case_ii"`, `"case_iv"`, or `"case_v"`.
+#' @param criterion Information criterion for lag selection: `"bic"` (default),
+#'   `"aic"`, or `"aicc"`.
+#' @param mc_reps Non-negative integer Monte Carlo replications for finite-sample
+#'   bounds p-values (`0L` uses exact PSS 2001 asymptotic tables for `k <= 10`).
+#' @param mc_seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_ardl"` containing `p`, `q`, `case`,
+#'   `ect_coef`, `ect_se`, `long_run_coefs`, `long_run_se`, `long_run_vcov`,
+#'   `uecm_params`, `uecm_se`, `residuals`, `sigma2`, `r_squared`, `aic`,
+#'   `bic`, and `bounds_test`.
+#' @export
+so_ardl <- function(
+  y,
+  x,
+  max_p = 4L,
+  max_q = 4L,
+  p = NULL,
+  q = NULL,
+  case = c("case_iii", "case_i", "case_ii", "case_iv", "case_v"),
+  criterion = c("bic", "aic", "aicc"),
+  mc_reps = 0L,
+  mc_seed = 42L
+) {
+  case <- match.arg(case)
+  criterion <- match.arg(criterion)
+  x_mat <- tsa_as_matrix_or_vec(x, "x")
+  q_arg <- if (is.null(q)) {
+    NULL
+  } else {
+    qv <- ensure_int_vec(q, "q")
+    if (length(qv) == 1L && ncol(x_mat) > 1L) rep(qv, ncol(x_mat)) else qv
+  }
+  res <- rs_tsa_ardl(
+    ensure_real_vec(as.numeric(y), "y"),
+    x_mat,
+    as.integer(max_p)[1L],
+    as.integer(max_q)[1L],
+    case,
+    criterion,
+    as.integer(mc_reps)[1L],
+    as.integer(mc_seed)[1L],
+    as_opt_int(p, "p"),
+    q_arg
+  )
+  class(res) <- "so_ardl"
+  res
+}
+
+#' @export
+print.so_ardl <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide ARDL(%d; %s) [%s, n = %d]\nECT = %.4f (SE = %.4f), PSS Bounds F = %.4f\n",
+    x$p,
+    paste(x$q, collapse = ","),
+    x$case,
+    x$nobs,
+    x$ect_coef,
+    x$ect_se,
+    x$bounds_test$f_stat
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_ardl <- function(object, ...) {
+  print.so_ardl(object)
+  if (length(object$long_run_coefs) > 0L) {
+    cat("\nLong-run multipliers:\n")
+    lr <- cbind(Estimate = object$long_run_coefs, `Std. Error` = object$long_run_se)
+    print(lr, ...)
+  }
+  cat("\nPSS Bounds F critical values:\n")
+  print(object$bounds_test$f_crit, ...)
+  invisible(object)
+}
+
+#' Politis-White / Patton-Politis-White Optimal Block Length via StatOxide
+#'
+#' Automatically selects optimal stationary and circular block-bootstrap
+#' lengths using the Politis & White (2004) / Patton, Politis & White (2009)
+#' flat-top spectral bandwidth rule.
+#'
+#' @param y Numeric time series vector (length `>= 10`).
+#' @returns An S3 object of class `"so_politis_white"` containing
+#'   `stationary_block_length`, `circular_block_length`, `bandwidth_m`,
+#'   `spectral_g`, and `long_run_var_c0`.
+#' @export
+so_politis_white_block_length <- function(y) {
+  res <- rs_tsa_politis_white_block_length(ensure_real_vec(as.numeric(y), "y"))
+  class(res) <- "so_politis_white"
+  res
+}
+
+#' @export
+print.so_politis_white <- function(x, ...) {
+  cat(sprintf(
+    "Politis-White Optimal Block Length: stationary = %.3f, circular = %.3f (M = %d)\n",
+    x$stationary_block_length,
+    x$circular_block_length,
+    x$bandwidth_m
+  ))
+  invisible(x)
+}
+
+#' Diebold-Mariano Predictive Accuracy Test via StatOxide
+#'
+#' Runs the Diebold-Mariano (1995) forecast comparison test with optional
+#' Harvey-Leybourne-Newbold (1997) small-sample correction and Bartlett LRV
+#' fallback.
+#'
+#' @param e1 Numeric vector of forecast errors from model 1.
+#' @param e2 Numeric vector of forecast errors from model 2.
+#' @param horizon Positive integer forecast horizon `h` (default `1L`).
+#' @param loss Loss function: `"squared"` (default), `"absolute"`, or `"power"`.
+#' @param power Positive exponent `p` required when `loss = "power"`.
+#' @param hln_correction Logical; apply Harvey-Leybourne-Newbold small-sample
+#'   adjustment? Default `TRUE`.
+#' @param use_bartlett Logical; force Newey-West Bartlett LRV weights? Default
+#'   `FALSE`.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`,
+#'   or `"greater"`.
+#' @returns An S3 object of class `c("so_diebold_mariano_test", "so_htest")`.
+#' @export
+so_diebold_mariano_test <- function(
+  e1,
+  e2,
+  horizon = 1L,
+  loss = c("squared", "absolute", "power"),
+  power = NULL,
+  hln_correction = TRUE,
+  use_bartlett = FALSE,
+  alternative = c("two.sided", "less", "greater")
+) {
+  loss <- match.arg(loss)
+  alternative <- match.arg(alternative)
+  raw <- rs_tsa_diebold_mariano_test(
+    ensure_real_vec(as.numeric(e1), "e1"),
+    ensure_real_vec(as.numeric(e2), "e2"),
+    as.integer(horizon)[1L],
+    loss,
+    isTRUE(hln_correction),
+    isTRUE(use_bartlett),
+    alternative,
+    tsa_as_opt_double(power, "power")
+  )
+  structure(
+    list(
+      method = "Diebold-Mariano predictive accuracy test",
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      parameter = raw$df,
+      estimate = raw$mean_loss_diff,
+      mean_loss_diff = raw$mean_loss_diff,
+      lrv = raw$lrv,
+      df = raw$df,
+      used_bartlett_fallback = raw$used_bartlett_fallback,
+      hln_corrected = raw$hln_corrected,
+      alternative = alternative,
+      data.name = paste(deparse(substitute(e1)), "vs", deparse(substitute(e2)))
+    ),
+    class = c("so_diebold_mariano_test", "so_htest")
+  )
+}
+
+#' Clark-West (2007) Nested Forecast Comparison Test via StatOxide
+#'
+#' Runs the Clark & West (2007) MSPE-adjusted test comparing a parsimonious
+#' benchmark forecast `y_hat1` against a larger nested model `y_hat2`.
+#'
+#' @param y Numeric vector of realized outcomes.
+#' @param y_hat1 Numeric vector of benchmark (restricted) model forecasts.
+#' @param y_hat2 Numeric vector of nesting (unrestricted) model forecasts.
+#' @param horizon Positive integer forecast horizon `h` (default `1L`).
+#' @returns An S3 object of class `c("so_clark_west_test", "so_htest")`.
+#' @export
+so_clark_west_test <- function(y, y_hat1, y_hat2, horizon = 1L) {
+  raw <- rs_tsa_clark_west_test(
+    ensure_real_vec(as.numeric(y), "y"),
+    ensure_real_vec(as.numeric(y_hat1), "y_hat1"),
+    ensure_real_vec(as.numeric(y_hat2), "y_hat2"),
+    as.integer(horizon)[1L]
+  )
+  structure(
+    list(
+      method = "Clark-West MSPE-adjusted nested forecast test",
+      statistic = raw$statistic,
+      p.value = raw$p_value,
+      estimate = raw$mean_adj_diff,
+      mean_adj_diff = raw$mean_adj_diff,
+      lrv = raw$lrv,
+      nobs = raw$nobs,
+      alternative = "nesting model has strictly lower MSPE",
+      data.name = paste(deparse(substitute(y_hat1)), "vs", deparse(substitute(y_hat2)))
+    ),
+    class = c("so_clark_west_test", "so_htest")
+  )
+}
+
+#' Kupiec (1995) Proportion-of-Failures VaR Coverage Test via StatOxide
+#'
+#' Tests unconditional Value-at-Risk coverage using realized losses `losses`
+#' and positive VaR thresholds `var_forecasts` at nominal tail rate `alpha_tail`.
+#'
+#' @param losses Numeric vector of realized losses `L_t = -R_t`.
+#' @param var_forecasts Numeric vector of positive VaR thresholds.
+#' @param alpha_tail Nominal tail exceedance probability in `(0, 1)` (default
+#'   `0.05`).
+#' @returns An S3 object of class `c("so_var_kupiec_test", "so_htest")`.
+#' @export
+so_var_kupiec_test <- function(losses, var_forecasts, alpha_tail = 0.05) {
+  raw <- rs_tsa_var_kupiec_test(
+    ensure_real_vec(as.numeric(losses), "losses"),
+    ensure_real_vec(as.numeric(var_forecasts), "var_forecasts"),
+    as.double(alpha_tail)[1L]
+  )
+  structure(
+    list(
+      method = "Kupiec unconditional VaR coverage test",
+      statistic = raw$lr_uc,
+      p.value = raw$p_value,
+      parameter = 1,
+      estimate = raw$empirical_rate,
+      lr_uc = raw$lr_uc,
+      n_exceedances = raw$n_exceedances,
+      nobs = raw$nobs,
+      empirical_rate = raw$empirical_rate,
+      expected_rate = raw$expected_rate,
+      alternative = "exceedance rate differs from alpha_tail",
+      data.name = deparse(substitute(losses))
+    ),
+    class = c("so_var_kupiec_test", "so_htest")
+  )
+}
+
+#' Christoffersen (1998) Conditional VaR Coverage Test via StatOxide
+#'
+#' Jointly tests unconditional VaR coverage and first-order Markov independence
+#' of VaR exceedances.
+#'
+#' @param losses Numeric vector of realized losses `L_t = -R_t`.
+#' @param var_forecasts Numeric vector of positive VaR thresholds.
+#' @param alpha_tail Nominal tail exceedance probability in `(0, 1)` (default
+#'   `0.05`).
+#' @returns An S3 object of class `c("so_var_christoffersen_test", "so_htest")`
+#'   with `lr_uc`, `p_value_uc`, `lr_ind`, `p_value_ind`, `lr_cc`,
+#'   `p_value_cc`, `n_exceedances`, `nobs`, and `transitions`.
+#' @export
+so_var_christoffersen_test <- function(losses, var_forecasts, alpha_tail = 0.05) {
+  raw <- rs_tsa_var_christoffersen_test(
+    ensure_real_vec(as.numeric(losses), "losses"),
+    ensure_real_vec(as.numeric(var_forecasts), "var_forecasts"),
+    as.double(alpha_tail)[1L]
+  )
+  structure(
+    list(
+      method = "Christoffersen conditional VaR coverage test",
+      statistic = raw$lr_cc,
+      p.value = raw$p_value_cc,
+      parameter = 2,
+      lr_uc = raw$lr_uc,
+      p_value_uc = raw$p_value_uc,
+      lr_ind = raw$lr_ind,
+      p_value_ind = raw$p_value_ind,
+      lr_cc = raw$lr_cc,
+      p_value_cc = raw$p_value_cc,
+      n_exceedances = raw$n_exceedances,
+      nobs = raw$nobs,
+      transitions = raw$transitions,
+      alternative = "mis-specified coverage or clustered exceedances",
+      data.name = deparse(substitute(losses))
+    ),
+    class = c("so_var_christoffersen_test", "so_htest")
+  )
+}
+
+#' McNeil & Frey (2000) Expected Shortfall Backtest via StatOxide
+#'
+#' Tests whether standardized exceedance residuals `(L_t - ES_t) / sigma_t`
+#' conditional on VaR exceedances have zero mean against one-sided risk
+#' underestimation, with Student-t and optional recentered bootstrap p-values.
+#'
+#' @param losses Numeric vector of realized losses `L_t = -R_t`.
+#' @param var_forecasts Numeric vector of positive VaR thresholds.
+#' @param es_forecasts Numeric vector of Expected Shortfall forecasts.
+#' @param scales Optional positive volatility scale vector `sigma_t`.
+#' @param n_boot Non-negative integer bootstrap replications (`0L` disables
+#'   bootstrap p-value, default `0L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_es_mcneil_frey_test", "so_htest")`.
+#' @export
+so_es_mcneil_frey_test <- function(
+  losses,
+  var_forecasts,
+  es_forecasts,
+  scales = NULL,
+  n_boot = 0L,
+  seed = 42L
+) {
+  sc <- if (is.null(scales)) NULL else ensure_real_vec(as.numeric(scales), "scales")
+  raw <- rs_tsa_es_mcneil_frey_test(
+    ensure_real_vec(as.numeric(losses), "losses"),
+    ensure_real_vec(as.numeric(var_forecasts), "var_forecasts"),
+    ensure_real_vec(as.numeric(es_forecasts), "es_forecasts"),
+    as.integer(n_boot)[1L],
+    as.integer(seed)[1L],
+    sc
+  )
+  structure(
+    list(
+      method = "McNeil-Frey Expected Shortfall backtest",
+      statistic = raw$statistic,
+      p.value = raw$p_value_t,
+      parameter = raw$n_exceedances - 1L,
+      estimate = raw$mean_exceedance_resid,
+      p_value_t = raw$p_value_t,
+      p_value_boot = raw$p_value_boot,
+      mean_exceedance_resid = raw$mean_exceedance_resid,
+      n_exceedances = raw$n_exceedances,
+      alternative = "risk underestimation (mean exceedance residual > 0)",
+      data.name = deparse(substitute(losses))
+    ),
+    class = c("so_es_mcneil_frey_test", "so_htest")
+  )
+}
+
+#' Acerbi & Szekely (2014) Z1/Z2 Expected Shortfall Backtest via StatOxide
+#'
+#' Computes the Acerbi & Szekely (2014) `Z1` and `Z2` Expected Shortfall test
+#' statistics with optional simulation-based left-tail p-values when
+#' `sim_losses` (`B x T` matrix) is supplied.
+#'
+#' @param losses Numeric vector of realized losses `L_t = -R_t`.
+#' @param var_forecasts Numeric vector of positive VaR thresholds.
+#' @param es_forecasts Numeric vector of strictly positive ES forecasts.
+#' @param alpha_tail Nominal tail probability in `(0, 1)` (default `0.05`).
+#' @param sim_losses Optional `B x T` numeric matrix of simulated null loss
+#'   trajectories.
+#' @returns An S3 object of class `"so_es_acerbi_szekely_test"` containing
+#'   `z1`, `p_value_z1`, `z2`, `p_value_z2`, `n_exceedances`, and `nobs`.
+#' @export
+so_es_acerbi_szekely_test <- function(
+  losses,
+  var_forecasts,
+  es_forecasts,
+  alpha_tail = 0.05,
+  sim_losses = NULL
+) {
+  res <- rs_tsa_es_acerbi_szekely_test(
+    ensure_real_vec(as.numeric(losses), "losses"),
+    ensure_real_vec(as.numeric(var_forecasts), "var_forecasts"),
+    ensure_real_vec(as.numeric(es_forecasts), "es_forecasts"),
+    as.double(alpha_tail)[1L],
+    tsa_as_opt_matrix(sim_losses, "sim_losses")
+  )
+  class(res) <- "so_es_acerbi_szekely_test"
+  res
+}
+
+#' @export
+print.so_es_acerbi_szekely_test <- function(x, ...) {
+  z1_str <- if (is.null(x$z1)) "NULL" else sprintf("%.4f", x$z1)
+  cat(sprintf(
+    "Acerbi-Szekely Expected Shortfall Test (n = %d, exceedances = %d)\nZ1 = %s, Z2 = %.4f\n",
+    x$nobs,
+    x$n_exceedances,
+    z1_str,
+    x$z2
+  ))
+  if (!is.null(x$p_value_z2)) {
+    p1_str <- if (is.null(x$p_value_z1)) "NULL" else sprintf("%.4g", x$p_value_z1)
+    cat(sprintf("Simulation p-values: p(Z1) = %s, p(Z2) = %.4g\n", p1_str, x$p_value_z2))
+  }
+  invisible(x)
+}
+
+#' Mixed-Frequency Monthly/Quarterly Dynamic Factor Model via StatOxide
+#'
+#' Estimates a Mariano-Murasawa (2003) / Banbura-Modugno (2014) mixed-frequency
+#' dynamic factor model via EM-Kalman smoothing with arbitrary ragged-edge `NA`
+#' missingness. The first `n_monthly` columns of `y` are monthly indicators and
+#' the last `n_quarterly` columns are quarterly flow indicators (observed at
+#' quarter-end months, `NA` elsewhere).
+#'
+#' @param y Numeric `T x (n_monthly + n_quarterly)` matrix allowing `NA` for
+#'   missing / ragged-edge observations.
+#' @param n_factors Positive integer number of latent monthly factors (default
+#'   `1L`).
+#' @param factor_order Positive integer factor VAR(p) lag order (default `1L`).
+#' @param n_monthly Optional non-negative integer count of monthly columns
+#'   (`NULL` infers `ncol(y) - n_quarterly`).
+#' @param n_quarterly Non-negative integer count of quarterly columns (default
+#'   `0L`).
+#' @param max_iter Maximum EM iterations (default `200L`).
+#' @param tol Relative log-likelihood convergence tolerance (default `1e-5`).
+#' @returns An S3 object of class `"so_dfm_mq"` supporting [so_forecast()],
+#'   `predict()`, `print()`, and `summary()`.
+#' @export
+so_dfm_mq <- function(
+  y,
+  n_factors = 1L,
+  factor_order = 1L,
+  n_monthly = NULL,
+  n_quarterly = 0L,
+  max_iter = 200L,
+  tol = 1e-5
+) {
+  handle <- DfmMqHandle$fit(
+    ensure_real_matrix(as.matrix(y), "y"),
+    as.integer(n_factors)[1L],
+    as.integer(factor_order)[1L],
+    as.integer(n_quarterly)[1L],
+    as.integer(max_iter)[1L],
+    as.double(tol)[1L],
+    as_opt_int(n_monthly, "n_monthly")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_dfm_mq"
+  res
+}
+
+#' @export
+predict.so_dfm_mq <- function(object, h = 1L, ...) {
+  so_forecast(object, h = h)
+}
+
+#' @export
+print.so_dfm_mq <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide DFM-MQ (%d monthly, %d quarterly, %d factor(s), logLik = %.4f, converged = %s)\n",
+    nrow(x$loadings_monthly),
+    nrow(x$loadings_quarterly),
+    ncol(x$smoothed_factors),
+    x$log_likelihood,
+    x$converged
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_dfm_mq <- function(object, ...) {
+  print.so_dfm_mq(object)
+  cat(sprintf("AIC = %.4f, BIC = %.4f, iterations = %d\n", object$aic, object$bic, object$iterations))
+  invisible(object)
+}
+
+# Hidden Markov Models (HmmModel) ---------------------------------------------
+
+#' Hidden Markov Model Estimation via StatOxide
+#'
+#' Fits a single- or multi-sequence multivariate Hidden Markov Model with
+#' `"gaussian_diag"`, `"gaussian_full"`, `"discrete"`, or `"poisson"` emissions
+#' via parallel multi-start Baum-Welch EM. Decoded hidden states are 1-based
+#' (`1..n_states`); discrete emission symbols are 0-based (`0..(n_symbols - 1)`).
+#'
+#' @param x Numeric vector, `T x D` matrix, or list of sequences.
+#' @param n_states Positive integer number of hidden Markov states (default
+#'   `2L`).
+#' @param emission Emission family: `"gaussian_diag"` (default),
+#'   `"gaussian_full"`, `"discrete"`, or `"poisson"`.
+#' @param n_symbols Optional positive integer number of discrete symbols for
+#'   `emission = "discrete"` (`NULL` infers from data).
+#' @param lengths Optional integer vector of sequence lengths when `x` is a
+#'   single concatenated matrix.
+#' @param max_iter Maximum Baum-Welch EM iterations per restart (default
+#'   `200L`).
+#' @param tol Convergence tolerance on MAP log-likelihood (default `1e-6`).
+#' @param n_init Number of parallel multi-start initializations (default `5L`).
+#' @param init_method Initialization strategy: `"kmeans"` (default),
+#'   `"quantile"`, or `"random"`.
+#' @param cov_reg Positive covariance eigenvalue / variance floor (default
+#'   `1e-6`).
+#' @param dirichlet_prior Non-negative symmetric Dirichlet pseudo-count
+#'   (default `0.0` for MLE).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_hmm"` supporting `predict()`,
+#'   [so_hmm_score()], [so_hmm_viterbi()], [so_hmm_posterior()],
+#'   [so_hmm_sample()], `print()`, and `summary()`.
+#' @export
+so_hmm <- function(
+  x,
+  n_states = 2L,
+  emission = c("gaussian_diag", "gaussian_full", "discrete", "poisson"),
+  n_symbols = NULL,
+  lengths = NULL,
+  max_iter = 200L,
+  tol = 1e-6,
+  n_init = 5L,
+  init_method = c("kmeans", "quantile", "random"),
+  cov_reg = 1e-6,
+  dirichlet_prior = 0.0,
+  seed = 42L
+) {
+  emission <- match.arg(emission)
+  init_method <- match.arg(init_method)
+  x_in <- if (!is.null(lengths)) tsa_as_matrix_or_vec(x, "x") else tsa_as_hmm_input(x, "x")
+  len_arg <- if (is.null(lengths)) NULL else ensure_int_vec(lengths, "lengths")
+  handle <- HmmHandle$fit(
+    x_in,
+    as.integer(n_states)[1L],
+    emission,
+    as.integer(max_iter)[1L],
+    as.double(tol)[1L],
+    as.integer(n_init)[1L],
+    init_method,
+    as.double(cov_reg)[1L],
+    as.double(dirichlet_prior)[1L],
+    as.integer(seed)[1L],
+    as_opt_int(n_symbols, "n_symbols"),
+    len_arg
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_hmm"
+  res
+}
+
+#' Exact Marginal Log-Likelihood of a Fitted HMM via StatOxide
+#'
+#' @param object A fitted `so_hmm` model.
+#' @param x Numeric vector, `T x D` matrix, or list of sequences.
+#' @param lengths Optional integer vector of sequence lengths when `x` is a
+#'   concatenated matrix.
+#' @returns Numeric scalar exact marginal log-likelihood.
+#' @export
+so_hmm_score <- function(object, x, lengths = NULL) {
+  if (!inherits(object, "so_hmm")) {
+    stop("`object` must be a fitted `so_hmm` model.", call. = FALSE)
+  }
+  x_in <- if (!is.null(lengths)) tsa_as_matrix_or_vec(x, "x") else tsa_as_hmm_input(x, "x")
+  len_arg <- if (is.null(lengths)) NULL else ensure_int_vec(lengths, "lengths")
+  object$.handle$score(x_in, len_arg)
+}
+
+#' Viterbi Decoding for a Fitted HMM via StatOxide
+#'
+#' @param object A fitted `so_hmm` model.
+#' @param x Numeric vector or `T x D` observation matrix.
+#' @returns Integer vector of 1-based most likely hidden states (`1..n_states`).
+#' @export
+so_hmm_viterbi <- function(object, x) {
+  if (!inherits(object, "so_hmm")) {
+    stop("`object` must be a fitted `so_hmm` model.", call. = FALSE)
+  }
+  object$.handle$predict(tsa_as_matrix_or_vec(x, "x"))
+}
+
+#' Smoothed State Posterior Probabilities for a Fitted HMM via StatOxide
+#'
+#' @param object A fitted `so_hmm` model.
+#' @param x Numeric vector or `T x D` observation matrix.
+#' @returns Numeric `T x n_states` matrix of smoothed posterior probabilities.
+#' @export
+so_hmm_posterior <- function(object, x) {
+  if (!inherits(object, "so_hmm")) {
+    stop("`object` must be a fitted `so_hmm` model.", call. = FALSE)
+  }
+  object$.handle$predict_proba(tsa_as_matrix_or_vec(x, "x"))
+}
+
+#' Simulate Synthetic Observations and Hidden States from a Fitted HMM
+#'
+#' @param object A fitted `so_hmm` model.
+#' @param n_steps Positive integer sequence length to simulate.
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns A named list with `observations` (`n_steps x D` matrix) and
+#'   `states` (1-based integer vector).
+#' @export
+so_hmm_sample <- function(object, n_steps, seed = 42L) {
+  if (!inherits(object, "so_hmm")) {
+    stop("`object` must be a fitted `so_hmm` model.", call. = FALSE)
+  }
+  object$.handle$sample(as.integer(n_steps)[1L], as.integer(seed)[1L])
+}
+
+#' @export
+predict.so_hmm <- function(object, newdata, type = c("states", "proba"), ...) {
+  type <- match.arg(type)
+  if (identical(type, "states")) {
+    so_hmm_viterbi(object, newdata)
+  } else {
+    so_hmm_posterior(object, newdata)
+  }
+}
+
+#' @export
+print.so_hmm <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide HMM (%d states, emission = '%s', n = %d, logLik = %.4f, converged = %s)\n",
+    x$n_states,
+    x$emission,
+    x$nobs,
+    x$log_likelihood,
+    x$converged
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_hmm <- function(object, ...) {
+  print.so_hmm(object)
+  cat(sprintf("AIC = %.4f, BIC = %.4f, iterations = %d\n", object$aic, object$bic, object$n_iter))
+  cat("\nInitial state probabilities:\n")
+  print(object$start_prob, ...)
+  cat("\nTransition matrix:\n")
+  print(object$trans_mat, ...)
+  invisible(object)
+}
+
+# Hawkes Self-Exciting Point Processes (HawkesProcess) ------------------------
+
+#' Univariate & Multivariate Exponential Hawkes Process via StatOxide
+#'
+#' Estimates a univariate or `D`-variate exponential / sum-of-exponentials
+#' Hawkes self-exciting point process via box-constrained L-BFGS-B with exact
+#' recursive log-likelihood and analytic gradient. Event dimension indices
+#' `dims` use 1-based R indexing (`1..n_dims`).
+#'
+#' @param times Strictly increasing non-negative numeric vector of event
+#'   timestamps.
+#' @param dims Optional integer vector of 1-based event dimensions (`1..n_dims`);
+#'   omit for univariate (`D = 1`) processes.
+#' @param n_dims Optional positive integer total event dimensions (`NULL` infers
+#'   from `dims` or defaults to `1L`).
+#' @param t_end Optional positive observation horizon `T >= max(times)`.
+#' @param decay Decay kernel mode: `"estimated"` (default) or `"fixed"`.
+#' @param n_exp Positive integer number of exponential kernel components when
+#'   `decay = "estimated"` (default `1L`).
+#' @param fixed_beta Optional positive numeric vector of fixed decay rates when
+#'   `decay = "fixed"`.
+#' @param max_iter Maximum L-BFGS-B iterations per restart (default `500L`).
+#' @param tol Projected-gradient KKT convergence tolerance (default `1e-8`).
+#' @param n_restarts Positive integer number of multi-start initializations
+#'   (default `3L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_hawkes"` supporting
+#'   [so_hawkes_intensity()], [so_hawkes_gof()], [so_hawkes_compensator()],
+#'   [so_hawkes_loglik()], [so_hawkes_simulate()], `print()`, and `summary()`.
+#' @export
+so_hawkes <- function(
+  times,
+  dims = NULL,
+  n_dims = NULL,
+  t_end = NULL,
+  decay = c("estimated", "fixed"),
+  n_exp = 1L,
+  fixed_beta = NULL,
+  max_iter = 500L,
+  tol = 1e-8,
+  n_restarts = 3L,
+  seed = 42L
+) {
+  decay <- match.arg(decay)
+  dims_arg <- if (is.null(dims)) NULL else ensure_int_vec(dims, "dims")
+  fb_arg <- if (is.null(fixed_beta)) NULL else ensure_real_vec(as.numeric(fixed_beta), "fixed_beta")
+  handle <- HawkesHandle$fit(
+    ensure_real_vec(as.numeric(times), "times"),
+    decay,
+    as.integer(n_exp)[1L],
+    as.integer(max_iter)[1L],
+    as.double(tol)[1L],
+    as.integer(n_restarts)[1L],
+    as.integer(seed)[1L],
+    dims_arg,
+    as_opt_int(n_dims, "n_dims"),
+    tsa_as_opt_double(t_end, "t_end"),
+    fb_arg
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_hawkes"
+  res
+}
+
+#' Conditional Intensity Evaluation for a Fitted Hawkes Process
+#'
+#' @param object A fitted `so_hawkes` model.
+#' @param query_times Numeric vector of query timestamps `>= 0`.
+#' @param history_times Strictly increasing numeric vector of observed event
+#'   timestamps.
+#' @param history_dims Optional 1-based integer vector of event dimensions.
+#' @returns Numeric `length(query_times) x n_dims` matrix of conditional
+#'   intensities.
+#' @export
+so_hawkes_intensity <- function(object, query_times, history_times, history_dims = NULL) {
+  if (!inherits(object, "so_hawkes")) {
+    stop("`object` must be a fitted `so_hawkes` model.", call. = FALSE)
+  }
+  hd <- if (is.null(history_dims)) NULL else ensure_int_vec(history_dims, "history_dims")
+  object$.handle$intensity_at(
+    ensure_real_vec(as.numeric(query_times), "query_times"),
+    ensure_real_vec(as.numeric(history_times), "history_times"),
+    hd
+  )
+}
+
+#' Ogata (1988) Time-Rescaling Goodness-of-Fit Diagnostics for Hawkes Processes
+#'
+#' @param object A fitted `so_hawkes` model.
+#' @param times Strictly increasing numeric vector of event timestamps.
+#' @param dims Optional 1-based integer vector of event dimensions.
+#' @returns A named list with `pooled` (`so_htest`), `per_dim` (list of
+#'   `so_htest` objects), and `rescaled_interarrivals` (list of numeric vectors).
+#' @export
+so_hawkes_gof <- function(object, times, dims = NULL) {
+  if (!inherits(object, "so_hawkes")) {
+    stop("`object` must be a fitted `so_hawkes` model.", call. = FALSE)
+  }
+  d_arg <- if (is.null(dims)) NULL else ensure_int_vec(dims, "dims")
+  raw <- object$.handle$ks_goodness_of_fit(
+    ensure_real_vec(as.numeric(times), "times"),
+    d_arg
+  )
+  raw$pooled <- new_so_htest(raw$pooled, extra_class = "so_hawkes_ks")
+  raw$per_dim <- lapply(raw$per_dim, function(ht) new_so_htest(ht, extra_class = "so_hawkes_ks"))
+  raw
+}
+
+#' Exact Compensator Inter-Arrival Increments for a Fitted Hawkes Process
+#'
+#' @param object A fitted `so_hawkes` model.
+#' @param times Strictly increasing numeric vector of event timestamps.
+#' @param dims Optional 1-based integer vector of event dimensions.
+#' @returns A list of length `n_dims` containing rescaled inter-arrival vectors.
+#' @export
+so_hawkes_compensator <- function(object, times, dims = NULL) {
+  if (!inherits(object, "so_hawkes")) {
+    stop("`object` must be a fitted `so_hawkes` model.", call. = FALSE)
+  }
+  d_arg <- if (is.null(dims)) NULL else ensure_int_vec(dims, "dims")
+  object$.handle$compensator(ensure_real_vec(as.numeric(times), "times"), d_arg)
+}
+
+#' Evaluate Log-Likelihood on New Events for a Fitted Hawkes Process
+#'
+#' @param object A fitted `so_hawkes` model.
+#' @param times Strictly increasing numeric vector of event timestamps.
+#' @param dims Optional 1-based integer vector of event dimensions.
+#' @param t_end Optional positive horizon `T >= max(times)`.
+#' @returns Numeric scalar log-likelihood.
+#' @export
+so_hawkes_loglik <- function(object, times, dims = NULL, t_end = NULL) {
+  if (!inherits(object, "so_hawkes")) {
+    stop("`object` must be a fitted `so_hawkes` model.", call. = FALSE)
+  }
+  d_arg <- if (is.null(dims)) NULL else ensure_int_vec(dims, "dims")
+  object$.handle$log_likelihood_at(
+    ensure_real_vec(as.numeric(times), "times"),
+    d_arg,
+    tsa_as_opt_double(t_end, "t_end")
+  )
+}
+
+#' Simulate an Exponential Hawkes Process via Ogata Thinning
+#'
+#' Simulates either from a fitted `so_hawkes` object (pass it as the first
+#' argument `baseline`) or directly from explicit `(baseline, alpha, beta)`
+#' parameters. Returned `dims` use 1-based R indexing (`1..n_dims`).
+#'
+#' @param baseline Either a fitted `so_hawkes` object or a positive numeric
+#'   vector of baseline intensities `mu` (length `D`).
+#' @param alpha Excitation parameter(s): scalar (for `D=1, M=1`), `D x D`
+#'   matrix (`M=1`), 3D `M x D x D` array, or list of `M` `D x D` matrices
+#'   (ignored when `baseline` is an `so_hawkes` object).
+#' @param beta Positive numeric vector of `M` decay rates (ignored when
+#'   `baseline` is an `so_hawkes` object).
+#' @param t_end Positive simulation horizon `T` (default `10.0`).
+#' @param max_events Positive integer cap on simulated event count (default
+#'   `100000L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns A named list with `times`, `dims` (1-based), `t_end`, and
+#'   `truncated`.
+#' @export
+so_hawkes_simulate <- function(
+  baseline,
+  alpha = NULL,
+  beta = NULL,
+  t_end = 10.0,
+  max_events = 100000L,
+  seed = 42L
+) {
+  if (inherits(baseline, "so_hawkes")) {
+    return(baseline$.handle$simulate(
+      as.double(t_end)[1L],
+      as.integer(max_events)[1L],
+      as.integer(seed)[1L]
+    ))
+  }
+  if (is.null(alpha) || is.null(beta)) {
+    stop("`alpha` and `beta` are required when `baseline` is numeric.", call. = FALSE)
+  }
+  rs_tsa_hawkes_simulate(
+    ensure_real_vec(as.numeric(baseline), "baseline"),
+    tsa_as_hawkes_alpha(alpha, "alpha"),
+    ensure_real_vec(as.numeric(beta), "beta"),
+    as.double(t_end)[1L],
+    as.integer(max_events)[1L],
+    as.integer(seed)[1L]
+  )
+}
+
+#' Exact Recursive Hawkes Log-Likelihood and Analytic Gradient via StatOxide
+#'
+#' @param times Strictly increasing numeric vector of event timestamps.
+#' @param t_end Positive observation horizon `T >= max(times)`.
+#' @param baseline Positive numeric baseline intensity vector (length `D`).
+#' @param alpha Excitation scalar, `D x D` matrix, `M x D x D` array, or list
+#'   of `M` matrices.
+#' @param beta Positive numeric vector of `M` decay rates.
+#' @param dims Optional 1-based integer vector of event dimensions.
+#' @returns A named list with `log_likelihood`, `grad_baseline`, `grad_alpha`,
+#'   and `grad_beta`.
+#' @export
+so_hawkes_loglik_grad <- function(times, t_end, baseline, alpha, beta, dims = NULL) {
+  d_arg <- if (is.null(dims)) NULL else ensure_int_vec(dims, "dims")
+  rs_tsa_hawkes_loglik_grad(
+    ensure_real_vec(as.numeric(times), "times"),
+    as.double(t_end)[1L],
+    ensure_real_vec(as.numeric(baseline), "baseline"),
+    tsa_as_hawkes_alpha(alpha, "alpha"),
+    ensure_real_vec(as.numeric(beta), "beta"),
+    d_arg
+  )
+}
+
+#' @export
+print.so_hawkes <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Hawkes Process (dims = %d, n_exp = %d, events = %d, branching_ratio = %.4f, stable = %s, logLik = %.4f)\n",
+    x$n_dims,
+    x$n_exp,
+    x$n_events,
+    x$branching_ratio,
+    x$is_stable,
+    x$log_likelihood
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_hawkes <- function(object, ...) {
+  print.so_hawkes(object)
+  cat(sprintf(
+    "AIC = %.4f, BIC = %.4f, converged = %s (iterations = %d, grad_norm = %.3e)\n",
+    object$aic,
+    object$bic,
+    object$converged,
+    object$iterations,
+    object$grad_norm
+  ))
+  cat("\nBaseline intensities:\n")
+  print(object$baseline, ...)
+  cat("\nDecay rates (beta):\n")
+  print(object$beta, ...)
+  invisible(object)
+}
+
+# Intermittent Demand, AutoCes, TBATS, Seasonal Naive & Batch ForecastRunner --
+
+#' Seasonal Naive Forecasting Baseline via StatOxide
+#'
+#' Produces `h`-step-ahead seasonal naive forecasts
+#' `y_{T+h|T} = y_{T + ((h-1) mod period) - period}` with exact seasonal
+#' random-walk prediction intervals.
+#'
+#' @param y Numeric univariate time series vector (length `> period`).
+#' @param period Positive integer seasonal period (default `1L`).
+#' @param h Positive integer forecast horizon (default `1L`).
+#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_forecast"`.
+#' @export
+so_seasonal_naive_forecast <- function(y, period = 1L, h = 1L, level = 0.95) {
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_seasonal_naive_forecast(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(period)[1L],
+    as.integer(h)[1L],
+    alpha
+  )
+  class(res) <- "so_forecast"
+  res
+}
+
+#' Classical Croston (1972) Intermittent Demand Forecaster via StatOxide
+#'
+#' @param y Non-negative numeric intermittent demand vector.
+#' @param alpha Optional smoothing parameter in `(0, 1)` (`NULL` defaults to
+#'   `0.1`).
+#' @returns An S3 object of class `c("so_croston_classic", "so_intermittent")`
+#'   supporting [so_forecast()], `predict()`, `print()`, and `summary()`.
+#' @export
+so_croston_classic <- function(y, alpha = NULL) {
+  handle <- IntermittentHandle$fit_croston_classic(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_opt_double(alpha, "alpha")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- c("so_croston_classic", "so_intermittent")
+  res
+}
+
+#' Syntetos-Boylan Approximation (SBA) Intermittent Demand Forecaster
+#'
+#' @param y Non-negative numeric intermittent demand vector.
+#' @param alpha Optional smoothing parameter in `(0, 1)` (`NULL` defaults to
+#'   `0.1`).
+#' @returns An S3 object of class `c("so_croston_sba", "so_intermittent")`
+#'   supporting [so_forecast()], `predict()`, `print()`, and `summary()`.
+#' @export
+so_croston_sba <- function(y, alpha = NULL) {
+  handle <- IntermittentHandle$fit_croston_sba(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_opt_double(alpha, "alpha")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- c("so_croston_sba", "so_intermittent")
+  res
+}
+
+#' Teunter-Syntetos-Babai (TSB) Intermittent Demand Forecaster via StatOxide
+#'
+#' @param y Non-negative numeric intermittent demand vector.
+#' @param alpha_d Optional demand-size smoothing parameter in `(0, 1)` (`NULL`
+#'   defaults to `0.1`).
+#' @param alpha_p Optional demand-probability smoothing parameter in `(0, 1)`
+#'   (`NULL` defaults to `0.1`).
+#' @returns An S3 object of class `c("so_tsb", "so_intermittent")` supporting
+#'   [so_forecast()], `predict()`, `print()`, and `summary()`.
+#' @export
+so_tsb <- function(y, alpha_d = NULL, alpha_p = NULL) {
+  handle <- IntermittentHandle$fit_tsb(
+    ensure_real_vec(as.numeric(y), "y"),
+    tsa_as_opt_double(alpha_d, "alpha_d"),
+    tsa_as_opt_double(alpha_p, "alpha_p")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- c("so_tsb", "so_intermittent")
+  res
+}
+
+#' ADIDA Intermittent Demand Forecaster via StatOxide
+#'
+#' @param y Non-negative numeric intermittent demand vector.
+#' @returns An S3 object of class `c("so_adida", "so_intermittent")` supporting
+#'   [so_forecast()], `predict()`, `print()`, and `summary()`.
+#' @export
+so_adida <- function(y) {
+  handle <- IntermittentHandle$fit_adida(ensure_real_vec(as.numeric(y), "y"))
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- c("so_adida", "so_intermittent")
+  res
+}
+
+#' IMAPA Intermittent Demand Forecaster via StatOxide
+#'
+#' @param y Non-negative numeric intermittent demand vector.
+#' @returns An S3 object of class `c("so_imapa", "so_intermittent")` supporting
+#'   [so_forecast()], `predict()`, `print()`, and `summary()`.
+#' @export
+so_imapa <- function(y) {
+  handle <- IntermittentHandle$fit_imapa(ensure_real_vec(as.numeric(y), "y"))
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- c("so_imapa", "so_intermittent")
+  res
+}
+
+#' @export
+predict.so_intermittent <- function(object, h = 1L, level = 0.95, ...) {
+  so_forecast(object, h = h, level = level)
+}
+
+#' @export
+print.so_intermittent <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide %s (n = %d, nonzero = %d, point_forecast = %.4f, sigma = %.4f)\n",
+    x$model_name,
+    x$nobs,
+    x$n_nonzero,
+    x$point_forecast,
+    x$sigma
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_intermittent <- function(object, ...) {
+  print.so_intermittent(object)
+  cat(sprintf(
+    "alpha_demand = %.4f, alpha_interval = %s, aggregation_level = %s\n",
+    object$alpha_demand,
+    if (is.null(object$alpha_interval)) "NULL" else sprintf("%.4f", object$alpha_interval),
+    if (is.null(object$aggregation_level)) "NULL" else as.character(object$aggregation_level)
+  ))
+  invisible(object)
+}
+
+#' Automatic Complex Exponential Smoothing (AutoCES) via StatOxide
+#'
+#' Fits Svetunkov, Kourentzes & Ord (2022) Complex Exponential Smoothing with
+#' automatic AICc seasonality selection (`"none"`, `"simple"`, `"partial"`,
+#' `"full"`).
+#'
+#' @param y Numeric univariate time series vector.
+#' @param period Positive integer seasonal period (`1L` restricts to
+#'   non-seasonal, default `1L`).
+#' @param seasonality Optional fixed seasonality: `"none"`, `"simple"`,
+#'   `"partial"`, or `"full"` (`NULL` selects automatically by AICc).
+#' @param max_iter Maximum optimizer iterations per candidate (default `200L`).
+#' @returns An S3 object of class `"so_auto_ces"` supporting [so_forecast()],
+#'   `predict()`, `print()`, and `summary()`.
+#' @export
+so_auto_ces <- function(y, period = 1L, seasonality = NULL, max_iter = 200L) {
+  seas <- if (is.null(seasonality)) {
+    NULL
+  } else {
+    match.arg(seasonality, c("none", "simple", "partial", "full"))
+  }
+  handle <- AutoCesHandle$fit(
+    ensure_real_vec(as.numeric(y), "y"),
+    as.integer(period)[1L],
+    as.integer(max_iter)[1L],
+    seas
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_auto_ces"
+  res
+}
+
+#' @export
+predict.so_auto_ces <- function(object, h = 1L, level = 0.95, ...) {
+  so_forecast(object, h = h, level = level)
+}
+
+#' @export
+print.so_auto_ces <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide AutoCES (seasonality = '%s', period = %d, n = %d, AICc = %.4f)\n",
+    x$seasonality,
+    x$period,
+    x$nobs,
+    x$aicc
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_auto_ces <- function(object, ...) {
+  print.so_auto_ces(object)
+  cat(sprintf(
+    "alpha_0 = %.4f, alpha_1 = %.4f, sigma2 = %.6f, logLik = %.4f, AIC = %.4f, BIC = %.4f\n",
+    object$alpha_0,
+    object$alpha_1,
+    object$sigma2,
+    object$log_likelihood,
+    object$aic,
+    object$bic
+  ))
+  invisible(object)
+}
+
+#' TBATS Multi-Seasonal Box-Cox Trigonometric State-Space Model via StatOxide
+#'
+#' Fits De Livera, Hyndman & Snyder (2011) TBATS with Box-Cox transformation,
+#' multi-seasonal Fourier harmonics, optional damped trend, and ARMA error
+#' modeling.
+#'
+#' @param y Numeric univariate time series vector.
+#' @param seasonal_periods Optional integer vector of seasonal periods (each
+#'   `>= 2L`; `NULL` disables seasonality).
+#' @param use_box_cox Optional logical (`NULL` compares Box-Cox off vs on when
+#'   `min(y) > 0`).
+#' @param use_trend Optional logical (`NULL` compares trend off vs on).
+#' @param use_damped_trend Optional logical (`NULL` compares undamped vs damped
+#'   when trend is active).
+#' @param use_arma_errors Logical; model innovations with ARMA? Default `TRUE`.
+#' @param bias_adjust Logical; apply second-order Box-Cox bias adjustment to
+#'   point forecasts? Default `TRUE`.
+#' @param max_harmonics Positive integer cap on Fourier harmonics per seasonal
+#'   period (default `12L`).
+#' @param max_iter Maximum optimizer iterations per candidate (default `150L`).
+#' @returns An S3 object of class `"so_tbats"` supporting [so_forecast()],
+#'   `predict()`, `print()`, and `summary()`.
+#' @export
+so_tbats <- function(
+  y,
+  seasonal_periods = NULL,
+  use_box_cox = NULL,
+  use_trend = NULL,
+  use_damped_trend = NULL,
+  use_arma_errors = TRUE,
+  bias_adjust = TRUE,
+  max_harmonics = 12L,
+  max_iter = 150L
+) {
+  sp_arg <- if (is.null(seasonal_periods)) NULL else ensure_int_vec(seasonal_periods, "seasonal_periods")
+  handle <- TbatsHandle$fit(
+    ensure_real_vec(as.numeric(y), "y"),
+    isTRUE(use_arma_errors),
+    isTRUE(bias_adjust),
+    as.integer(max_harmonics)[1L],
+    as.integer(max_iter)[1L],
+    sp_arg,
+    as_opt_bool(use_box_cox, "use_box_cox"),
+    as_opt_bool(use_trend, "use_trend"),
+    as_opt_bool(use_damped_trend, "use_damped_trend")
+  )
+  res <- handle$to_list()
+  res$.handle <- handle
+  res$call <- match.call()
+  class(res) <- "so_tbats"
+  res
+}
+
+#' @export
+predict.so_tbats <- function(object, h = 1L, level = 0.95, ...) {
+  so_forecast(object, h = h, level = level)
+}
+
+#' @export
+print.so_tbats <- function(x, ...) {
+  per_str <- if (length(x$seasonal_periods) == 0L) "none" else paste(x$seasonal_periods, collapse = ",")
+  cat(sprintf(
+    "StatOxide TBATS (periods = [%s], trend = %s, damped = %s, n = %d, AIC = %.4f)\n",
+    per_str,
+    x$use_trend,
+    x$use_damped_trend,
+    x$nobs,
+    x$aic
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_tbats <- function(object, ...) {
+  print.so_tbats(object)
+  bc_str <- if (is.null(object$box_cox_lambda)) "none" else sprintf("%.4f", object$box_cox_lambda)
+  cat(sprintf(
+    "Box-Cox lambda = %s, alpha = %.4f, AR(%d), MA(%d), logLik = %.4f, AICc = %.4f, BIC = %.4f\n",
+    bc_str,
+    object$alpha,
+    length(object$ar_coefs),
+    length(object$ma_coefs),
+    object$log_likelihood,
+    object$aicc,
+    object$bic
+  ))
+  invisible(object)
+}
+
+#' Parallel Batch Panel Forecaster (ForecastRunner) via StatOxide
+#'
+#' Fits and forecasts a panel of independent time series across one or more
+#' StatOxide forecasting models (`"auto_arima"`, `"ets"`, `"theta"`,
+#' `"croston_classic"`, `"croston_sba"`, `"tsb"`, `"adida"`, `"imapa"`,
+#' `"auto_ces"`, `"tbats"`, `"seasonal_naive"`) in parallel via Rayon while
+#' preserving deterministic input series order.
+#'
+#' @param series Either a long `data.frame` with columns `unique_id`, `y` (and
+#'   optional `ds`), a list of `list(unique_id = ..., y = ...[, ds = ...])`
+#'   entries, or a named list of numeric vectors.
+#' @param models Character vector of model names or a list combining model names
+#'   and named configuration lists (each containing `model = "..."` plus
+#'   model-specific options).
+#' @param h Positive integer forecast horizon (default `1L`).
+#' @param level Prediction interval coverage level in `(0, 1)` (default `0.95`).
+#' @returns An S3 object of class `"so_forecast_panel"` containing `horizon`,
+#'   `alpha`, `level`, and `series` (a named list of per-series forecasts where
+#'   each model entry is an `"so_forecast"` object).
+#' @export
+so_forecast_runner <- function(series, models, h = 1L, level = 0.95) {
+  alpha <- tsa_level_to_alpha(level, "level")
+  res <- rs_tsa_forecast_runner(
+    tsa_as_panel_series(series),
+    tsa_as_batch_models(models),
+    as.integer(h)[1L],
+    alpha
+  )
+  for (i in seq_along(res$series)) {
+    for (j in seq_along(res$series[[i]]$forecasts)) {
+      class(res$series[[i]]$forecasts[[j]]) <- "so_forecast"
+    }
+  }
+  class(res) <- "so_forecast_panel"
+  res
+}
+
+#' @export
+print.so_forecast_panel <- function(x, ...) {
+  n_s <- length(x$series)
+  models <- if (n_s > 0L) paste(x$series[[1L]]$model_names, collapse = ", ") else "none"
+  cat(sprintf(
+    "StatOxide ForecastRunner (%d series, h = %d, level = %.0f%%, models = [%s])\n",
+    n_s,
+    x$horizon,
+    100 * x$level,
+    models
+  ))
+  invisible(x)
 }

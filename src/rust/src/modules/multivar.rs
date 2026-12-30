@@ -12,24 +12,33 @@
 )]
 
 use savvy::{
-    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp, OwnedRealSexp,
-    OwnedStringSexp, RealSexp, Sexp, StringSexp,
+    savvy, ListSexp, NotAvailableValue, NullSexp, OwnedIntegerSexp, OwnedListSexp,
+    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp, StringSexp, TypedSexp,
 };
 use so_core::{MissingPolicy, SoRng};
 use so_linalg::Mat;
 use so_multivar::{
-    box_m_test, ewma_cov, graphical_lasso, henze_zirkler_test, hill_estimator, hotelling_t2_1samp,
-    hotelling_t2_2samp, ledoit_wolf_cov, ledoit_wolf_cov_low_rank,
+    aitchison_center, aitchison_distance, alr, bivariate_normal_cdf, box_m_test, closure, clr,
+    compositional_predictor_regression, compositional_regression, ewma_cov, fit_fiml, fit_wlsmv,
+    graphical_lasso, henze_zirkler_test, hill_estimator, hotelling_t2_1samp, hotelling_t2_2samp,
+    ilr, ilr_basis_matrix, inv_alr, inv_clr, inv_ilr, ledoit_wolf_cov, ledoit_wolf_cov_low_rank,
     ledoit_wolf_cov_low_rank_with_ddof, ledoit_wolf_cov_pairwise_nan,
-    ledoit_wolf_cov_pairwise_nan_with_options, ledoit_wolf_cov_with_ddof, manova,
-    mardia_normality_test, mean_residual_life, oas_cov, pickands_estimator, pseudo_observations,
-    sample_cov_low_rank, BivariateCopula, BivariateCopulaFamily, Cca, EvtMethod, FactorAnalysis,
-    FactorAnalysisConfig, FactorMethod, FactorRotation, FactorScoreMethod, FastIca, FastIcaConfig,
-    GaussianCopula, GaussianMixture, GevFit, GmmConfig, GmmCovType, GpdFit, HotellingResult,
-    IcaAlgorithm, IcaFun, LdaModel, LowOverlapPolicy, LowRankLedoitWolfResult, ManovaStat, Pca,
-    PcaConfig, PlsRegression, ProbabilisticPca, QdaModel, RandomizedPca, ReturnLevelResult,
-    SemConfig, SemEstimator, SemModel, SemModelSpec, SemSeKind, ShrinkageCovResult, SparsePca,
-    StudentTCopula, TailIndexEstimate, VineCopula, VineCriterion, VineStructure,
+    ledoit_wolf_cov_pairwise_nan_with_options, ledoit_wolf_cov_with_ddof, lr_dif, manova,
+    mantel_haenszel_dif, mardia_normality_test, mean_residual_life, oas_cov, pickands_estimator,
+    polychoric_corr, polychoric_matrix, polychoric_matrix_from_mat, polyserial_corr,
+    pseudo_observations, replace_zeros_multiplicative, sample_cov_low_rank, tetrachoric_corr,
+    variation_matrix, BivariateCopula, BivariateCopulaFamily, BlrtResult, CaFit, Cca,
+    CompositionalPredictorFit, CompositionalRegressionFit, CorrespondenceAnalysis, DifType,
+    EtsDifFlag, EvtMethod, FactorAnalysis, FactorAnalysisConfig, FactorMethod, FactorRotation,
+    FactorScoreMethod, FastIca, FastIcaConfig, GaussianCopula, GaussianMixture, GevFit, GmmConfig,
+    GmmCovType, GpdFit, HotellingResult, IcaAlgorithm, IcaFun, IlrBasis, ItemType, LcaConfig,
+    LcaFit, LcaModel, LdaModel, LowOverlapPolicy, LowRankLedoitWolfResult, LpaConfig,
+    LpaCovProfile, LpaFit, LpaModel, ManovaStat, McaFit, McaMethod, Mds, MdsConfig, MdsMethod,
+    MdsTieHandling, MirtAlgorithm, MirtConfig, MirtFit, MirtModel, Pca, PcaConfig,
+    PersonScoreResult, PlsRegression, PolychoricMatrixResult, PolychoricResult, ProbabilisticPca,
+    QdaModel, RandomizedPca, ReturnLevelResult, SemConfig, SemEstimator, SemFit, SemMissing,
+    SemModel, SemModelSpec, SemSeKind, ShrinkageCovResult, SparsePca, StudentTCopula,
+    TailIndexEstimate, VineCopula, VineCriterion, VineStructure,
 };
 
 use crate::convert::{
@@ -37,9 +46,11 @@ use crate::convert::{
     weight_kind_label,
 };
 use crate::na_bridge::{
-    extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, parse_missing_policy,
-    process_real_slice, real_matrix_as_mat_ref, validate_finite_real_slice, validate_nonneg_usize,
-    validate_positive_usize, validate_scalar_f64, validate_seed,
+    extract_group_ids, extract_matrix_colnames, extract_matrix_for_policy, is_r_na_int,
+    is_r_na_logical, is_r_na_real, parse_missing_policy, process_real_slice,
+    real_matrix_as_mat_ref, validate_bool_event_sexp, validate_finite_real_slice,
+    validate_nonneg_usize, validate_nonneg_usize_sexp, validate_positive_usize,
+    validate_scalar_f64, validate_seed,
 };
 
 fn parse_factor_method(name: &str) -> savvy::Result<FactorMethod> {
@@ -1024,9 +1035,10 @@ fn parse_sem_estimator(name: &str) -> savvy::Result<SemEstimator> {
         "ml" | "mle" => Ok(SemEstimator::Ml),
         "gls" => Ok(SemEstimator::Gls),
         "uls" => Ok(SemEstimator::Uls),
-        "dwls" | "wlsmv" => Ok(SemEstimator::Dwls),
+        "dwls" | "wls" => Ok(SemEstimator::Dwls),
+        "wlsmv" => Ok(SemEstimator::Wlsmv),
         other => Err(savvy::Error::new(format!(
-            "invalid SEM estimator `{other}` (expected 'ml', 'gls', 'uls', or 'dwls')"
+            "invalid SEM estimator `{other}` (expected 'ml', 'gls', 'uls', 'dwls', or 'wlsmv')"
         ))),
     }
 }
@@ -1042,25 +1054,7 @@ fn parse_sem_se_kind(name: &str) -> savvy::Result<SemSeKind> {
     }
 }
 
-#[savvy]
-fn rs_multivar_sem(
-    syntax: &str,
-    data: RealSexp,
-    col_names: StringSexp,
-    estimator: &str,
-    se: &str,
-    std_lv: bool,
-) -> savvy::Result<Sexp> {
-    let x_ref = real_matrix_as_mat_ref(&data, "data")?;
-    let names: Vec<&str> = col_names.iter().collect();
-    let spec = SemModelSpec::parse(syntax).map_err(so_err)?;
-    let cfg = SemConfig {
-        estimator: parse_sem_estimator(estimator)?,
-        se_kind: parse_sem_se_kind(se)?,
-        std_lv,
-        ..SemConfig::default()
-    };
-    let fit = SemModel::fit(&spec, x_ref, &names, &cfg).map_err(so_err)?;
+fn sem_fit_to_r(fit: &SemFit) -> savvy::Result<Sexp> {
     let lhs: Vec<String> = fit.params.iter().map(|p| p.lhs.clone()).collect();
     let op: Vec<String> = fit.params.iter().map(|p| format!("{:?}", p.op)).collect();
     let rhs: Vec<String> = fit.params.iter().map(|p| p.rhs.clone()).collect();
@@ -1135,6 +1129,28 @@ fn rs_multivar_sem(
     }
     out.set_name_and_value(19, "converged", scalar_bool(fit.converged)?)?;
     Ok(out.into())
+}
+
+#[savvy]
+fn rs_multivar_sem(
+    syntax: &str,
+    data: RealSexp,
+    col_names: StringSexp,
+    estimator: &str,
+    se: &str,
+    std_lv: bool,
+) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&data, "data")?;
+    let names: Vec<&str> = col_names.iter().collect();
+    let spec = SemModelSpec::parse(syntax).map_err(so_err)?;
+    let cfg = SemConfig {
+        estimator: parse_sem_estimator(estimator)?,
+        se_kind: parse_sem_se_kind(se)?,
+        std_lv,
+        ..SemConfig::default()
+    };
+    let fit = SemModel::fit(&spec, x_ref, &names, &cfg).map_err(so_err)?;
+    sem_fit_to_r(&fit)
 }
 
 // ============================================================================
@@ -2483,4 +2499,2332 @@ fn rs_multivar_sample_cov_low_rank(x: RealSexp, ddof: i32) -> savvy::Result<Sexp
     let du = validate_nonneg_usize(ddof, "ddof")?;
     let factor = sample_cov_low_rank(x_ref, du).map_err(so_err)?;
     mat_to_r_matrix(factor.as_ref(), None, None)
+}
+
+// ============================================================================
+// 0.9.0 Additions: SEM WLSMV/FIML, Polychoric/Polyserial/Tetrachoric,
+// MIRT & DIF, LCA/LPA & BLRT, CoDA (14 fns), CA/MCA, and MDS
+// ============================================================================
+
+fn vec_mat_to_r_array3(mats: &[Mat<f64>]) -> savvy::Result<Sexp> {
+    let k = mats.len();
+    let nr = mats.first().map_or(0, Mat::nrows);
+    let nc = mats.first().map_or(0, Mat::ncols);
+    let mut out = OwnedRealSexp::new(k * nr * nc)?;
+    {
+        let buf = out.as_mut_slice();
+        for c in 0..k {
+            for j in 0..nc {
+                for i in 0..nr {
+                    buf[c + k * (i + nr * j)] = mats[c][(i, j)];
+                }
+            }
+        }
+    }
+    out.set_dim(&[k, nr, nc])?;
+    Ok(out.into())
+}
+
+fn thresholds_to_r_list(thresholds: &[Vec<f64>]) -> savvy::Result<Sexp> {
+    let mut list = OwnedListSexp::new(thresholds.len(), false)?;
+    for (idx, ts) in thresholds.iter().enumerate() {
+        list.set_value(idx, OwnedRealSexp::try_from_slice(ts)?)?;
+    }
+    Ok(list.into())
+}
+
+fn extract_ordinal_dense(sexp: Sexp, name: &str) -> savvy::Result<Vec<usize>> {
+    let raw_i64: Vec<i64> = match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            let slice = int_s.as_slice();
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(i64::from(v));
+            }
+            out
+        }
+        TypedSexp::Real(real_s) => {
+            let slice = validate_finite_real_slice(name, real_s.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if (v - v.round()).abs() > 1e-9 || v < (i32::MIN as f64) || v > (i32::MAX as f64) {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must be integer-valued ordinal codes; found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(v.round() as i64);
+            }
+            out
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            return Err(savvy::Error::new(format!(
+                "`{name}` must be an integer, factor, or integer-valued numeric vector, got `{ty_name}`"
+            )));
+        }
+    };
+    if raw_i64.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut levels = raw_i64.clone();
+    levels.sort_unstable();
+    levels.dedup();
+    if levels.len() <= 1 {
+        return Ok(vec![0; raw_i64.len()]);
+    }
+    Ok(raw_i64
+        .iter()
+        .map(|&v| levels.partition_point(|&lv| lv < v))
+        .collect())
+}
+
+fn extract_bool_matrix_2d(sexp: Sexp, name: &str) -> savvy::Result<Vec<Vec<bool>>> {
+    let dim = sexp.get_dim().ok_or_else(|| {
+        savvy::Error::new(format!(
+            "`{name}` must be a 2D logical or binary 0/1 matrix with a `dim` attribute"
+        ))
+    })?;
+    if dim.len() != 2 {
+        return Err(savvy::Error::new(format!(
+            "`{name}` must be a 2D matrix, got {}-dimensional array",
+            dim.len()
+        )));
+    }
+    let nrow = validate_positive_usize(dim[0], &format!("{name} nrow"))?;
+    let ncol = validate_positive_usize(dim[1], &format!("{name} ncol"))?;
+    let flat: Vec<bool> = match sexp.into_typed() {
+        TypedSexp::Logical(lgl) => {
+            let raw = lgl.as_slice_raw();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_logical(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_logical_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                out.push(v != 0);
+            }
+            out
+        }
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `{name}` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                match v {
+                    0 => out.push(false),
+                    1 => out.push(true),
+                    other => {
+                        return Err(savvy::Error::new(format!(
+                            "`{name}` must contain logical or 0/1 values; found {other} at 1-based index {}",
+                            idx + 1
+                        )));
+                    }
+                }
+            }
+            out
+        }
+        TypedSexp::Real(real_s) => {
+            let slice = validate_finite_real_slice(name, real_s.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if v == 0.0 {
+                    out.push(false);
+                } else if v == 1.0 {
+                    out.push(true);
+                } else {
+                    return Err(savvy::Error::new(format!(
+                        "`{name}` must contain logical or 0/1 values; found {v} at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+            }
+            out
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            return Err(savvy::Error::new(format!(
+                "`{name}` must be a 2D logical or binary 0/1 matrix, got `{ty_name}`"
+            )));
+        }
+    };
+    if flat.len() != nrow.saturating_mul(ncol) {
+        return Err(savvy::Error::new(format!(
+            "`{name}` length ({}) does not match dim ({nrow}, {ncol})",
+            flat.len()
+        )));
+    }
+    let mut rows = Vec::with_capacity(nrow);
+    for i in 0..nrow {
+        let mut row = Vec::with_capacity(ncol);
+        for j in 0..ncol {
+            row.push(flat[j * nrow + i]);
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn extract_sbp_i8(sexp: Sexp) -> savvy::Result<Vec<Vec<i8>>> {
+    let dim = sexp.get_dim().ok_or_else(|| {
+        savvy::Error::new("`sbp` must be a 2D integer/numeric matrix with entries in {-1, 0, +1}")
+    })?;
+    if dim.len() != 2 {
+        return Err(savvy::Error::new(format!(
+            "`sbp` must be a 2D matrix, got {}-dimensional array",
+            dim.len()
+        )));
+    }
+    let nrow = validate_positive_usize(dim[0], "sbp nrow")?;
+    let ncol = validate_positive_usize(dim[1], "sbp ncol")?;
+    let flat: Vec<i8> = match sexp.into_typed() {
+        TypedSexp::Integer(int_s) => {
+            let raw = int_s.as_slice();
+            let mut out = Vec::with_capacity(raw.len());
+            for (idx, &v) in raw.iter().enumerate() {
+                if is_r_na_int(v) {
+                    return Err(savvy::Error::new(format!(
+                        "missing NA_integer_ in `sbp` at 1-based index {}",
+                        idx + 1
+                    )));
+                }
+                let code = i8::try_from(v).map_err(|_| {
+                    savvy::Error::new(format!(
+                        "`sbp` entry {v} at 1-based index {} out of i8 range",
+                        idx + 1
+                    ))
+                })?;
+                out.push(code);
+            }
+            out
+        }
+        TypedSexp::Real(real_s) => {
+            let slice = validate_finite_real_slice("sbp", real_s.as_slice())?;
+            let mut out = Vec::with_capacity(slice.len());
+            for (idx, &v) in slice.iter().enumerate() {
+                if v.fract() != 0.0 || v < -128.0 || v > 127.0 {
+                    return Err(savvy::Error::new(format!(
+                        "`sbp` entry {v} at 1-based index {} must be an integer in {{-1, 0, +1}}",
+                        idx + 1
+                    )));
+                }
+                out.push(v as i8);
+            }
+            out
+        }
+        other => {
+            let ty_name = Sexp(other.into()).get_human_readable_type_name();
+            return Err(savvy::Error::new(format!(
+                "`sbp` must be a 2D integer or numeric matrix, got `{ty_name}`"
+            )));
+        }
+    };
+    if flat.len() != nrow.saturating_mul(ncol) {
+        return Err(savvy::Error::new(format!(
+            "`sbp` length ({}) does not match dim ({nrow}, {ncol})",
+            flat.len()
+        )));
+    }
+    let mut rows = Vec::with_capacity(nrow);
+    for i in 0..nrow {
+        let mut row = Vec::with_capacity(ncol);
+        for j in 0..ncol {
+            row.push(flat[j * nrow + i]);
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn parse_ilr_basis(basis: &str, sbp: Option<Sexp>) -> savvy::Result<IlrBasis> {
+    match basis.to_ascii_lowercase().as_str() {
+        "helmert" | "default" => {
+            if sbp.is_some() {
+                return Err(savvy::Error::new(
+                    "`sbp` must be NULL when basis = 'helmert'; pass basis = 'sbp' for a custom SBP matrix",
+                ));
+            }
+            Ok(IlrBasis::Helmert)
+        }
+        "sbp" | "custom" => {
+            let Some(sexp) = sbp else {
+                return Err(savvy::Error::new(
+                    "basis = 'sbp' requires a 2D `sbp` sign matrix with entries in {-1, 0, +1}",
+                ));
+            };
+            Ok(IlrBasis::Sbp(extract_sbp_i8(sexp)?))
+        }
+        other => Err(savvy::Error::new(format!(
+            "invalid ILR basis `{other}` (expected 'helmert' or 'sbp')"
+        ))),
+    }
+}
+
+fn ilr_basis_label(basis: &IlrBasis) -> &'static str {
+    match basis {
+        IlrBasis::Helmert => "helmert",
+        IlrBasis::Sbp(_) => "sbp",
+    }
+}
+
+fn parse_item_type(name: &str) -> savvy::Result<ItemType> {
+    match name.to_ascii_lowercase().as_str() {
+        "1pl" | "rasch" | "rasch1pl" | "rasch_1pl" | "1_pl" => Ok(ItemType::Rasch1Pl),
+        "2pl" | "two_pl" | "2_pl" => Ok(ItemType::TwoPl),
+        "3pl" | "three_pl" | "3_pl" => Ok(ItemType::ThreePl),
+        "4pl" | "four_pl" | "4_pl" => Ok(ItemType::FourPl),
+        "grm" | "graded" => Ok(ItemType::Grm),
+        "gpcm" | "partial_credit" => Ok(ItemType::Gpcm),
+        other => Err(savvy::Error::new(format!(
+            "invalid MIRT item type `{other}` (expected '1pl', '2pl', '3pl', '4pl', 'grm', or 'gpcm')"
+        ))),
+    }
+}
+
+fn item_type_label(it: ItemType) -> &'static str {
+    match it {
+        ItemType::Rasch1Pl => "1pl",
+        ItemType::TwoPl => "2pl",
+        ItemType::ThreePl => "3pl",
+        ItemType::FourPl => "4pl",
+        ItemType::Grm => "grm",
+        ItemType::Gpcm => "gpcm",
+    }
+}
+
+fn parse_mirt_item_types(item_types: Option<StringSexp>) -> savvy::Result<Vec<ItemType>> {
+    let Some(sexp) = item_types else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(sexp.len());
+    for (idx, s) in sexp.iter().enumerate() {
+        if s.is_na() {
+            return Err(savvy::Error::new(format!(
+                "NA_character_ in `item_types` at 1-based index {}",
+                idx + 1
+            )));
+        }
+        out.push(parse_item_type(s)?);
+    }
+    Ok(out)
+}
+
+fn parse_mirt_algorithm(name: &str) -> savvy::Result<MirtAlgorithm> {
+    match name.to_ascii_lowercase().as_str() {
+        "em" | "ghq" | "bock_aitkin" => Ok(MirtAlgorithm::Em),
+        "mhrm" | "mh_rm" | "mh-rm" => Ok(MirtAlgorithm::Mhrm),
+        other => Err(savvy::Error::new(format!(
+            "invalid MIRT algorithm `{other}` (expected 'em' or 'mhrm')"
+        ))),
+    }
+}
+
+fn mirt_algorithm_label(alg: MirtAlgorithm) -> &'static str {
+    match alg {
+        MirtAlgorithm::Em => "em",
+        MirtAlgorithm::Mhrm => "mhrm",
+    }
+}
+
+fn parse_dif_type(name: &str) -> savvy::Result<DifType> {
+    match name.to_ascii_lowercase().as_str() {
+        "uniform" => Ok(DifType::Uniform),
+        "non_uniform" | "non-uniform" | "nonuniform" => Ok(DifType::NonUniform),
+        "omnibus" | "both" | "all" => Ok(DifType::Omnibus),
+        other => Err(savvy::Error::new(format!(
+            "invalid DIF type `{other}` (expected 'uniform', 'non_uniform', or 'omnibus')"
+        ))),
+    }
+}
+
+fn dif_type_label(dt: DifType) -> &'static str {
+    match dt {
+        DifType::Uniform => "uniform",
+        DifType::NonUniform => "non_uniform",
+        DifType::Omnibus => "omnibus",
+    }
+}
+
+fn ets_dif_flag_label(flag: EtsDifFlag) -> &'static str {
+    match flag {
+        EtsDifFlag::A => "A",
+        EtsDifFlag::B => "B",
+        EtsDifFlag::C => "C",
+    }
+}
+
+fn parse_guessing_prior(prior: Option<RealSexp>) -> savvy::Result<Option<(f64, f64)>> {
+    let Some(r) = prior else {
+        return Ok(None);
+    };
+    let s = validate_finite_real_slice("guessing_prior", r.as_slice())?;
+    if s.len() != 2 {
+        return Err(savvy::Error::new(format!(
+            "`guessing_prior` must have length 2 (mean, sd), got {}",
+            s.len()
+        )));
+    }
+    Ok(Some((s[0], s[1])))
+}
+
+fn parse_lpa_cov_profile(name: &str) -> savvy::Result<LpaCovProfile> {
+    match name.to_ascii_lowercase().as_str() {
+        "equal_diag" | "equal-diag" | "eei" | "model1" => Ok(LpaCovProfile::EqualDiag),
+        "free_diag" | "free-diag" | "vvi" | "model2" => Ok(LpaCovProfile::FreeDiag),
+        "equal_full" | "equal-full" | "eee" | "model3" => Ok(LpaCovProfile::EqualFull),
+        "free_full" | "free-full" | "vvv" | "model6" => Ok(LpaCovProfile::FreeFull),
+        other => Err(savvy::Error::new(format!(
+            "invalid LPA covariance profile `{other}` (expected 'equal_diag', 'free_diag', 'equal_full', or 'free_full')"
+        ))),
+    }
+}
+
+fn lpa_cov_profile_label(profile: LpaCovProfile) -> &'static str {
+    match profile {
+        LpaCovProfile::EqualDiag => "equal_diag",
+        LpaCovProfile::FreeDiag => "free_diag",
+        LpaCovProfile::EqualFull => "equal_full",
+        LpaCovProfile::FreeFull => "free_full",
+    }
+}
+
+fn parse_mca_method(name: &str) -> savvy::Result<McaMethod> {
+    match name.to_ascii_lowercase().as_str() {
+        "indicator" => Ok(McaMethod::Indicator),
+        "burt" => Ok(McaMethod::Burt),
+        other => Err(savvy::Error::new(format!(
+            "invalid MCA method `{other}` (expected 'indicator' or 'burt')"
+        ))),
+    }
+}
+
+fn mca_method_label(method: McaMethod) -> &'static str {
+    match method {
+        McaMethod::Indicator => "indicator",
+        McaMethod::Burt => "burt",
+    }
+}
+
+fn parse_mds_method(name: &str) -> savvy::Result<MdsMethod> {
+    match name.to_ascii_lowercase().as_str() {
+        "classical" | "torgerson" | "cmdscale" => Ok(MdsMethod::Classical),
+        "metric_smacof" | "metric-smacof" | "metric" | "smacof" => Ok(MdsMethod::MetricSmacof),
+        "non_metric_smacof" | "non-metric-smacof" | "nonmetric_smacof" | "non_metric"
+        | "non-metric" | "nonmetric" | "ordinal" => Ok(MdsMethod::NonMetricSmacof),
+        other => Err(savvy::Error::new(format!(
+            "invalid MDS method `{other}` (expected 'classical', 'metric_smacof', or 'non_metric_smacof')"
+        ))),
+    }
+}
+
+fn mds_method_label(method: MdsMethod) -> &'static str {
+    match method {
+        MdsMethod::Classical => "classical",
+        MdsMethod::MetricSmacof => "metric_smacof",
+        MdsMethod::NonMetricSmacof => "non_metric_smacof",
+    }
+}
+
+fn parse_mds_tie_handling(name: &str) -> savvy::Result<MdsTieHandling> {
+    match name.to_ascii_lowercase().as_str() {
+        "primary" => Ok(MdsTieHandling::Primary),
+        "secondary" => Ok(MdsTieHandling::Secondary),
+        other => Err(savvy::Error::new(format!(
+            "invalid MDS tie_handling `{other}` (expected 'primary' or 'secondary')"
+        ))),
+    }
+}
+
+// --- SEM WLSMV & FIML ---
+
+#[savvy]
+fn rs_multivar_sem_wlsmv(
+    syntax: &str,
+    data: RealSexp,
+    col_names: StringSexp,
+    std_lv: bool,
+    max_iter: i32,
+    tol: f64,
+) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&data, "data")?;
+    let names: Vec<&str> = col_names.iter().collect();
+    let spec = SemModelSpec::parse(syntax).map_err(so_err)?;
+    let cfg = SemConfig {
+        estimator: SemEstimator::Wlsmv,
+        se_kind: SemSeKind::Robust,
+        std_lv,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        missing: SemMissing::Listwise,
+    };
+    let res = fit_wlsmv(&spec, x_ref, &names, &cfg).map_err(so_err)?;
+    let mut out = OwnedListSexp::new(11, true)?;
+    out.set_name_and_value(0, "sem_fit", sem_fit_to_r(&res.sem_fit)?)?;
+    out.set_name_and_value(1, "thresholds", thresholds_to_r_list(&res.thresholds)?)?;
+    out.set_name_and_value(
+        2,
+        "polychoric_corr",
+        mat_to_r_matrix(
+            res.polychoric_corr.as_ref(),
+            Some(&res.sem_fit.observed_vars),
+            Some(&res.sem_fit.observed_vars),
+        )?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "gamma_corr",
+        mat_to_r_matrix(res.gamma_corr.as_ref(), None, None)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "naive_chi2",
+        OwnedRealSexp::try_from_scalar(res.naive_chi2)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "shift_scale_a",
+        OwnedRealSexp::try_from_scalar(res.shift_scale_a)?,
+    )?;
+    out.set_name_and_value(6, "shift_b", OwnedRealSexp::try_from_scalar(res.shift_b)?)?;
+    out.set_name_and_value(
+        7,
+        "wlsmv_chi2",
+        OwnedRealSexp::try_from_scalar(res.wlsmv_chi2)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "wlsmv_p_value",
+        OwnedRealSexp::try_from_scalar(res.wlsmv_p_value)?,
+    )?;
+    out.set_name_and_value(9, "mv_df", OwnedRealSexp::try_from_scalar(res.mv_df)?)?;
+    out.set_name_and_value(10, "mv_chi2", OwnedRealSexp::try_from_scalar(res.mv_chi2)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_multivar_sem_fiml(
+    syntax: &str,
+    data: RealSexp,
+    col_names: StringSexp,
+    std_lv: bool,
+    max_iter: i32,
+    tol: f64,
+) -> savvy::Result<Sexp> {
+    let mat = real_matrix_allow_nan_as_mat(&data, "data")?;
+    let names: Vec<&str> = col_names.iter().collect();
+    let spec = SemModelSpec::parse(syntax).map_err(so_err)?;
+    let cfg = SemConfig {
+        estimator: SemEstimator::Ml,
+        se_kind: SemSeKind::Observed,
+        std_lv,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        missing: SemMissing::Fiml,
+    };
+    let res = fit_fiml(&spec, mat.as_ref(), &names, &cfg).map_err(so_err)?;
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(0, "sem_fit", sem_fit_to_r(&res.sem_fit)?)?;
+    out.set_name_and_value(
+        1,
+        "intercepts",
+        OwnedRealSexp::try_from_slice(&res.intercepts)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "intercept_std_errors",
+        OwnedRealSexp::try_from_slice(&res.intercept_std_errors)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "implied_means",
+        OwnedRealSexp::try_from_slice(&res.implied_means)?,
+    )?;
+    out.set_name_and_value(4, "h1_means", OwnedRealSexp::try_from_slice(&res.h1_means)?)?;
+    out.set_name_and_value(
+        5,
+        "h1_cov",
+        mat_to_r_matrix(
+            res.h1_cov.as_ref(),
+            Some(&res.sem_fit.observed_vars),
+            Some(&res.sem_fit.observed_vars),
+        )?,
+    )?;
+    out.set_name_and_value(
+        6,
+        "h1_log_likelihood",
+        OwnedRealSexp::try_from_scalar(res.h1_log_likelihood)?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "baseline_log_likelihood",
+        OwnedRealSexp::try_from_scalar(res.baseline_log_likelihood)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "n_patterns",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_patterns))?,
+    )?;
+    Ok(out.into())
+}
+
+// --- Polychoric, Tetrachoric, Polyserial & Bivariate Normal CDF ---
+
+fn polychoric_result_to_r(res: &PolychoricResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(6, true)?;
+    out.set_name_and_value(0, "rho", OwnedRealSexp::try_from_scalar(res.rho)?)?;
+    out.set_name_and_value(
+        1,
+        "std_error",
+        OwnedRealSexp::try_from_scalar(res.std_error)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "thresholds_x",
+        OwnedRealSexp::try_from_slice(&res.thresholds_x)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "thresholds_y",
+        OwnedRealSexp::try_from_slice(&res.thresholds_y)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "log_likelihood",
+        OwnedRealSexp::try_from_scalar(res.log_likelihood)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "nobs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_obs))?,
+    )?;
+    Ok(out.into())
+}
+
+fn polychoric_matrix_to_r(
+    res: &PolychoricMatrixResult,
+    col_names: Option<&[String]>,
+) -> savvy::Result<Sexp> {
+    let n_cat_i: Vec<i32> = res.n_categories.iter().map(|&k| usize_to_i32(k)).collect();
+    let mut out = OwnedListSexp::new(6, true)?;
+    out.set_name_and_value(
+        0,
+        "corr",
+        mat_to_r_matrix(res.corr.as_ref(), col_names, col_names)?,
+    )?;
+    out.set_name_and_value(1, "thresholds", thresholds_to_r_list(&res.thresholds)?)?;
+    out.set_name_and_value(
+        2,
+        "n_categories",
+        OwnedIntegerSexp::try_from_slice(&n_cat_i)?,
+    )?;
+    out.set_name_and_value(3, "gamma", mat_to_r_matrix(res.gamma.as_ref(), None, None)?)?;
+    out.set_name_and_value(
+        4,
+        "gamma_corr",
+        mat_to_r_matrix(res.gamma_corr.as_ref(), None, None)?,
+    )?;
+    out.set_name_and_value(
+        5,
+        "nobs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_obs))?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_multivar_bivariate_normal_cdf(
+    h: RealSexp,
+    k: RealSexp,
+    rho: RealSexp,
+) -> savvy::Result<Sexp> {
+    let hs = h.as_slice();
+    let ks = k.as_slice();
+    let rs = rho.as_slice();
+    let nh = hs.len();
+    let nk = ks.len();
+    let nr = rs.len();
+    if nh == 0 || nk == 0 || nr == 0 {
+        return Ok(OwnedRealSexp::new(0)?.into());
+    }
+    let n = nh.max(nk).max(nr);
+    if (nh != 1 && nh != n) || (nk != 1 && nk != n) || (nr != 1 && nr != n) {
+        return Err(savvy::Error::new(format!(
+            "`h` ({nh}), `k` ({nk}), and `rho` ({nr}) must have equal length or length 1"
+        )));
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let hi = hs[if nh == 1 { 0 } else { i }];
+        let ki = ks[if nk == 1 { 0 } else { i }];
+        let ri = rs[if nr == 1 { 0 } else { i }];
+        if is_r_na_real(hi) || is_r_na_real(ki) || is_r_na_real(ri) {
+            out.push(f64::na());
+        } else {
+            out.push(bivariate_normal_cdf(hi, ki, ri));
+        }
+    }
+    Ok(OwnedRealSexp::try_from_slice(&out)?.into())
+}
+
+#[savvy]
+fn rs_multivar_polychoric_corr(x: Sexp, y: Sexp, zero_add: Option<f64>) -> savvy::Result<Sexp> {
+    let xu = extract_ordinal_dense(x, "x")?;
+    let yu = extract_ordinal_dense(y, "y")?;
+    let za = match zero_add {
+        None => None,
+        Some(v) => Some(validate_scalar_f64(v, "zero_add")?),
+    };
+    let res = polychoric_corr(&xu, &yu, za).map_err(so_err)?;
+    polychoric_result_to_r(&res)
+}
+
+#[savvy]
+fn rs_multivar_tetrachoric_corr(x: Sexp, y: Sexp, zero_add: Option<f64>) -> savvy::Result<Sexp> {
+    let xb = validate_bool_event_sexp(x, "x")?;
+    let yb = validate_bool_event_sexp(y, "y")?;
+    let za = match zero_add {
+        None => None,
+        Some(v) => Some(validate_scalar_f64(v, "zero_add")?),
+    };
+    let res = tetrachoric_corr(&xb, &yb, za).map_err(so_err)?;
+    polychoric_result_to_r(&res)
+}
+
+#[savvy]
+fn rs_multivar_polyserial_corr(x_cont: RealSexp, y_ord: Sexp) -> savvy::Result<Sexp> {
+    let xs = validate_finite_real_slice("x_cont", x_cont.as_slice())?;
+    let yu = extract_ordinal_dense(y_ord, "y_ord")?;
+    let res = polyserial_corr(xs, &yu).map_err(so_err)?;
+    let mut out = OwnedListSexp::new(5, true)?;
+    out.set_name_and_value(0, "rho", OwnedRealSexp::try_from_scalar(res.rho)?)?;
+    out.set_name_and_value(
+        1,
+        "std_error",
+        OwnedRealSexp::try_from_scalar(res.std_error)?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "thresholds",
+        OwnedRealSexp::try_from_slice(&res.thresholds)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "log_likelihood",
+        OwnedRealSexp::try_from_scalar(res.log_likelihood)?,
+    )?;
+    out.set_name_and_value(
+        4,
+        "nobs",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_obs))?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_multivar_polychoric_matrix(data: RealSexp, zero_add: Option<f64>) -> savvy::Result<Sexp> {
+    let mref = real_matrix_as_mat_ref(&data, "data")?;
+    let col_names = extract_matrix_colnames(&data, mref.ncols());
+    let za = match zero_add {
+        None => None,
+        Some(v) => Some(validate_scalar_f64(v, "zero_add")?),
+    };
+    let res = polychoric_matrix_from_mat(mref, za).map_err(so_err)?;
+    polychoric_matrix_to_r(&res, col_names.as_deref())
+}
+
+#[savvy]
+fn rs_multivar_polychoric_matrix_list(
+    columns: ListSexp,
+    zero_add: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let mut cols = Vec::with_capacity(columns.len());
+    let mut names = Vec::with_capacity(columns.len());
+    let mut has_names = false;
+    for (idx, (nm, sexp)) in columns.iter().enumerate() {
+        if !nm.is_empty() {
+            has_names = true;
+            names.push(nm.to_owned());
+        } else {
+            names.push(format!("V{}", idx + 1));
+        }
+        cols.push(extract_ordinal_dense(
+            sexp,
+            &format!("data[[{}]]", idx + 1),
+        )?);
+    }
+    let za = match zero_add {
+        None => None,
+        Some(v) => Some(validate_scalar_f64(v, "zero_add")?),
+    };
+    let res = polychoric_matrix(&cols, za).map_err(so_err)?;
+    let col_names = if has_names {
+        Some(names.as_slice())
+    } else {
+        None
+    };
+    polychoric_matrix_to_r(&res, col_names)
+}
+
+// --- Multidimensional IRT (`MirtHandle`) & DIF ---
+
+fn person_score_to_r(res: &PersonScoreResult) -> savvy::Result<Sexp> {
+    let f_names: Vec<String> = (1..=res.scores.ncols()).map(|d| format!("F{d}")).collect();
+    let mut out = OwnedListSexp::new(3, true)?;
+    out.set_name_and_value(
+        0,
+        "scores",
+        mat_to_r_matrix(res.scores.as_ref(), None, Some(&f_names))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "std_errors",
+        mat_to_r_matrix(res.std_errors.as_ref(), None, Some(&f_names))?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "at_boundary",
+        OwnedLogicalSexp::try_from_slice(&res.at_boundary)?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct MirtHandle {
+    fit: MirtFit,
+    item_names: Vec<String>,
+}
+
+#[savvy]
+impl MirtHandle {
+    fn fit(
+        responses: RealSexp,
+        n_factors: i32,
+        algorithm: &str,
+        estimate_factor_cov: bool,
+        rasch_fixed_slope: bool,
+        max_iter: i32,
+        tol: f64,
+        mhrm_burnin: i32,
+        mhrm_iter: i32,
+        mhrm_avg: i32,
+        mhrm_step_power: f64,
+        seed: i32,
+        item_types: Option<StringSexp>,
+        n_quad: Option<i32>,
+        factor_mask: Option<Sexp>,
+        guessing_prior: Option<RealSexp>,
+    ) -> savvy::Result<Self> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let item_names = extract_matrix_colnames(&responses, mat.ncols())
+            .unwrap_or_else(|| (1..=mat.ncols()).map(|j| format!("Item{j}")).collect());
+        let nq = match n_quad {
+            None => None,
+            Some(v) => Some(validate_positive_usize(v, "n_quad")?),
+        };
+        let mask = match factor_mask {
+            None => None,
+            Some(s) => Some(extract_bool_matrix_2d(s, "factor_mask")?),
+        };
+        let cfg = MirtConfig {
+            n_factors: validate_positive_usize(n_factors, "n_factors")?,
+            item_types: parse_mirt_item_types(item_types)?,
+            algorithm: parse_mirt_algorithm(algorithm)?,
+            n_quad: nq,
+            factor_mask: mask,
+            estimate_factor_cov,
+            rasch_fixed_slope,
+            guessing_prior: parse_guessing_prior(guessing_prior)?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            tol: validate_scalar_f64(tol, "tol")?,
+            mhrm_burnin: validate_nonneg_usize(mhrm_burnin, "mhrm_burnin")?,
+            mhrm_iter: validate_positive_usize(mhrm_iter, "mhrm_iter")?,
+            mhrm_avg: validate_positive_usize(mhrm_avg, "mhrm_avg")?,
+            mhrm_step_power: validate_scalar_f64(mhrm_step_power, "mhrm_step_power")?,
+            seed: validate_seed(seed)?,
+        };
+        let fit = MirtModel::fit(mat.as_ref(), &cfg).map_err(so_err)?;
+        Ok(Self { fit, item_names })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let f_names: Vec<String> = (1..=self.fit.n_factors).map(|d| format!("F{d}")).collect();
+        let slopes = Mat::from_fn(self.fit.n_items, self.fit.n_factors, |j, d| {
+            self.fit.items[j].slopes[d]
+        });
+        let mut items_list = OwnedListSexp::new(self.fit.n_items, true)?;
+        for (j, item) in self.fit.items.iter().enumerate() {
+            let mut it = OwnedListSexp::new(7, true)?;
+            it.set_name_and_value(
+                0,
+                "item_type",
+                OwnedStringSexp::try_from_scalar(item_type_label(item.item_type))?,
+            )?;
+            it.set_name_and_value(
+                1,
+                "n_categories",
+                OwnedIntegerSexp::try_from_scalar(usize_to_i32(item.n_categories))?,
+            )?;
+            it.set_name_and_value(2, "slopes", OwnedRealSexp::try_from_slice(&item.slopes)?)?;
+            it.set_name_and_value(
+                3,
+                "intercepts",
+                OwnedRealSexp::try_from_slice(&item.intercepts)?,
+            )?;
+            it.set_name_and_value(
+                4,
+                "guessing",
+                OwnedRealSexp::try_from_scalar(item.guessing)?,
+            )?;
+            it.set_name_and_value(
+                5,
+                "upper_asymptote",
+                OwnedRealSexp::try_from_scalar(item.upper_asymptote)?,
+            )?;
+            match item.difficulty {
+                Some(b) => {
+                    it.set_name_and_value(6, "difficulty", OwnedRealSexp::try_from_scalar(b)?)?
+                }
+                None => it.set_name_and_value(6, "difficulty", NullSexp)?,
+            }
+            items_list.set_name_and_value(j, &self.item_names[j], it)?;
+        }
+
+        let mut mask_flat = Vec::with_capacity(self.fit.n_items * self.fit.n_factors);
+        for d in 0..self.fit.n_factors {
+            for row in self.fit.free_slope_mask.iter().take(self.fit.n_items) {
+                mask_flat.push(row[d]);
+            }
+        }
+        let mut mask_sexp = OwnedLogicalSexp::try_from_slice(&mask_flat)?;
+        mask_sexp.set_dim(&[self.fit.n_items, self.fit.n_factors])?;
+
+        let mut out = OwnedListSexp::new(15, true)?;
+        out.set_name_and_value(
+            0,
+            "n_factors",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_factors))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_items",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_items))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(3, "items", items_list)?;
+        out.set_name_and_value(
+            4,
+            "slopes",
+            mat_to_r_matrix(slopes.as_ref(), Some(&self.item_names), Some(&f_names))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "factor_cov",
+            mat_to_r_matrix(self.fit.factor_cov.as_ref(), Some(&f_names), Some(&f_names))?,
+        )?;
+        out.set_name_and_value(6, "free_slope_mask", mask_sexp)?;
+        out.set_name_and_value(
+            7,
+            "n_free_params",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_free_params))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "log_likelihood",
+            OwnedRealSexp::try_from_scalar(self.fit.log_likelihood)?,
+        )?;
+        out.set_name_and_value(9, "aic", OwnedRealSexp::try_from_scalar(self.fit.aic)?)?;
+        out.set_name_and_value(10, "bic", OwnedRealSexp::try_from_scalar(self.fit.bic)?)?;
+        out.set_name_and_value(
+            11,
+            "algorithm",
+            OwnedStringSexp::try_from_scalar(mirt_algorithm_label(self.fit.algorithm))?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "n_quad",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_quad))?,
+        )?;
+        out.set_name_and_value(13, "converged", scalar_bool(self.fit.converged)?)?;
+        out.set_name_and_value(
+            14,
+            "iterations",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.iterations))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn item_probs(&self, item_idx: i32, theta: RealSexp) -> savvy::Result<Sexp> {
+        let idx = validate_positive_usize(item_idx, "item_idx")? - 1;
+        let th = validate_finite_real_slice("theta", theta.as_slice())?;
+        let probs = self.fit.item_probs(idx, th).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&probs)?.into())
+    }
+
+    fn item_information(&self, item_idx: i32, theta: RealSexp) -> savvy::Result<Sexp> {
+        let idx = validate_positive_usize(item_idx, "item_idx")? - 1;
+        let th = validate_finite_real_slice("theta", theta.as_slice())?;
+        let info = self.fit.item_information(idx, th).map_err(so_err)?;
+        mat_to_r_matrix(info.as_ref(), None, None)
+    }
+
+    fn test_information(&self, theta: RealSexp) -> savvy::Result<Sexp> {
+        let th = validate_finite_real_slice("theta", theta.as_slice())?;
+        let info = self.fit.test_information(th).map_err(so_err)?;
+        mat_to_r_matrix(info.as_ref(), None, None)
+    }
+
+    fn score_eap(&self, responses: RealSexp) -> savvy::Result<Sexp> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let res = self.fit.score_eap(mat.as_ref()).map_err(so_err)?;
+        person_score_to_r(&res)
+    }
+
+    fn score_map(&self, responses: RealSexp) -> savvy::Result<Sexp> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let res = self.fit.score_map(mat.as_ref()).map_err(so_err)?;
+        person_score_to_r(&res)
+    }
+
+    fn score_mle(&self, responses: RealSexp) -> savvy::Result<Sexp> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let res = self.fit.score_mle(mat.as_ref()).map_err(so_err)?;
+        person_score_to_r(&res)
+    }
+
+    fn item_fit_s_chi2(&self, responses: RealSexp) -> savvy::Result<Sexp> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let rows = self.fit.item_fit_s_chi2(mat.as_ref()).map_err(so_err)?;
+        let n = rows.len();
+        let mut idx_v = Vec::with_capacity(n);
+        let mut stat_v = Vec::with_capacity(n);
+        let mut df_v = Vec::with_capacity(n);
+        let mut p_v = Vec::with_capacity(n);
+        let mut bins_v = Vec::with_capacity(n);
+        for r in rows {
+            idx_v.push(usize_to_i32(r.item_index + 1));
+            stat_v.push(r.s_chi2);
+            df_v.push(usize_to_i32(r.df));
+            p_v.push(r.p_value);
+            bins_v.push(usize_to_i32(r.n_bins));
+        }
+        let mut out = OwnedListSexp::new(5, true)?;
+        out.set_name_and_value(0, "item_index", OwnedIntegerSexp::try_from_slice(&idx_v)?)?;
+        out.set_name_and_value(1, "s_chi2", OwnedRealSexp::try_from_slice(&stat_v)?)?;
+        out.set_name_and_value(2, "df", OwnedIntegerSexp::try_from_slice(&df_v)?)?;
+        out.set_name_and_value(3, "p_value", OwnedRealSexp::try_from_slice(&p_v)?)?;
+        out.set_name_and_value(4, "n_bins", OwnedIntegerSexp::try_from_slice(&bins_v)?)?;
+        Ok(out.into())
+    }
+
+    fn m2_fit(&self, responses: RealSexp) -> savvy::Result<Sexp> {
+        let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+        let res = self.fit.m2_fit(mat.as_ref()).map_err(so_err)?;
+        let mut out = OwnedListSexp::new(4, true)?;
+        out.set_name_and_value(0, "m2", OwnedRealSexp::try_from_scalar(res.m2)?)?;
+        out.set_name_and_value(
+            1,
+            "df",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.df))?,
+        )?;
+        out.set_name_and_value(2, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+        out.set_name_and_value(3, "rmsea2", OwnedRealSexp::try_from_scalar(res.rmsea2)?)?;
+        Ok(out.into())
+    }
+}
+
+#[savvy]
+fn rs_multivar_mantel_haenszel_dif(
+    responses: RealSexp,
+    focal_mask: Sexp,
+    yates_correction: bool,
+) -> savvy::Result<Sexp> {
+    let r_ref = real_matrix_as_mat_ref(&responses, "responses")?;
+    let fmask = validate_bool_event_sexp(focal_mask, "focal_mask")?;
+    let rows = mantel_haenszel_dif(r_ref, &fmask, yates_correction).map_err(so_err)?;
+    let n = rows.len();
+    let mut item_idx = Vec::with_capacity(n);
+    let mut alpha_mh = Vec::with_capacity(n);
+    let mut delta_mh = Vec::with_capacity(n);
+    let mut log_alpha_se = Vec::with_capacity(n);
+    let mut chi2 = Vec::with_capacity(n);
+    let mut p_val = Vec::with_capacity(n);
+    let mut flags = Vec::with_capacity(n);
+    for r in rows {
+        item_idx.push(usize_to_i32(r.item_index + 1));
+        alpha_mh.push(r.alpha_mh);
+        delta_mh.push(r.delta_mh);
+        log_alpha_se.push(r.log_alpha_se);
+        chi2.push(r.chi2);
+        p_val.push(r.p_value);
+        flags.push(ets_dif_flag_label(r.ets_flag));
+    }
+    let mut out = OwnedListSexp::new(8, true)?;
+    out.set_name_and_value(
+        0,
+        "method",
+        OwnedStringSexp::try_from_scalar("mantel_haenszel")?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "item_index",
+        OwnedIntegerSexp::try_from_slice(&item_idx)?,
+    )?;
+    out.set_name_and_value(2, "alpha_mh", OwnedRealSexp::try_from_slice(&alpha_mh)?)?;
+    out.set_name_and_value(3, "delta_mh", OwnedRealSexp::try_from_slice(&delta_mh)?)?;
+    out.set_name_and_value(
+        4,
+        "log_alpha_se",
+        OwnedRealSexp::try_from_slice(&log_alpha_se)?,
+    )?;
+    out.set_name_and_value(5, "chi2", OwnedRealSexp::try_from_slice(&chi2)?)?;
+    out.set_name_and_value(6, "p_value", OwnedRealSexp::try_from_slice(&p_val)?)?;
+    out.set_name_and_value(7, "ets_flag", OwnedStringSexp::try_from_slice(&flags)?)?;
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_multivar_lr_dif(
+    responses: RealSexp,
+    focal_mask: Sexp,
+    dif_type: &str,
+    n_factors: i32,
+    rasch_fixed_slope: bool,
+    max_iter: i32,
+    tol: f64,
+    item_types: Option<StringSexp>,
+    n_quad: Option<i32>,
+    factor_mask: Option<Sexp>,
+    guessing_prior: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let mat = real_matrix_allow_nan_as_mat(&responses, "responses")?;
+    let fmask = validate_bool_event_sexp(focal_mask, "focal_mask")?;
+    let dt = parse_dif_type(dif_type)?;
+    let nq = match n_quad {
+        None => None,
+        Some(v) => Some(validate_positive_usize(v, "n_quad")?),
+    };
+    let mask = match factor_mask {
+        None => None,
+        Some(s) => Some(extract_bool_matrix_2d(s, "factor_mask")?),
+    };
+    let cfg = MirtConfig {
+        n_factors: validate_positive_usize(n_factors, "n_factors")?,
+        item_types: parse_mirt_item_types(item_types)?,
+        algorithm: MirtAlgorithm::Em,
+        n_quad: nq,
+        factor_mask: mask,
+        estimate_factor_cov: false,
+        rasch_fixed_slope,
+        guessing_prior: parse_guessing_prior(guessing_prior)?,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        ..MirtConfig::default()
+    };
+    let rows = lr_dif(mat.as_ref(), &fmask, &cfg, dt).map_err(so_err)?;
+    let n = rows.len();
+    let mut item_idx = Vec::with_capacity(n);
+    let mut g2 = Vec::with_capacity(n);
+    let mut df = Vec::with_capacity(n);
+    let mut p_val = Vec::with_capacity(n);
+    let mut p_adj = Vec::with_capacity(n);
+    for r in rows {
+        item_idx.push(usize_to_i32(r.item_index + 1));
+        g2.push(r.g2);
+        df.push(usize_to_i32(r.df));
+        p_val.push(r.p_value);
+        p_adj.push(r.p_value_adj);
+    }
+    let mut out = OwnedListSexp::new(7, true)?;
+    out.set_name_and_value(
+        0,
+        "method",
+        OwnedStringSexp::try_from_scalar("likelihood_ratio")?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "dif_type",
+        OwnedStringSexp::try_from_scalar(dif_type_label(dt))?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "item_index",
+        OwnedIntegerSexp::try_from_slice(&item_idx)?,
+    )?;
+    out.set_name_and_value(3, "g2", OwnedRealSexp::try_from_slice(&g2)?)?;
+    out.set_name_and_value(4, "df", OwnedIntegerSexp::try_from_slice(&df)?)?;
+    out.set_name_and_value(5, "p_value", OwnedRealSexp::try_from_slice(&p_val)?)?;
+    out.set_name_and_value(6, "p_value_adj", OwnedRealSexp::try_from_slice(&p_adj)?)?;
+    Ok(out.into())
+}
+
+// --- Latent Class Analysis (`LcaHandle`), Latent Profile Analysis (`LpaHandle`) & BLRT ---
+
+fn blrt_result_to_r(res: &BlrtResult) -> savvy::Result<Sexp> {
+    let mut out = OwnedListSexp::new(9, true)?;
+    out.set_name_and_value(
+        0,
+        "c_null",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.c_null))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "c_alt",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.c_alt))?,
+    )?;
+    out.set_name_and_value(2, "ll_null", OwnedRealSexp::try_from_scalar(res.ll_null)?)?;
+    out.set_name_and_value(3, "ll_alt", OwnedRealSexp::try_from_scalar(res.ll_alt)?)?;
+    out.set_name_and_value(4, "lr_stat", OwnedRealSexp::try_from_scalar(res.lr_stat)?)?;
+    out.set_name_and_value(5, "p_value", OwnedRealSexp::try_from_scalar(res.p_value)?)?;
+    out.set_name_and_value(
+        6,
+        "n_boot",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(res.n_boot))?,
+    )?;
+    out.set_name_and_value(
+        7,
+        "boot_lr_stats",
+        OwnedRealSexp::try_from_slice(&res.boot_lr_stats)?,
+    )?;
+    out.set_name_and_value(
+        8,
+        "test_name",
+        OwnedStringSexp::try_from_scalar(&res.test.test_name)?,
+    )?;
+    Ok(out.into())
+}
+
+#[savvy]
+struct LcaHandle {
+    fit: LcaFit,
+    item_names: Vec<String>,
+}
+
+#[savvy]
+impl LcaHandle {
+    fn fit(
+        y: RealSexp,
+        n_classes: i32,
+        dirichlet_prior: f64,
+        n_init: i32,
+        max_iter: i32,
+        tol: f64,
+        seed: i32,
+        n_categories: Option<Sexp>,
+    ) -> savvy::Result<Self> {
+        let y_ref = real_matrix_as_mat_ref(&y, "y")?;
+        let item_names = extract_matrix_colnames(&y, y_ref.ncols())
+            .unwrap_or_else(|| (1..=y_ref.ncols()).map(|j| format!("Item{j}")).collect());
+        let cats = match n_categories {
+            None => None,
+            Some(s) => Some(validate_nonneg_usize_sexp(s, "n_categories")?),
+        };
+        let cfg = LcaConfig {
+            n_classes: validate_positive_usize(n_classes, "n_classes")?,
+            n_categories: cats,
+            dirichlet_prior: validate_scalar_f64(dirichlet_prior, "dirichlet_prior")?,
+            n_init: validate_positive_usize(n_init, "n_init")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            tol: validate_scalar_f64(tol, "tol")?,
+            seed: validate_seed(seed)?,
+        };
+        let fit = LcaModel::fit(y_ref, &cfg).map_err(so_err)?;
+        Ok(Self { fit, item_names })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let c_names: Vec<String> = (1..=self.fit.n_classes)
+            .map(|c| format!("Class{c}"))
+            .collect();
+        let n_cats_i: Vec<i32> = self
+            .fit
+            .n_categories
+            .iter()
+            .map(|&k| usize_to_i32(k))
+            .collect();
+        let pred_1: Vec<i32> = self
+            .fit
+            .predicted_class
+            .iter()
+            .map(|&c| usize_to_i32(c + 1))
+            .collect();
+        let mut probs_list = OwnedListSexp::new(self.fit.item_probs.len(), true)?;
+        for (j, mat) in self.fit.item_probs.iter().enumerate() {
+            let cat_names: Vec<String> = (0..mat.ncols()).map(|k| format!("Cat{k}")).collect();
+            probs_list.set_name_and_value(
+                j,
+                &self.item_names[j],
+                mat_to_r_matrix(mat.as_ref(), Some(&c_names), Some(&cat_names))?,
+            )?;
+        }
+        let mut out = OwnedListSexp::new(19, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_items",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_items))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_classes",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_classes))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "n_categories",
+            OwnedIntegerSexp::try_from_slice(&n_cats_i)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "class_probs",
+            OwnedRealSexp::try_from_slice(&self.fit.class_probs)?,
+        )?;
+        out.set_name_and_value(5, "item_probs", probs_list)?;
+        out.set_name_and_value(
+            6,
+            "responsibilities",
+            mat_to_r_matrix(self.fit.responsibilities.as_ref(), None, Some(&c_names))?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "predicted_class",
+            OwnedIntegerSexp::try_from_slice(&pred_1)?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "log_likelihood",
+            OwnedRealSexp::try_from_scalar(self.fit.log_likelihood)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "n_params",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_params))?,
+        )?;
+        out.set_name_and_value(10, "aic", OwnedRealSexp::try_from_scalar(self.fit.aic)?)?;
+        out.set_name_and_value(11, "bic", OwnedRealSexp::try_from_scalar(self.fit.bic)?)?;
+        out.set_name_and_value(12, "abic", OwnedRealSexp::try_from_scalar(self.fit.abic)?)?;
+        out.set_name_and_value(
+            13,
+            "entropy",
+            OwnedRealSexp::try_from_scalar(self.fit.entropy)?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "g2_stat",
+            OwnedRealSexp::try_from_scalar(self.fit.g2_stat)?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "pearson_chi2",
+            OwnedRealSexp::try_from_scalar(self.fit.pearson_chi2)?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "df_gof",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.df_gof))?,
+        )?;
+        out.set_name_and_value(17, "converged", scalar_bool(self.fit.converged)?)?;
+        out.set_name_and_value(
+            18,
+            "iterations",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.iterations))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn predict(&self, y_new: RealSexp) -> savvy::Result<Sexp> {
+        let y_ref = real_matrix_as_mat_ref(&y_new, "newdata")?;
+        let cls = self.fit.predict(y_ref).map_err(so_err)?;
+        let out: Vec<i32> = cls.into_iter().map(|c| usize_to_i32(c + 1)).collect();
+        Ok(OwnedIntegerSexp::try_from_slice(&out)?.into())
+    }
+
+    fn predict_proba(&self, y_new: RealSexp) -> savvy::Result<Sexp> {
+        let y_ref = real_matrix_as_mat_ref(&y_new, "newdata")?;
+        let probs = self.fit.predict_proba(y_ref).map_err(so_err)?;
+        let c_names: Vec<String> = (1..=self.fit.n_classes)
+            .map(|c| format!("Class{c}"))
+            .collect();
+        mat_to_r_matrix(probs.as_ref(), None, Some(&c_names))
+    }
+}
+
+#[savvy]
+fn rs_multivar_lca_blrt(
+    y: RealSexp,
+    c_null: i32,
+    n_boot: i32,
+    dirichlet_prior: f64,
+    n_init: i32,
+    max_iter: i32,
+    tol: f64,
+    seed: i32,
+    n_categories: Option<Sexp>,
+) -> savvy::Result<Sexp> {
+    let y_ref = real_matrix_as_mat_ref(&y, "y")?;
+    let c0 = validate_positive_usize(c_null, "c_null")?;
+    let nb = validate_positive_usize(n_boot, "n_boot")?;
+    let cats = match n_categories {
+        None => None,
+        Some(s) => Some(validate_nonneg_usize_sexp(s, "n_categories")?),
+    };
+    let cfg = LcaConfig {
+        n_classes: c0,
+        n_categories: cats,
+        dirichlet_prior: validate_scalar_f64(dirichlet_prior, "dirichlet_prior")?,
+        n_init: validate_positive_usize(n_init, "n_init")?,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        seed: validate_seed(seed)?,
+    };
+    let res = LcaModel::blrt(y_ref, c0, nb, &cfg).map_err(so_err)?;
+    blrt_result_to_r(&res)
+}
+
+#[savvy]
+struct LpaHandle {
+    fit: LpaFit,
+    col_names: Vec<String>,
+}
+
+#[savvy]
+impl LpaHandle {
+    fn fit(
+        x: RealSexp,
+        n_profiles: i32,
+        profile: &str,
+        reg_covar: f64,
+        n_init: i32,
+        max_iter: i32,
+        tol: f64,
+        seed: i32,
+    ) -> savvy::Result<Self> {
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let col_names = extract_matrix_colnames(&x, x_ref.ncols())
+            .unwrap_or_else(|| (1..=x_ref.ncols()).map(|j| format!("V{j}")).collect());
+        let cfg = LpaConfig {
+            n_profiles: validate_positive_usize(n_profiles, "n_profiles")?,
+            profile: parse_lpa_cov_profile(profile)?,
+            reg_covar: validate_scalar_f64(reg_covar, "reg_covar")?,
+            n_init: validate_positive_usize(n_init, "n_init")?,
+            max_iter: validate_positive_usize(max_iter, "max_iter")?,
+            tol: validate_scalar_f64(tol, "tol")?,
+            seed: validate_seed(seed)?,
+        };
+        let fit = LpaModel::fit(x_ref, &cfg).map_err(so_err)?;
+        Ok(Self { fit, col_names })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let p_names: Vec<String> = (1..=self.fit.n_profiles)
+            .map(|c| format!("Profile{c}"))
+            .collect();
+        let pred_1: Vec<i32> = self
+            .fit
+            .predicted_profile
+            .iter()
+            .map(|&c| usize_to_i32(c + 1))
+            .collect();
+        let mut out = OwnedListSexp::new(17, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_features",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_features))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_profiles",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_profiles))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "profile",
+            OwnedStringSexp::try_from_scalar(lpa_cov_profile_label(self.fit.profile))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "weights",
+            OwnedRealSexp::try_from_slice(&self.fit.weights)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "means",
+            mat_to_r_matrix(
+                self.fit.means.as_ref(),
+                Some(&p_names),
+                Some(&self.col_names),
+            )?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "covariances",
+            vec_mat_to_r_array3(&self.fit.covariances)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "responsibilities",
+            mat_to_r_matrix(self.fit.responsibilities.as_ref(), None, Some(&p_names))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "predicted_profile",
+            OwnedIntegerSexp::try_from_slice(&pred_1)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "log_likelihood",
+            OwnedRealSexp::try_from_scalar(self.fit.log_likelihood)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "n_params",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_params))?,
+        )?;
+        out.set_name_and_value(11, "aic", OwnedRealSexp::try_from_scalar(self.fit.aic)?)?;
+        out.set_name_and_value(12, "bic", OwnedRealSexp::try_from_scalar(self.fit.bic)?)?;
+        out.set_name_and_value(13, "abic", OwnedRealSexp::try_from_scalar(self.fit.abic)?)?;
+        out.set_name_and_value(
+            14,
+            "entropy",
+            OwnedRealSexp::try_from_scalar(self.fit.entropy)?,
+        )?;
+        out.set_name_and_value(15, "converged", scalar_bool(self.fit.converged)?)?;
+        out.set_name_and_value(
+            16,
+            "iterations",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.iterations))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn predict(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
+        let prof = self.fit.predict(x_ref).map_err(so_err)?;
+        let out: Vec<i32> = prof.into_iter().map(|c| usize_to_i32(c + 1)).collect();
+        Ok(OwnedIntegerSexp::try_from_slice(&out)?.into())
+    }
+
+    fn predict_proba(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
+        let probs = self.fit.predict_proba(x_ref).map_err(so_err)?;
+        let p_names: Vec<String> = (1..=self.fit.n_profiles)
+            .map(|c| format!("Profile{c}"))
+            .collect();
+        mat_to_r_matrix(probs.as_ref(), None, Some(&p_names))
+    }
+}
+
+#[savvy]
+fn rs_multivar_lpa_blrt(
+    x: RealSexp,
+    c_null: i32,
+    n_boot: i32,
+    profile: &str,
+    reg_covar: f64,
+    n_init: i32,
+    max_iter: i32,
+    tol: f64,
+    seed: i32,
+) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let c0 = validate_positive_usize(c_null, "c_null")?;
+    let nb = validate_positive_usize(n_boot, "n_boot")?;
+    let cfg = LpaConfig {
+        n_profiles: c0,
+        profile: parse_lpa_cov_profile(profile)?,
+        reg_covar: validate_scalar_f64(reg_covar, "reg_covar")?,
+        n_init: validate_positive_usize(n_init, "n_init")?,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        seed: validate_seed(seed)?,
+    };
+    let res = LpaModel::blrt(x_ref, c0, nb, &cfg).map_err(so_err)?;
+    blrt_result_to_r(&res)
+}
+
+// --- Compositional Data Analysis (CoDA — all 14 functions) ---
+
+#[savvy]
+fn rs_multivar_coda_closure(x: RealSexp, kappa: f64) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let col_names = extract_matrix_colnames(&x, x_ref.ncols());
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let res = closure(x_ref, k).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, col_names.as_deref())
+}
+
+#[savvy]
+fn rs_multivar_coda_replace_zeros(
+    x: RealSexp,
+    detection_limits: RealSexp,
+    kappa: f64,
+) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let col_names = extract_matrix_colnames(&x, x_ref.ncols());
+    let dl = validate_finite_real_slice("detection_limits", detection_limits.as_slice())?;
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let res = replace_zeros_multiplicative(x_ref, dl, k).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, col_names.as_deref())
+}
+
+#[savvy]
+fn rs_multivar_coda_clr(x: RealSexp) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let col_names = extract_matrix_colnames(&x, x_ref.ncols());
+    let res = clr(x_ref).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, col_names.as_deref())
+}
+
+#[savvy]
+fn rs_multivar_coda_inv_clr(z: RealSexp, kappa: f64) -> savvy::Result<Sexp> {
+    let z_ref = real_matrix_as_mat_ref(&z, "z")?;
+    let col_names = extract_matrix_colnames(&z, z_ref.ncols());
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let res = inv_clr(z_ref, k).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, col_names.as_deref())
+}
+
+#[savvy]
+fn rs_multivar_coda_alr(x: RealSexp, ref_idx: Option<i32>) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let r = match ref_idx {
+        None => None,
+        Some(v) => Some(validate_positive_usize(v, "ref_idx")? - 1),
+    };
+    let res = alr(x_ref, r).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, None)
+}
+
+#[savvy]
+fn rs_multivar_coda_inv_alr(y: RealSexp, kappa: f64, ref_idx: Option<i32>) -> savvy::Result<Sexp> {
+    let y_ref = real_matrix_as_mat_ref(&y, "y")?;
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let r = match ref_idx {
+        None => None,
+        Some(v) => Some(validate_positive_usize(v, "ref_idx")? - 1),
+    };
+    let res = inv_alr(y_ref, r, k).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, None)
+}
+
+#[savvy]
+fn rs_multivar_coda_ilr_basis_matrix(
+    d: i32,
+    basis: &str,
+    sbp: Option<Sexp>,
+) -> savvy::Result<Sexp> {
+    let du = validate_positive_usize(d, "d")?;
+    let ilr_basis = parse_ilr_basis(basis, sbp)?;
+    let psi = ilr_basis_matrix(du, &ilr_basis).map_err(so_err)?;
+    mat_to_r_matrix(psi.as_ref(), None, None)
+}
+
+#[savvy]
+fn rs_multivar_coda_ilr(x: RealSexp, basis: &str, sbp: Option<Sexp>) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let ilr_basis = parse_ilr_basis(basis, sbp)?;
+    let res = ilr(x_ref, &ilr_basis).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, None)
+}
+
+#[savvy]
+fn rs_multivar_coda_inv_ilr(
+    v: RealSexp,
+    basis: &str,
+    kappa: f64,
+    sbp: Option<Sexp>,
+) -> savvy::Result<Sexp> {
+    let v_ref = real_matrix_as_mat_ref(&v, "v")?;
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let ilr_basis = parse_ilr_basis(basis, sbp)?;
+    let res = inv_ilr(v_ref, &ilr_basis, k).map_err(so_err)?;
+    mat_to_r_matrix(res.as_ref(), None, None)
+}
+
+#[savvy]
+fn rs_multivar_coda_aitchison_distance(x: RealSexp, y: RealSexp) -> savvy::Result<Sexp> {
+    let xs = validate_finite_real_slice("x", x.as_slice())?;
+    let ys = validate_finite_real_slice("y", y.as_slice())?;
+    let d = aitchison_distance(xs, ys).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(d)?.into())
+}
+
+#[savvy]
+fn rs_multivar_coda_aitchison_center(x: RealSexp, kappa: f64) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let k = validate_scalar_f64(kappa, "kappa")?;
+    let cen = aitchison_center(x_ref, k).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_slice(&cen)?.into())
+}
+
+#[savvy]
+fn rs_multivar_coda_variation_matrix(x: RealSexp) -> savvy::Result<Sexp> {
+    let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+    let col_names = extract_matrix_colnames(&x, x_ref.ncols());
+    let t_mat = variation_matrix(x_ref).map_err(so_err)?;
+    mat_to_r_matrix(t_mat.as_ref(), col_names.as_deref(), col_names.as_deref())
+}
+
+#[savvy]
+struct CompositionalRegHandle {
+    fit: CompositionalRegressionFit,
+    part_names: Vec<String>,
+    pred_names: Vec<String>,
+}
+
+#[savvy]
+impl CompositionalRegHandle {
+    fn fit(
+        y_comp: RealSexp,
+        x: RealSexp,
+        basis: &str,
+        kappa: f64,
+        sbp: Option<Sexp>,
+    ) -> savvy::Result<Self> {
+        let y_ref = real_matrix_as_mat_ref(&y_comp, "y_comp")?;
+        let x_ref = real_matrix_as_mat_ref(&x, "x")?;
+        let k = validate_scalar_f64(kappa, "kappa")?;
+        let ilr_basis = parse_ilr_basis(basis, sbp)?;
+        let part_names = extract_matrix_colnames(&y_comp, y_ref.ncols())
+            .unwrap_or_else(|| (1..=y_ref.ncols()).map(|j| format!("Part{j}")).collect());
+        let mut pred_names = Vec::with_capacity(x_ref.ncols() + 1);
+        pred_names.push("(Intercept)".to_owned());
+        let x_cols = extract_matrix_colnames(&x, x_ref.ncols())
+            .unwrap_or_else(|| (1..=x_ref.ncols()).map(|j| format!("X{j}")).collect());
+        pred_names.extend(x_cols);
+        let fit = compositional_regression(y_ref, x_ref, &ilr_basis, k).map_err(so_err)?;
+        Ok(Self {
+            fit,
+            part_names,
+            pred_names,
+        })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let ilr_names: Vec<String> = (1..self.fit.n_parts).map(|k| format!("ILR{k}")).collect();
+        let mut out = OwnedListSexp::new(12, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_parts",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_parts))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_predictors",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_predictors))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "basis",
+            OwnedStringSexp::try_from_scalar(ilr_basis_label(&self.fit.basis))?,
+        )?;
+        out.set_name_and_value(4, "kappa", OwnedRealSexp::try_from_scalar(self.fit.kappa)?)?;
+        out.set_name_and_value(
+            5,
+            "ilr_coef",
+            mat_to_r_matrix(
+                self.fit.ilr_coef.as_ref(),
+                Some(&self.pred_names),
+                Some(&ilr_names),
+            )?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "clr_coef",
+            mat_to_r_matrix(
+                self.fit.clr_coef.as_ref(),
+                Some(&self.pred_names),
+                Some(&self.part_names),
+            )?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "fitted_comp",
+            mat_to_r_matrix(self.fit.fitted_comp.as_ref(), None, Some(&self.part_names))?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "residuals_ilr",
+            mat_to_r_matrix(self.fit.residuals_ilr.as_ref(), None, Some(&ilr_names))?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "r_squared_aitchison",
+            OwnedRealSexp::try_from_scalar(self.fit.r_squared_aitchison)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "sse_aitchison",
+            OwnedRealSexp::try_from_scalar(self.fit.sse_aitchison)?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "sst_aitchison",
+            OwnedRealSexp::try_from_scalar(self.fit.sst_aitchison)?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn predict(&self, x_new: RealSexp) -> savvy::Result<Sexp> {
+        let x_ref = real_matrix_as_mat_ref(&x_new, "newdata")?;
+        let pred = self.fit.predict(x_ref).map_err(so_err)?;
+        mat_to_r_matrix(pred.as_ref(), None, Some(&self.part_names))
+    }
+}
+
+#[savvy]
+struct CompositionalPredHandle {
+    fit: CompositionalPredictorFit,
+}
+
+#[savvy]
+impl CompositionalPredHandle {
+    fn fit(y: RealSexp, x_comp: RealSexp, basis: &str, sbp: Option<Sexp>) -> savvy::Result<Self> {
+        let ys = validate_finite_real_slice("y", y.as_slice())?;
+        let x_ref = real_matrix_as_mat_ref(&x_comp, "x_comp")?;
+        let ilr_basis = parse_ilr_basis(basis, sbp)?;
+        let fit = compositional_predictor_regression(ys, x_ref, &ilr_basis).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let mut out = OwnedListSexp::new(20, true)?;
+        out.set_name_and_value(
+            0,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_parts",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_parts))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "df_resid",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.df_resid))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "basis",
+            OwnedStringSexp::try_from_scalar(ilr_basis_label(&self.fit.basis))?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "intercept",
+            OwnedRealSexp::try_from_scalar(self.fit.intercept)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "intercept_se",
+            OwnedRealSexp::try_from_scalar(self.fit.intercept_se)?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "intercept_t",
+            OwnedRealSexp::try_from_scalar(self.fit.intercept_t)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "intercept_p",
+            OwnedRealSexp::try_from_scalar(self.fit.intercept_p)?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "ilr_coef",
+            OwnedRealSexp::try_from_slice(&self.fit.ilr_coef)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "clr_coef",
+            OwnedRealSexp::try_from_slice(&self.fit.clr_coef)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "clr_std_errors",
+            OwnedRealSexp::try_from_slice(&self.fit.clr_std_errors)?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "clr_t_stats",
+            OwnedRealSexp::try_from_slice(&self.fit.clr_t_stats)?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "clr_p_values",
+            OwnedRealSexp::try_from_slice(&self.fit.clr_p_values)?,
+        )?;
+        out.set_name_and_value(13, "sigma", OwnedRealSexp::try_from_scalar(self.fit.sigma)?)?;
+        out.set_name_and_value(
+            14,
+            "r_squared",
+            OwnedRealSexp::try_from_scalar(self.fit.r_squared)?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "adj_r_squared",
+            OwnedRealSexp::try_from_scalar(self.fit.adj_r_squared)?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "f_stat",
+            OwnedRealSexp::try_from_scalar(self.fit.f_stat)?,
+        )?;
+        out.set_name_and_value(
+            17,
+            "f_p_value",
+            OwnedRealSexp::try_from_scalar(self.fit.f_p_value)?,
+        )?;
+        out.set_name_and_value(
+            18,
+            "fitted",
+            OwnedRealSexp::try_from_slice(&self.fit.fitted)?,
+        )?;
+        out.set_name_and_value(
+            19,
+            "residuals",
+            OwnedRealSexp::try_from_slice(&self.fit.residuals)?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn predict(&self, x_comp_new: RealSexp) -> savvy::Result<Sexp> {
+        let x_ref = real_matrix_as_mat_ref(&x_comp_new, "newdata")?;
+        let pred = self.fit.predict(x_ref).map_err(so_err)?;
+        Ok(OwnedRealSexp::try_from_slice(&pred)?.into())
+    }
+}
+
+// --- Simple & Multiple Correspondence Analysis (`CaHandle`, `McaHandle`) ---
+
+#[savvy]
+struct CaHandle {
+    fit: CaFit,
+}
+
+#[savvy]
+impl CaHandle {
+    fn fit(table: RealSexp, n_components: Option<i32>) -> savvy::Result<Self> {
+        let t_ref = real_matrix_as_mat_ref(&table, "table")?;
+        let k = match n_components {
+            None => None,
+            Some(v) => Some(validate_positive_usize(v, "n_components")?),
+        };
+        let fit = CorrespondenceAnalysis::fit_ca(t_ref, k).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let d_names: Vec<String> = (1..=self.fit.n_components)
+            .map(|k| format!("Dim{k}"))
+            .collect();
+        let mut out = OwnedListSexp::new(21, true)?;
+        out.set_name_and_value(
+            0,
+            "n_rows",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_rows))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "n_cols",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_cols))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_components",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_components))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "total_count",
+            OwnedRealSexp::try_from_scalar(self.fit.total_count)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "row_masses",
+            OwnedRealSexp::try_from_slice(&self.fit.row_masses)?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "col_masses",
+            OwnedRealSexp::try_from_slice(&self.fit.col_masses)?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "singular_values",
+            OwnedRealSexp::try_from_slice(&self.fit.singular_values)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "eigenvalues",
+            OwnedRealSexp::try_from_slice(&self.fit.eigenvalues)?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "explained_inertia_ratio",
+            OwnedRealSexp::try_from_slice(&self.fit.explained_inertia_ratio)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "total_inertia",
+            OwnedRealSexp::try_from_scalar(self.fit.total_inertia)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "chi2_stat",
+            OwnedRealSexp::try_from_scalar(self.fit.chi2_stat)?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "chi2_df",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.chi2_df))?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "chi2_p_value",
+            OwnedRealSexp::try_from_scalar(self.fit.chi2_p_value)?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "row_standard_coords",
+            mat_to_r_matrix(self.fit.row_standard_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "col_standard_coords",
+            mat_to_r_matrix(self.fit.col_standard_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "row_principal_coords",
+            mat_to_r_matrix(self.fit.row_principal_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "col_principal_coords",
+            mat_to_r_matrix(self.fit.col_principal_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            17,
+            "row_cos2",
+            mat_to_r_matrix(self.fit.row_cos2.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            18,
+            "col_cos2",
+            mat_to_r_matrix(self.fit.col_cos2.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            19,
+            "row_contrib",
+            mat_to_r_matrix(self.fit.row_contrib.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            20,
+            "col_contrib",
+            mat_to_r_matrix(self.fit.col_contrib.as_ref(), None, Some(&d_names))?,
+        )?;
+        Ok(out.into())
+    }
+
+    fn project_supplementary_rows(&self, rows: RealSexp) -> savvy::Result<Sexp> {
+        let r_ref = real_matrix_as_mat_ref(&rows, "rows")?;
+        let d_names: Vec<String> = (1..=self.fit.n_components)
+            .map(|k| format!("Dim{k}"))
+            .collect();
+        let proj = self.fit.project_supplementary_rows(r_ref).map_err(so_err)?;
+        mat_to_r_matrix(proj.as_ref(), None, Some(&d_names))
+    }
+
+    fn project_supplementary_cols(&self, cols: RealSexp) -> savvy::Result<Sexp> {
+        let c_ref = real_matrix_as_mat_ref(&cols, "cols")?;
+        let d_names: Vec<String> = (1..=self.fit.n_components)
+            .map(|k| format!("Dim{k}"))
+            .collect();
+        let proj = self.fit.project_supplementary_cols(c_ref).map_err(so_err)?;
+        mat_to_r_matrix(proj.as_ref(), None, Some(&d_names))
+    }
+}
+
+#[savvy]
+struct McaHandle {
+    fit: McaFit,
+}
+
+#[savvy]
+impl McaHandle {
+    fn fit(categories: RealSexp, method: &str, n_components: Option<i32>) -> savvy::Result<Self> {
+        let c_ref = real_matrix_as_mat_ref(&categories, "categories")?;
+        let mca_method = parse_mca_method(method)?;
+        let k = match n_components {
+            None => None,
+            Some(v) => Some(validate_positive_usize(v, "n_components")?),
+        };
+        let fit = CorrespondenceAnalysis::fit_mca(c_ref, k, mca_method).map_err(so_err)?;
+        Ok(Self { fit })
+    }
+
+    fn details(&self) -> savvy::Result<Sexp> {
+        let d_names: Vec<String> = (1..=self.fit.n_components)
+            .map(|k| format!("Dim{k}"))
+            .collect();
+        let n_cats_i: Vec<i32> = self
+            .fit
+            .n_categories_per_var
+            .iter()
+            .map(|&j| usize_to_i32(j))
+            .collect();
+        let mut out = OwnedListSexp::new(26, true)?;
+        out.set_name_and_value(
+            0,
+            "method",
+            OwnedStringSexp::try_from_scalar(mca_method_label(self.fit.method))?,
+        )?;
+        out.set_name_and_value(
+            1,
+            "nobs",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_obs))?,
+        )?;
+        out.set_name_and_value(
+            2,
+            "n_vars",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_vars))?,
+        )?;
+        out.set_name_and_value(
+            3,
+            "n_categories_per_var",
+            OwnedIntegerSexp::try_from_slice(&n_cats_i)?,
+        )?;
+        out.set_name_and_value(
+            4,
+            "total_categories",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.total_categories))?,
+        )?;
+        out.set_name_and_value(
+            5,
+            "n_components",
+            OwnedIntegerSexp::try_from_scalar(usize_to_i32(self.fit.n_components))?,
+        )?;
+        out.set_name_and_value(
+            6,
+            "singular_values",
+            OwnedRealSexp::try_from_slice(&self.fit.singular_values)?,
+        )?;
+        out.set_name_and_value(
+            7,
+            "eigenvalues",
+            OwnedRealSexp::try_from_slice(&self.fit.eigenvalues)?,
+        )?;
+        out.set_name_and_value(
+            8,
+            "indicator_eigenvalues",
+            OwnedRealSexp::try_from_slice(&self.fit.indicator_eigenvalues)?,
+        )?;
+        out.set_name_and_value(
+            9,
+            "total_inertia",
+            OwnedRealSexp::try_from_scalar(self.fit.total_inertia)?,
+        )?;
+        out.set_name_and_value(
+            10,
+            "explained_inertia_ratio",
+            OwnedRealSexp::try_from_slice(&self.fit.explained_inertia_ratio)?,
+        )?;
+        out.set_name_and_value(
+            11,
+            "benzecri_eigenvalues",
+            OwnedRealSexp::try_from_slice(&self.fit.benzecri_eigenvalues)?,
+        )?;
+        out.set_name_and_value(
+            12,
+            "benzecri_inertia_ratio",
+            OwnedRealSexp::try_from_slice(&self.fit.benzecri_inertia_ratio)?,
+        )?;
+        out.set_name_and_value(
+            13,
+            "greenacre_total_inertia",
+            OwnedRealSexp::try_from_scalar(self.fit.greenacre_total_inertia)?,
+        )?;
+        out.set_name_and_value(
+            14,
+            "greenacre_inertia_ratio",
+            OwnedRealSexp::try_from_slice(&self.fit.greenacre_inertia_ratio)?,
+        )?;
+        out.set_name_and_value(
+            15,
+            "row_masses",
+            OwnedRealSexp::try_from_slice(&self.fit.row_masses)?,
+        )?;
+        out.set_name_and_value(
+            16,
+            "col_masses",
+            OwnedRealSexp::try_from_slice(&self.fit.col_masses)?,
+        )?;
+        out.set_name_and_value(
+            17,
+            "row_principal_coords",
+            mat_to_r_matrix(self.fit.row_principal_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            18,
+            "row_standard_coords",
+            mat_to_r_matrix(self.fit.row_standard_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            19,
+            "col_principal_coords",
+            mat_to_r_matrix(self.fit.col_principal_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            20,
+            "col_standard_coords",
+            mat_to_r_matrix(self.fit.col_standard_coords.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            21,
+            "row_cos2",
+            mat_to_r_matrix(self.fit.row_cos2.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            22,
+            "col_cos2",
+            mat_to_r_matrix(self.fit.col_cos2.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            23,
+            "row_contrib",
+            mat_to_r_matrix(self.fit.row_contrib.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            24,
+            "col_contrib",
+            mat_to_r_matrix(self.fit.col_contrib.as_ref(), None, Some(&d_names))?,
+        )?;
+        out.set_name_and_value(
+            25,
+            "burt_matrix",
+            mat_to_r_matrix(self.fit.burt_matrix.as_ref(), None, None)?,
+        )?;
+        Ok(out.into())
+    }
+}
+
+// --- Multidimensional Scaling (`Mds`) ---
+
+#[savvy]
+fn rs_multivar_mds(
+    dissimilarities: RealSexp,
+    n_components: i32,
+    method: &str,
+    tie_handling: &str,
+    n_init: i32,
+    max_iter: i32,
+    tol: f64,
+    seed: i32,
+    weights: Option<RealSexp>,
+) -> savvy::Result<Sexp> {
+    let d_mat = real_matrix_allow_nan_as_mat(&dissimilarities, "dissimilarities")?;
+    let w_mat = match weights {
+        None => None,
+        Some(w) => Some(real_matrix_as_mat_ref(&w, "weights")?.to_owned_mat()),
+    };
+    let cfg = MdsConfig {
+        n_components: validate_positive_usize(n_components, "n_components")?,
+        method: parse_mds_method(method)?,
+        tie_handling: parse_mds_tie_handling(tie_handling)?,
+        n_init: validate_positive_usize(n_init, "n_init")?,
+        max_iter: validate_positive_usize(max_iter, "max_iter")?,
+        tol: validate_scalar_f64(tol, "tol")?,
+        seed: validate_seed(seed)?,
+    };
+    let fit =
+        Mds::fit_weighted(d_mat.as_ref(), w_mat.as_ref().map(Mat::as_ref), &cfg).map_err(so_err)?;
+    let d_names: Vec<String> = (1..=fit.n_components).map(|k| format!("Dim{k}")).collect();
+    let mut out = OwnedListSexp::new(13, true)?;
+    out.set_name_and_value(
+        0,
+        "method",
+        OwnedStringSexp::try_from_scalar(mds_method_label(fit.method))?,
+    )?;
+    out.set_name_and_value(
+        1,
+        "n_samples",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_samples))?,
+    )?;
+    out.set_name_and_value(
+        2,
+        "n_components",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.n_components))?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "coords",
+        mat_to_r_matrix(fit.coords.as_ref(), None, Some(&d_names))?,
+    )?;
+    match &fit.eigenvalues {
+        Some(ev) => out.set_name_and_value(4, "eigenvalues", OwnedRealSexp::try_from_slice(ev)?)?,
+        None => out.set_name_and_value(4, "eigenvalues", NullSexp)?,
+    }
+    match fit.gof_1 {
+        Some(v) => out.set_name_and_value(5, "gof_1", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(5, "gof_1", NullSexp)?,
+    }
+    match fit.gof_2 {
+        Some(v) => out.set_name_and_value(6, "gof_2", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(6, "gof_2", NullSexp)?,
+    }
+    out.set_name_and_value(
+        7,
+        "raw_stress",
+        OwnedRealSexp::try_from_scalar(fit.raw_stress)?,
+    )?;
+    out.set_name_and_value(8, "stress_1", OwnedRealSexp::try_from_scalar(fit.stress_1)?)?;
+    match fit.disparities_mat() {
+        Some(dm) => {
+            out.set_name_and_value(9, "disparities", mat_to_r_matrix(dm.as_ref(), None, None)?)?
+        }
+        None => out.set_name_and_value(9, "disparities", NullSexp)?,
+    }
+    out.set_name_and_value(
+        10,
+        "stress_history",
+        OwnedRealSexp::try_from_slice(&fit.stress_history)?,
+    )?;
+    out.set_name_and_value(11, "converged", scalar_bool(fit.converged)?)?;
+    out.set_name_and_value(
+        12,
+        "iterations",
+        OwnedIntegerSexp::try_from_scalar(usize_to_i32(fit.iterations))?,
+    )?;
+    Ok(out.into())
 }

@@ -48,6 +48,8 @@ fn rs_so_info() -> savvy::Result<Sexp> {
         "so-survival",
         "so-multivar",
         "so-bayes",
+        "so-survey",
+        "so-spatial",
     ];
     let info_json = serde_json::json!({
         "version": so_core::VERSION,

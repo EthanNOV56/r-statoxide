@@ -3137,3 +3137,266 @@ print.so_ritest <- function(x, ...) {
   ))
   invisible(x)
 }
+
+# ============================================================================
+# 10. Nonlinear GMM (`NonlinearGmmModel`) & Owen (2001) Empirical Likelihood
+# ============================================================================
+
+#' Nonlinear Generalized Method of Moments (`NonlinearGmmModel`)
+#'
+#' Estimates nonlinear GMM models (`"one_step"`, `"two_step"`, `"iterated"`, or
+#' continuously updated `"cue"`) with HC0, clustered, or Newey-West HAC moment
+#' covariances, Hansen J overidentification tests, and Difference-in-Sargan
+#' C-tests via `so-panel`.
+#'
+#' @param data Numeric vector or `(n x d)` numeric matrix passed to `moments_fn`.
+#' @param moments_fn R function `function(data, theta)` returning an `(n x q)`
+#'   numeric matrix of per-observation moment conditions (or length-`n` vector
+#'   when `q = 1`).
+#' @param theta_init Numeric vector of initial parameter values.
+#' @param n_moments Optional positive integer number of moment conditions `q`
+#'   (inferred automatically by probing `moments_fn` when `NULL`).
+#' @param weighting GMM weighting scheme: `"two_step"` (default), `"one_step"`,
+#'   `"iterated"`, or `"cue"`.
+#' @param moment_cov Moment covariance estimator: `"hc0"` (default), `"cluster"`,
+#'   or `"newey_west"`.
+#' @param clusters Optional cluster grouping vector required when
+#'   `moment_cov = "cluster"`.
+#' @param newey_west_lags Optional non-negative integer bandwidth when
+#'   `moment_cov = "newey_west"`.
+#' @param centered_moment_cov Logical; center moments when computing the moment
+#'   covariance matrix? Default `FALSE`.
+#' @param efficient_vcov Logical; use the efficient asymptotic covariance formula
+#'   for multi-step / CUE estimators? Default `TRUE`.
+#' @param init_weight Optional `(q x q)` symmetric positive-definite initial
+#'   weight matrix `W0`.
+#' @param jac_fn Optional R function `function(data, theta)` returning either a
+#'   list of `p` `(n x q)` numeric matrices or a `(p, n, q)` 3D numeric array of
+#'   analytical moment Jacobians `dg_{i,m}/dtheta_k`.
+#' @param iterated_max_iter Maximum outer iterations when `weighting = "iterated"`
+#'   (default `25L`).
+#' @param iterated_tol Outer convergence tolerance when `weighting = "iterated"`
+#'   (default `1e-7`).
+#' @param max_iter Maximum inner optimizer iterations (default `400L`).
+#' @param tol Optimizer gradient tolerance (default `1e-9`).
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param param_names Optional character vector of parameter names.
+#' @returns An S3 object of class `c("so_nonlinear_gmm", "so_panel_fit")`.
+#' @export
+so_nonlinear_gmm <- function(
+  data,
+  moments_fn,
+  theta_init,
+  n_moments = NULL,
+  weighting = c("two_step", "one_step", "iterated", "cue"),
+  moment_cov = c("hc0", "cluster", "newey_west"),
+  clusters = NULL,
+  newey_west_lags = NULL,
+  centered_moment_cov = FALSE,
+  efficient_vcov = TRUE,
+  init_weight = NULL,
+  jac_fn = NULL,
+  iterated_max_iter = 25L,
+  iterated_tol = 1e-7,
+  max_iter = 400L,
+  tol = 1e-9,
+  level = 0.95,
+  param_names = NULL
+) {
+  if (!is.function(moments_fn)) {
+    stop("`moments_fn` must be an R function(data, theta).", call. = FALSE)
+  }
+  if (!is.null(jac_fn) && !is.function(jac_fn)) {
+    stop("`jac_fn` must be an R function(data, theta) or NULL.", call. = FALSE)
+  }
+  weighting <- match.arg(weighting)
+  moment_cov <- match.arg(moment_cov)
+  data_mat <- panel_ensure_design_matrix(data, "data")
+  handle <- NonlinearGmmHandle$fit(
+    data_mat,
+    moments_fn,
+    ensure_real_vec(theta_init, "theta_init"),
+    weighting,
+    moment_cov,
+    ensure_scalar_bool(centered_moment_cov, "centered_moment_cov"),
+    ensure_scalar_bool(efficient_vcov, "efficient_vcov"),
+    ensure_scalar_int(iterated_max_iter, "iterated_max_iter"),
+    panel_ensure_scalar_real(iterated_tol, "iterated_tol"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(tol, "tol"),
+    panel_ensure_scalar_real(level, "level"),
+    as_opt_int(n_moments, "n_moments"),
+    clusters,
+    as_opt_int(newey_west_lags, "newey_west_lags"),
+    if (is.null(init_weight)) NULL else ensure_real_matrix(init_weight, "init_weight"),
+    jac_fn,
+    panel_as_opt_chr_vec(param_names, "param_names")
+  )
+  raw <- handle$to_list()
+  raw$.handle <- handle
+  raw$moments_fn <- moments_fn
+  raw$jac_fn <- jac_fn
+  panel_wrap_fit(raw, "so_nonlinear_gmm", match.call())
+}
+
+#' Difference-in-Sargan C-Test for Fitted Nonlinear GMM (`so_nonlinear_gmm`)
+#'
+#' Tests the validity of a suspect subset of moment conditions (`1`-based column
+#' indices) holding the full-model moment covariance matrix fixed so
+#' `C = J_full - J_kept >= 0` is algebraically guaranteed.
+#'
+#' @param fit A fitted `"so_nonlinear_gmm"` object.
+#' @param data Numeric vector or `(n x d)` matrix used for estimation.
+#' @param suspect_moment_indices Integer vector of 1-based suspect moment indices.
+#' @param moments_fn Optional override moment function (defaults to `fit$moments_fn`).
+#' @param jac_fn Optional override Jacobian function (defaults to `fit$jac_fn`).
+#' @returns An S3 `"so_htest"` object.
+#' @export
+so_nonlinear_gmm_c_test <- function(
+  fit,
+  data,
+  suspect_moment_indices,
+  moments_fn = NULL,
+  jac_fn = NULL
+) {
+  if (!inherits(fit, "so_nonlinear_gmm") || is.null(fit$.handle)) {
+    stop("`fit` must be a fitted `so_nonlinear_gmm` object.", call. = FALSE)
+  }
+  mf <- if (is.null(moments_fn)) fit$moments_fn else moments_fn
+  jf <- if (is.null(jac_fn)) fit$jac_fn else jac_fn
+  if (!is.function(mf)) {
+    stop("`moments_fn` must be an R function.", call. = FALSE)
+  }
+  if (!is.null(jf) && !is.function(jf)) {
+    stop("`jac_fn` must be an R function or NULL.", call. = FALSE)
+  }
+  raw <- fit$.handle$c_test(
+    panel_ensure_design_matrix(data, "data"),
+    ensure_int_vec(suspect_moment_indices, "suspect_moment_indices"),
+    mf,
+    jf
+  )
+  new_so_htest(raw)
+}
+
+#' Owen (2001) Empirical Likelihood for General Estimating Equations
+#'
+#' Evaluates the Wilks empirical likelihood ratio statistic `-2 log R`,
+#' probability weights, dual multiplier `lambda`, convex-hull feasibility, and
+#' optional DiCiccio-Hall-Romano Bartlett correction for an `(n x q)` moment
+#' matrix `g` (`so-panel::empirical_likelihood_estimating_eq`).
+#'
+#' @param g Numeric vector or `(n x q)` numeric matrix of estimating-equation values.
+#' @param max_iter Maximum damped Newton iterations (default `100L`).
+#' @param tol Dual optimality tolerance (default `1e-11`).
+#' @param bartlett Logical; apply Bartlett correction? Default `FALSE`.
+#' @returns An S3 object of class `"so_el"`.
+#' @export
+so_el_estimating_eq <- function(g, max_iter = 100L, tol = 1e-11, bartlett = FALSE) {
+  raw <- rs_panel_el_estimating_eq(
+    panel_ensure_design_matrix(g, "g"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_bool(bartlett, "bartlett")
+  )
+  raw$call <- match.call()
+  class(raw) <- "so_el"
+  raw
+}
+
+#' Owen (2001) Empirical Likelihood for Multivariate Mean `E[X] = mu0`
+#'
+#' @param x Numeric vector or `(n x q)` data matrix.
+#' @param mu0 Numeric hypothesized mean vector of length `q`.
+#' @param max_iter Maximum damped Newton iterations (default `100L`).
+#' @param tol Dual optimality tolerance (default `1e-11`).
+#' @param bartlett Logical; apply Bartlett correction? Default `FALSE`.
+#' @returns An S3 object of class `"so_el"`.
+#' @export
+so_el_mean <- function(x, mu0, max_iter = 100L, tol = 1e-11, bartlett = FALSE) {
+  raw <- rs_panel_el_mean(
+    panel_ensure_design_matrix(x, "x"),
+    ensure_real_vec(mu0, "mu0"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_bool(bartlett, "bartlett")
+  )
+  raw$call <- match.call()
+  class(raw) <- "so_el"
+  raw
+}
+
+#' Owen (2001) Empirical Likelihood for Univariate Mean `E[X] = mu0`
+#'
+#' @param x Numeric sample vector.
+#' @param mu0 Scalar hypothesized mean.
+#' @param max_iter Maximum damped Newton iterations (default `100L`).
+#' @param tol Dual optimality tolerance (default `1e-11`).
+#' @param bartlett Logical; apply Bartlett correction? Default `FALSE`.
+#' @returns An S3 object of class `"so_el"`.
+#' @export
+so_el_mean_1d <- function(x, mu0, max_iter = 100L, tol = 1e-11, bartlett = FALSE) {
+  raw <- rs_panel_el_mean_1d(
+    ensure_real_vec(x, "x"),
+    panel_ensure_scalar_real(mu0, "mu0"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    panel_ensure_scalar_real(tol, "tol"),
+    ensure_scalar_bool(bartlett, "bartlett")
+  )
+  raw$call <- match.call()
+  class(raw) <- "so_el"
+  raw
+}
+
+#' Exact 1D Profile Empirical Likelihood Confidence Interval for the Mean
+#'
+#' Computes the exact `(1 - alpha)` profile empirical likelihood confidence
+#' interval for a univariate population mean with optional Bartlett correction
+#' (`so-panel::el_mean_ci`).
+#'
+#' @param x Numeric sample vector.
+#' @param level Confidence level in `(0, 1)` (default `0.95`).
+#' @param bartlett Logical; apply Bartlett correction? Default `FALSE`.
+#' @returns An S3 object of class `"so_el_ci"`.
+#' @export
+so_el_mean_ci <- function(x, level = 0.95, bartlett = FALSE) {
+  raw <- rs_panel_el_mean_ci(
+    ensure_real_vec(x, "x"),
+    panel_ensure_scalar_real(level, "level"),
+    ensure_scalar_bool(bartlett, "bartlett")
+  )
+  raw$call <- match.call()
+  class(raw) <- "so_el_ci"
+  raw
+}
+
+#' @export
+print.so_el <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Empirical Likelihood (df = %d, in_hull = %s, converged = %s)\n",
+    x$df,
+    if (isTRUE(x$in_convex_hull)) "TRUE" else "FALSE",
+    if (isTRUE(x$converged)) "TRUE" else "FALSE"
+  ))
+  cat(sprintf("  -2 log R : %.6f (p-value = %.6g)\n", x$neg_two_log_r, x$p_value))
+  if (!is.null(x$neg_two_log_r_bartlett)) {
+    cat(sprintf(
+      "  Bartlett : %.6f (factor = %.6f)\n",
+      x$neg_two_log_r_bartlett,
+      x$bartlett_factor
+    ))
+  }
+  invisible(x)
+}
+
+#' @export
+print.so_el_ci <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Empirical Likelihood %.1f%% Mean CI (bartlett = %s): [%.6f, %.6f]\n",
+    100.0 * x$level,
+    if (isTRUE(x$bartlett)) "TRUE" else "FALSE",
+    x$lower,
+    x$upper
+  ))
+  invisible(x)
+}

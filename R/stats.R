@@ -2670,3 +2670,2861 @@ so_r2_oos <- function(y_true, y_pred, zero_benchmark = FALSE) {
     isTRUE(zero_benchmark)
   )
 }
+
+# ---------------------------------------------------------------------------
+# Group 13: Track 2 Conformal Prediction Expansion
+# ---------------------------------------------------------------------------
+
+#' Cross-Validation+ (CV+) Conformal Prediction Intervals via StatOxide
+#'
+#' Computes CV+ finite-sample prediction intervals from out-of-fold residuals,
+#' fold assignments, and per-fold test predictions via `so_stats::cv_plus_intervals`.
+#'
+#' @param oof_residuals Numeric vector of `n` non-negative out-of-fold absolute residuals.
+#' @param fold_ids Non-negative 0-based integer fold assignment vector of length `n`.
+#' @param fold_test_preds Numeric `m x K` matrix of test predictions from each of `K` fold models.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, and `mean_width`.
+#' @export
+so_cv_plus_intervals <- function(oof_residuals, fold_ids, fold_test_preds, alpha = 0.1) {
+  rs_stats_cv_plus_intervals(
+    ensure_real_vec(oof_residuals, "oof_residuals"),
+    fold_ids,
+    ensure_real_matrix(fold_test_preds, "fold_test_preds"),
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Jackknife+-after-Bootstrap (J+aB) Conformal Intervals via StatOxide
+#'
+#' Computes Jackknife+-after-Bootstrap prediction intervals via
+#' `so_stats::jackknife_plus_after_bootstrap`.
+#'
+#' @param y_train Numeric vector of `n` training targets.
+#' @param in_bag_counts Numeric `n x B` matrix of bootstrap replicate multiplicity counts.
+#' @param boot_train_preds Numeric `n x B` matrix of bootstrap training predictions.
+#' @param boot_test_preds Numeric `m x B` matrix of bootstrap test predictions.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @param aggregation Ensemble aggregation rule: `"mean"` (default) or `"median"`.
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, and `mean_width`.
+#' @export
+so_jackknife_plus_after_bootstrap <- function(
+  y_train,
+  in_bag_counts,
+  boot_train_preds,
+  boot_test_preds,
+  alpha = 0.1,
+  aggregation = "mean"
+) {
+  rs_stats_jackknife_plus_after_bootstrap(
+    ensure_real_vec(y_train, "y_train"),
+    ensure_real_matrix(in_bag_counts, "in_bag_counts"),
+    ensure_real_matrix(boot_train_preds, "boot_train_preds"),
+    ensure_real_matrix(boot_test_preds, "boot_test_preds"),
+    stats_as_double1(alpha, "alpha"),
+    as.character(aggregation)[1L]
+  )
+}
+
+#' Regularized Adaptive Prediction Sets (RAPS) via StatOxide
+#'
+#' Computes Angelopoulos et al. Regularized Adaptive Prediction Sets for
+#' multi-class classification via `so_stats::raps_prediction_sets`.
+#'
+#' @param cal_probs Numeric `n_cal x K` calibration probability matrix.
+#' @param cal_labels Non-negative 0-based integer calibration labels in `0..(K - 1)`.
+#' @param test_probs Numeric `n_test x K` test probability matrix.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @param lambda_reg Non-negative set-size regularization weight (default `0.01`).
+#' @param k_reg Non-negative integer rank threshold before penalty applies (default `1L`).
+#' @param randomized Logical; apply randomized boundary smoothing? Default `FALSE`.
+#' @param disallow_zero_sets Logical; guarantee non-empty prediction sets? Default `FALSE`.
+#' @param seed Optional non-negative integer RNG seed used when `randomized = TRUE` (default `42L`).
+#' @returns Named list with `sets`, `quantile`, `alpha`, `randomized`, and `mean_set_size`.
+#' @export
+so_raps_prediction_sets <- function(
+  cal_probs,
+  cal_labels,
+  test_probs,
+  alpha = 0.1,
+  lambda_reg = 0.01,
+  k_reg = 1L,
+  randomized = FALSE,
+  disallow_zero_sets = FALSE,
+  seed = 42L
+) {
+  rs_stats_raps_prediction_sets(
+    ensure_real_matrix(cal_probs, "cal_probs"),
+    cal_labels,
+    ensure_real_matrix(test_probs, "test_probs"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(lambda_reg, "lambda_reg"),
+    stats_as_int1(k_reg, "k_reg"),
+    isTRUE(randomized),
+    isTRUE(disallow_zero_sets),
+    as_opt_int(seed, "seed")
+  )
+}
+
+#' Group-Conditional Mondrian Split Conformal Regression via StatOxide
+#'
+#' Calibrates separate per-group conformal quantiles for group-conditional
+#' coverage via `so_stats::mondrian_conformal_regression`.
+#'
+#' @param cal_y Numeric vector of calibration targets.
+#' @param cal_pred Numeric vector of calibration point predictions.
+#' @param cal_groups Non-negative integer group IDs for calibration observations.
+#' @param test_pred Numeric vector of test point predictions.
+#' @param test_groups Non-negative integer group IDs for test observations.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @param allow_unseen_groups Logical; fall back to global quantile for unseen test groups? Default `FALSE`.
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, `mean_width`,
+#'   and named numeric vector `group_quantiles`.
+#' @export
+so_mondrian_conformal_regression <- function(
+  cal_y,
+  cal_pred,
+  cal_groups,
+  test_pred,
+  test_groups,
+  alpha = 0.1,
+  allow_unseen_groups = FALSE
+) {
+  rs_stats_mondrian_conformal_regression(
+    ensure_real_vec(cal_y, "cal_y"),
+    ensure_real_vec(cal_pred, "cal_pred"),
+    cal_groups,
+    ensure_real_vec(test_pred, "test_pred"),
+    test_groups,
+    stats_as_double1(alpha, "alpha"),
+    isTRUE(allow_unseen_groups)
+  )
+}
+
+#' Group-Conditional Mondrian Adaptive Prediction Sets (APS) via StatOxide
+#'
+#' Computes group-conditional Mondrian APS multi-class prediction sets via
+#' `so_stats::mondrian_aps`.
+#'
+#' @param cal_probs Numeric `n_cal x K` calibration class probability matrix.
+#' @param cal_labels Non-negative 0-based integer calibration class labels.
+#' @param cal_groups Non-negative integer calibration group IDs.
+#' @param test_probs Numeric `n_test x K` test class probability matrix.
+#' @param test_groups Non-negative integer test group IDs.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @param randomized Logical; apply randomized boundary smoothing? Default `FALSE`.
+#' @param allow_unseen_groups Logical; fall back to global quantile for unseen test groups? Default `FALSE`.
+#' @param seed Optional non-negative integer RNG seed used when `randomized = TRUE` (default `42L`).
+#' @returns Named list with `sets`, `quantile`, `alpha`, `randomized`,
+#'   `mean_set_size`, and `group_quantiles`.
+#' @export
+so_mondrian_aps <- function(
+  cal_probs,
+  cal_labels,
+  cal_groups,
+  test_probs,
+  test_groups,
+  alpha = 0.1,
+  randomized = FALSE,
+  allow_unseen_groups = FALSE,
+  seed = 42L
+) {
+  rs_stats_mondrian_aps(
+    ensure_real_matrix(cal_probs, "cal_probs"),
+    cal_labels,
+    cal_groups,
+    ensure_real_matrix(test_probs, "test_probs"),
+    test_groups,
+    stats_as_double1(alpha, "alpha"),
+    isTRUE(randomized),
+    isTRUE(allow_unseen_groups),
+    as_opt_int(seed, "seed")
+  )
+}
+
+#' Weighted Split Conformal Regression under Covariate Shift via StatOxide
+#'
+#' Computes Tibshirani et al. (2019) likelihood-ratio weighted split conformal
+#' intervals via `so_stats::weighted_conformal_regression`.
+#'
+#' @param cal_y Numeric vector of calibration targets.
+#' @param cal_pred Numeric vector of calibration predictions.
+#' @param cal_weights Positive likelihood-ratio weights for calibration observations.
+#' @param test_pred Numeric vector of test predictions.
+#' @param test_weights Positive likelihood-ratio weights for test observations.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, and `mean_width`.
+#' @export
+so_weighted_conformal_regression <- function(
+  cal_y,
+  cal_pred,
+  cal_weights,
+  test_pred,
+  test_weights,
+  alpha = 0.1
+) {
+  rs_stats_weighted_conformal_regression(
+    ensure_real_vec(cal_y, "cal_y"),
+    ensure_real_vec(cal_pred, "cal_pred"),
+    ensure_real_vec(cal_weights, "cal_weights"),
+    ensure_real_vec(test_pred, "test_pred"),
+    ensure_real_vec(test_weights, "test_weights"),
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Ensemble Batch Prediction Intervals (EnbPI) for Time Series via StatOxide
+#'
+#' Computes Xu & Xie (2021) sequential EnbPI conformal intervals via
+#' `so_stats::enbpi_intervals`.
+#'
+#' @param y_train Numeric vector of `n` training targets.
+#' @param in_bag_counts Numeric `n x B` bootstrap multiplicity matrix.
+#' @param boot_train_preds Numeric `n x B` bootstrap training prediction matrix.
+#' @param boot_test_preds Numeric `m x B` bootstrap test prediction matrix.
+#' @param y_test Optional numeric vector of `m` realized test targets for online residual updates.
+#' @param alpha Target miscoverage level in `(0, 1)` (default `0.1`).
+#' @param aggregation Ensemble aggregation rule: `"mean"` (default) or `"median"`.
+#' @param symmetric Logical; use symmetric absolute residuals (`TRUE`, default) or signed residuals (`FALSE`)?
+#' @param window_size Optional positive integer sliding residual window size.
+#' @param stride Positive integer batch update stride (default `1L`).
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, and `mean_width`.
+#' @export
+so_enbpi_intervals <- function(
+  y_train,
+  in_bag_counts,
+  boot_train_preds,
+  boot_test_preds,
+  y_test = NULL,
+  alpha = 0.1,
+  aggregation = "mean",
+  symmetric = TRUE,
+  window_size = NULL,
+  stride = 1L
+) {
+  rs_stats_enbpi_intervals(
+    ensure_real_vec(y_train, "y_train"),
+    ensure_real_matrix(in_bag_counts, "in_bag_counts"),
+    ensure_real_matrix(boot_train_preds, "boot_train_preds"),
+    ensure_real_matrix(boot_test_preds, "boot_test_preds"),
+    stats_as_double1(alpha, "alpha"),
+    as.character(aggregation)[1L],
+    isTRUE(symmetric),
+    stats_as_int1(stride, "stride"),
+    if (is.null(y_test)) NULL else ensure_real_vec(y_test, "y_test"),
+    as_opt_int(window_size, "window_size")
+  )
+}
+
+#' Adaptive Conformal Inference (ACI / AgACI) via StatOxide
+#'
+#' Runs Gibbs & Candes (2021) Adaptive Conformal Inference (`method = "aci"`) or
+#' Zaffran et al. (2022) Aggregated ACI (`method = "ag_aci"`) via
+#' `so_stats::aci_conformal`.
+#'
+#' @param cal_scores Numeric vector of initial non-negative calibration conformity scores.
+#' @param test_preds Numeric vector of sequential test point predictions.
+#' @param test_y Numeric vector of sequential realized test targets.
+#' @param alpha Target long-run miscoverage level in `(0, 1)` (default `0.1`).
+#' @param method Adaptation rule: `"aci"` (default) or `"ag_aci"`.
+#' @param gamma Positive learning rate for `method = "aci"` (default `0.01`).
+#' @param gammas Optional numeric vector of expert step sizes for `method = "ag_aci"`.
+#' @param window_size Optional positive integer sliding score window size.
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, `mean_width`,
+#'   `alpha_trajectory`, `errors`, and `empirical_miscoverage`.
+#' @export
+so_aci_conformal <- function(
+  cal_scores,
+  test_preds,
+  test_y,
+  alpha = 0.1,
+  method = "aci",
+  gamma = 0.01,
+  gammas = NULL,
+  window_size = NULL
+) {
+  rs_stats_aci_conformal(
+    ensure_real_vec(cal_scores, "cal_scores"),
+    ensure_real_vec(test_preds, "test_preds"),
+    ensure_real_vec(test_y, "test_y"),
+    stats_as_double1(alpha, "alpha"),
+    as.character(method)[1L],
+    stats_as_double1(gamma, "gamma"),
+    if (is.null(gammas)) NULL else ensure_real_vec(gammas, "gammas"),
+    as_opt_int(window_size, "window_size")
+  )
+}
+
+#' Aggregated Adaptive Conformal Inference (AgACI) via StatOxide
+#'
+#' Convenience wrapper for Zaffran et al. (2022) BOA-aggregated ACI calling
+#' `so_aci_conformal(..., method = "ag_aci")`.
+#'
+#' @param cal_scores Numeric vector of initial calibration conformity scores.
+#' @param test_preds Numeric vector of sequential test point predictions.
+#' @param test_y Numeric vector of sequential realized test targets.
+#' @param alpha Target long-run miscoverage level in `(0, 1)` (default `0.1`).
+#' @param gammas Optional numeric vector of expert step sizes (defaults to StatOxide AgACI grid).
+#' @param window_size Optional positive integer sliding score window size.
+#' @returns Named list with `lower`, `upper`, `quantile`, `alpha`, `mean_width`,
+#'   `alpha_trajectory`, `errors`, and `empirical_miscoverage`.
+#' @export
+so_ag_aci_conformal <- function(
+  cal_scores,
+  test_preds,
+  test_y,
+  alpha = 0.1,
+  gammas = NULL,
+  window_size = NULL
+) {
+  so_aci_conformal(
+    cal_scores = cal_scores,
+    test_preds = test_preds,
+    test_y = test_y,
+    alpha = alpha,
+    method = "ag_aci",
+    gammas = gammas,
+    window_size = window_size
+  )
+}
+
+#' Split Conformal Predictive System (CPS) via StatOxide
+#'
+#' Constructs a Vovk et al. (2019) Split Conformal Predictive System providing
+#' calibrated predictive CDF bounds, randomized CDF values, quantiles, and
+#' prediction intervals for each test observation via
+#' `so_stats::conformal_predictive_system`.
+#'
+#' @param cal_y Numeric vector of calibration targets.
+#' @param cal_pred Numeric vector of calibration point predictions.
+#' @param test_pred Numeric vector of test point predictions.
+#' @param cal_scales Optional positive calibration difficulty scales.
+#' @param test_scales Optional positive test difficulty scales.
+#' @returns An S3 object of class `"so_cps"` with fields `len`,
+#'   `sorted_residuals`, `test_preds`, `test_scales`, methods `cdf_bounds`,
+#'   `cdf`, `cdf_randomized`, `quantile`, `interval` (using 1-based `test_idx`),
+#'   and underlying handle `.handle`.
+#' @export
+so_conformal_predictive_system <- function(
+  cal_y,
+  cal_pred,
+  test_pred,
+  cal_scales = NULL,
+  test_scales = NULL
+) {
+  h <- ConformalPredictiveSystemHandle$fit(
+    ensure_real_vec(cal_y, "cal_y"),
+    ensure_real_vec(cal_pred, "cal_pred"),
+    ensure_real_vec(test_pred, "test_pred"),
+    if (is.null(cal_scales)) NULL else ensure_real_vec(cal_scales, "cal_scales"),
+    if (is.null(test_scales)) NULL else ensure_real_vec(test_scales, "test_scales")
+  )
+  structure(
+    list(
+      len = h$len(),
+      sorted_residuals = h$sorted_residuals(),
+      test_preds = h$test_preds(),
+      test_scales = h$test_scales(),
+      cdf_bounds = function(test_idx, y) {
+        h$cdf_bounds(stats_as_int1(test_idx, "test_idx"), stats_as_double1(y, "y"))
+      },
+      cdf = function(test_idx, y, tau = 0.5) {
+        h$cdf(
+          stats_as_int1(test_idx, "test_idx"),
+          stats_as_double1(y, "y"),
+          stats_as_double1(tau, "tau")
+        )
+      },
+      cdf_randomized = function(test_idx, y, seed = 42L) {
+        h$cdf_randomized(
+          stats_as_int1(test_idx, "test_idx"),
+          stats_as_double1(y, "y"),
+          stats_as_int1(seed, "seed")
+        )
+      },
+      quantile = function(test_idx, p) {
+        h$quantile(stats_as_int1(test_idx, "test_idx"), stats_as_double1(p, "p"))
+      },
+      interval = function(test_idx, alpha = 0.1) {
+        h$interval(stats_as_int1(test_idx, "test_idx"), stats_as_double1(alpha, "alpha"))
+      },
+      .handle = h
+    ),
+    class = "so_cps"
+  )
+}
+
+#' @export
+print.so_cps <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Conformal Predictive System (n_test = %d, n_cal = %d)\n",
+    x$len,
+    length(x$sorted_residuals)
+  ))
+  invisible(x)
+}
+
+#' Risk-Controlling Prediction Sets (RCPS) Threshold Selection via StatOxide
+#'
+#' Selects the smallest risk-controlling hyperparameter threshold `lambda_hat`
+#' via Bates et al. (2021) Hoeffding-Bentkus or Waudby-Smith-Ramdas upper
+#' confidence bounds via `so_stats::rcps_threshold`.
+#'
+#' @param losses Numeric `n x K` matrix of bounded `[0, 1]` calibration losses
+#'   (monotonically non-increasing across columns `1..K`).
+#' @param lambdas Numeric vector of `K` candidate threshold values.
+#' @param alpha Target risk level in `(0, 1)` (default `0.1`).
+#' @param delta Failure probability in `(0, 1)` (default `0.1`).
+#' @param bound Upper confidence bound method: `"hoeffding_bentkus"` (default)
+#'   or `"waudby_smith_ramdas"`.
+#' @returns Named list with `lambda_hat`, `selected_index` (1-based or `NULL`),
+#'   `empirical_risks`, `upper_confidence_bounds`, `alpha`, `delta`, and `bound`.
+#' @export
+so_rcps_threshold <- function(
+  losses,
+  lambdas,
+  alpha = 0.1,
+  delta = 0.1,
+  bound = "hoeffding_bentkus"
+) {
+  rs_stats_rcps_threshold(
+    ensure_real_matrix(losses, "losses"),
+    ensure_real_vec(lambdas, "lambdas"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(delta, "delta"),
+    as.character(bound)[1L]
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 14: Track 3 QMC, Sobol Sensitivity & Low-Discrepancy Generators
+# ---------------------------------------------------------------------------
+
+#' Joe-Kuo Sobol Low-Discrepancy Sequence Generator via StatOxide
+#'
+#' Constructs a stateful Joe-Kuo Sobol sequence generator supporting `"none"`,
+#' `"owen"`, `"digital_shift"`, and `"cranley_patterson"` scrambling via
+#' `so_stats::SobolSequence`.
+#'
+#' @param dim Positive integer dimension (`1 <= dim <= 1024`).
+#' @param scramble Scrambling mode: `"owen"` (default), `"none"`,
+#'   `"digital_shift"`, or `"cranley_patterson"`.
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_sobol_sequence"` with methods `dim()`,
+#'   `index()`, `reset()`, `fast_forward(n)`, `next_point()`, `generate(n)`,
+#'   `generate_pow2(m)`, and handle `.handle`.
+#' @export
+so_sobol_sequence <- function(dim, scramble = "owen", seed = 42L) {
+  h <- SobolSequenceHandle$new(
+    stats_as_int1(dim, "dim"),
+    as.character(scramble)[1L],
+    stats_as_int1(seed, "seed")
+  )
+  structure(
+    list(
+      dim = function() h$dim(),
+      index = function() h$index(),
+      reset = function() {
+        h$reset()
+        invisible(NULL)
+      },
+      fast_forward = function(n) {
+        h$fast_forward(stats_as_int1(n, "n"))
+        invisible(NULL)
+      },
+      next_point = function() h$next_point(),
+      generate = function(n) h$generate(stats_as_int1(n, "n")),
+      generate_pow2 = function(m) h$generate_pow2(stats_as_int1(m, "m")),
+      .handle = h
+    ),
+    class = "so_sobol_sequence"
+  )
+}
+
+#' @export
+print.so_sobol_sequence <- function(x, ...) {
+  cat(sprintf("StatOxide SobolSequence (dim = %d, index = %d)\n", x$dim(), x$index()))
+  invisible(x)
+}
+
+#' Halton Low-Discrepancy Sequence Generator via StatOxide
+#'
+#' Constructs a stateful Halton sequence generator supporting `"none"`,
+#' `"faure"`, and `"owen"` scrambling via `so_stats::HaltonSequence`.
+#'
+#' @param dim Positive integer dimension.
+#' @param scramble Scrambling mode: `"none"` (default), `"faure"`, or `"owen"`.
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_halton_sequence"` with methods `dim()`,
+#'   `index()`, `reset()`, `fast_forward(n)`, `next_point()`, `generate(n)`,
+#'   and handle `.handle`.
+#' @export
+so_halton_sequence <- function(dim, scramble = "none", seed = 42L) {
+  h <- HaltonSequenceHandle$new(
+    stats_as_int1(dim, "dim"),
+    as.character(scramble)[1L],
+    stats_as_int1(seed, "seed")
+  )
+  structure(
+    list(
+      dim = function() h$dim(),
+      index = function() h$index(),
+      reset = function() {
+        h$reset()
+        invisible(NULL)
+      },
+      fast_forward = function(n) {
+        h$fast_forward(stats_as_int1(n, "n"))
+        invisible(NULL)
+      },
+      next_point = function() h$next_point(),
+      generate = function(n) h$generate(stats_as_int1(n, "n")),
+      .handle = h
+    ),
+    class = "so_halton_sequence"
+  )
+}
+
+#' @export
+print.so_halton_sequence <- function(x, ...) {
+  cat(sprintf("StatOxide HaltonSequence (dim = %d, index = %d)\n", x$dim(), x$index()))
+  invisible(x)
+}
+
+#' Latin Hypercube Sampler via StatOxide
+#'
+#' Constructs a Latin Hypercube Sampling (LHS) generator supporting `"random"`,
+#' `"centered"`, and `"maximin"` modes via `so_stats::LatinHypercube`.
+#'
+#' @param dim Positive integer dimension.
+#' @param mode Sampling mode: `"random"` (default), `"centered"`, or `"maximin"`.
+#' @param iterations Positive integer exchange iterations for `mode = "maximin"` (default `100L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns An S3 object of class `"so_latin_hypercube"` with methods `dim()`,
+#'   `generate(n)`, and handle `.handle`.
+#' @export
+so_latin_hypercube <- function(dim, mode = "random", iterations = 100L, seed = 42L) {
+  h <- LatinHypercubeHandle$new(
+    stats_as_int1(dim, "dim"),
+    as.character(mode)[1L],
+    stats_as_int1(iterations, "iterations"),
+    stats_as_int1(seed, "seed")
+  )
+  structure(
+    list(
+      dim = function() h$dim(),
+      generate = function(n) h$generate(stats_as_int1(n, "n")),
+      .handle = h
+    ),
+    class = "so_latin_hypercube"
+  )
+}
+
+#' @export
+print.so_latin_hypercube <- function(x, ...) {
+  cat(sprintf("StatOxide LatinHypercube (dim = %d)\n", x$dim()))
+  invisible(x)
+}
+
+#' Affine Hyperrectangle Scaling for QMC Points via StatOxide
+#'
+#' Maps unit-hypercube points in `[0, 1]^d` onto `[lower, upper]` via
+#' `so_stats::qmc_scale`.
+#'
+#' @param points Numeric `n x d` matrix of points.
+#' @param lower Numeric vector of length `d` lower bounds.
+#' @param upper Numeric vector of length `d` upper bounds (`lower < upper`).
+#' @returns Numeric `n x d` scaled point matrix.
+#' @export
+so_qmc_scale <- function(points, lower, upper) {
+  rs_stats_qmc_scale(
+    ensure_real_matrix(points, "points"),
+    ensure_real_vec(lower, "lower"),
+    ensure_real_vec(upper, "upper")
+  )
+}
+
+#' Hickernell Squared Centered L2-Discrepancy via StatOxide
+#'
+#' Computes the exact squared centered L2-discrepancy of a point set in
+#' `[0, 1]^d` via `so_stats::centered_discrepancy`.
+#'
+#' @param points Numeric `n x d` matrix with entries in `[0, 1]`.
+#' @returns Numeric scalar squared centered L2-discrepancy.
+#' @export
+so_centered_discrepancy <- function(points) {
+  rs_stats_centered_discrepancy(ensure_real_matrix(points, "points"))
+}
+
+#' Randomized Quasi-Monte Carlo Integration via StatOxide
+#'
+#' Integrates a scalar R function `f(x)` over `[lower, upper]` using independent
+#' Owen-scrambled Sobol replicates via `so_stats::qmc_integrate`.
+#'
+#' @param f R function taking a numeric vector `x` of length `d` and returning a finite numeric scalar.
+#' @param lower Numeric vector of length `d` lower integration bounds.
+#' @param upper Numeric vector of length `d` upper integration bounds.
+#' @param n_points_pow2 Integer exponent `m` giving `2^m` Sobol points per replicate (default `8L`).
+#' @param n_replicates Integer number of independent Owen-scrambled replicates (`>= 2L`, default `8L`).
+#' @param alpha Significance level in `(0, 1)` for Student-t confidence interval (default `0.05`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns Named list with `estimate`, `std_error`, `conf_int`, `replicates`,
+#'   `n_points`, and `n_replicates`.
+#' @export
+so_qmc_integrate <- function(
+  f,
+  lower,
+  upper,
+  n_points_pow2 = 8L,
+  n_replicates = 8L,
+  alpha = 0.05,
+  seed = 42L
+) {
+  if (!is.function(f)) {
+    stop("`f` must be an R function.", call. = FALSE)
+  }
+  rs_stats_qmc_integrate(
+    f,
+    ensure_real_vec(lower, "lower"),
+    ensure_real_vec(upper, "upper"),
+    stats_as_int1(n_points_pow2, "n_points_pow2"),
+    stats_as_int1(n_replicates, "n_replicates"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_int1(seed, "seed")
+  )
+}
+
+#' Saltelli / Jansen Sobol Global Sensitivity Indices via StatOxide
+#'
+#' Computes first-order (`S_i`, Saltelli 2010) and total-effect (`S_Ti`, Jansen 1999)
+#' Sobol global sensitivity indices with analytical Janon delta-method SEs and
+#' optional paired row-bootstrap SEs/CIs via `so_stats::sobol_sensitivity_indices`.
+#'
+#' @param f R function taking a numeric vector `x` of length `d` and returning a finite numeric scalar.
+#' @param lower Numeric vector of length `d` lower parameter bounds.
+#' @param upper Numeric vector of length `d` upper parameter bounds.
+#' @param n_base_pow2 Integer exponent `m` (`2 <= m <= 20`) giving base sample size `2^m` (default `7L`).
+#' @param n_boot Non-negative integer number of bootstrap resamples (`0L` for analytical CIs, default `100L`).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns Named list with `first_order`, `total_order`,
+#'   `first_order_se_analytical`, `total_order_se_analytical`,
+#'   `first_order_se_boot`, `total_order_se_boot`, `first_order_ci`,
+#'   `total_order_ci`, `output_variance`, `n_base`, and `n_evals`.
+#' @export
+so_sobol_sensitivity_indices <- function(
+  f,
+  lower,
+  upper,
+  n_base_pow2 = 7L,
+  n_boot = 100L,
+  alpha = 0.05,
+  seed = 42L
+) {
+  if (!is.function(f)) {
+    stop("`f` must be an R function.", call. = FALSE)
+  }
+  rs_stats_sobol_sensitivity_indices(
+    f,
+    ensure_real_vec(lower, "lower"),
+    ensure_real_vec(upper, "upper"),
+    stats_as_int1(n_base_pow2, "n_base_pow2"),
+    stats_as_int1(n_boot, "n_boot"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_int1(seed, "seed")
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 15: Track 3 MICE Multiple Imputation (`MiceEngine`)
+# ---------------------------------------------------------------------------
+
+#' Multiple Imputation by Chained Equations (MICE) via StatOxide
+#'
+#' Fits MICE on a numeric matrix `x` containing `NA`/`NaN` missing entries using
+#' predictive mean matching (`"pmm"`), Bayesian linear (`"bayesian_linear"`),
+#' Bayesian logistic (`"bayesian_logit"`), random forest (`"random_forest"`),
+#' or random observed sampling (`"sample"`) via `so_stats::MiceEngine`.
+#'
+#' @param x Numeric `n x p` matrix with `NA`/`NaN` indicating missing entries.
+#' @param m Positive integer number of multiple imputations (default `5L`).
+#' @param max_iter Positive integer Gibbs chained-equation iterations (default `10L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @param method Default imputation method: `"pmm"` (default), `"bayesian_linear"`,
+#'   `"bayesian_logit"`, `"random_forest"`, or `"sample"`.
+#' @param pmm_donors Positive integer number of PMM donors (default `5L`).
+#' @param pmm_match_type PMM matching variant: `"type1"` (default) or `"type2"`.
+#' @param rf_n_trees Positive integer number of trees for `"random_forest"` (default `10L`).
+#' @param rf_min_leaf Positive integer minimum leaf size for `"random_forest"` (default `5L`).
+#' @param column_methods Optional named character vector or list mapping 1-based column
+#'   indices (as names, e.g. `c("2" = "bayesian_logit")`) to per-column method names.
+#' @param predictor_matrix Optional numeric/logical `p x p` binary matrix specifying predictors.
+#' @param visit_sequence Column visit order: `"left_to_right"` (default), `"monotone"`,
+#'   `"random"`, or a 1-based integer vector of column indices.
+#' @returns An S3 object of class `"so_mice"` containing `imputed_datasets`,
+#'   `missing_counts`, `trace`, `n_obs`, `n_cols`, `m`, `max_iter`, `seed`,
+#'   `impute_new_data`, and `.handle`.
+#' @export
+so_mice_impute <- function(
+  x,
+  m = 5L,
+  max_iter = 10L,
+  seed = 42L,
+  method = "pmm",
+  pmm_donors = 5L,
+  pmm_match_type = "type1",
+  rf_n_trees = 10L,
+  rf_min_leaf = 5L,
+  column_methods = NULL,
+  predictor_matrix = NULL,
+  visit_sequence = "left_to_right"
+) {
+  xm <- ensure_real_matrix(x, "x")
+  cm_cols <- NULL
+  cm_names <- NULL
+  if (!is.null(column_methods)) {
+    nm <- names(column_methods)
+    if (is.null(nm) || any(!nzchar(nm))) {
+      stop("`column_methods` must be a named vector/list with 1-based column index names.", call. = FALSE)
+    }
+    col_idx <- suppressWarnings(as.integer(nm))
+    if (anyNA(col_idx) || any(col_idx < 1L)) {
+      stop("`column_methods` names must be positive 1-based column indices.", call. = FALSE)
+    }
+    cm_cols <- as.integer(col_idx - 1L)
+    cm_names <- as.character(unlist(column_methods, use.names = FALSE))
+  }
+  pm_arg <- NULL
+  if (!is.null(predictor_matrix)) {
+    pm <- if (is.logical(predictor_matrix) && is.matrix(predictor_matrix)) {
+      storage.mode(predictor_matrix) <- "double"
+      predictor_matrix
+    } else {
+      ensure_real_matrix(predictor_matrix, "predictor_matrix")
+    }
+    pm_arg <- pm
+  }
+  vs_name <- NULL
+  vs_custom <- NULL
+  if (is.numeric(visit_sequence)) {
+    vi <- ensure_int_vec(visit_sequence, "visit_sequence")
+    if (any(vi < 1L)) {
+      stop("Custom `visit_sequence` indices must be >= 1.", call. = FALSE)
+    }
+    vs_name <- "custom"
+    vs_custom <- as.integer(vi - 1L)
+  } else {
+    vs_name <- ensure_scalar_chr(visit_sequence, "visit_sequence")
+  }
+
+  h <- MiceResultHandle$fit(
+    xm,
+    stats_as_int1(m, "m"),
+    stats_as_int1(max_iter, "max_iter"),
+    stats_as_int1(seed, "seed"),
+    as.character(method)[1L],
+    stats_as_int1(pmm_donors, "pmm_donors"),
+    as.character(pmm_match_type)[1L],
+    stats_as_int1(rf_n_trees, "rf_n_trees"),
+    stats_as_int1(rf_min_leaf, "rf_min_leaf"),
+    vs_name,
+    cm_cols,
+    cm_names,
+    pm_arg,
+    vs_custom
+  )
+  meta <- h$meta()
+  structure(
+    list(
+      imputed_datasets = h$imputed_datasets(),
+      missing_counts = h$missing_counts(),
+      trace = h$trace(),
+      n_obs = meta$n_obs,
+      n_cols = meta$n_cols,
+      m = meta$m,
+      max_iter = meta$max_iter,
+      seed = meta$seed,
+      impute_new_data = function(x_new, seed = 42L) {
+        h$impute_new_data(ensure_real_matrix(x_new, "x_new"), stats_as_int1(seed, "seed"))
+      },
+      .handle = h
+    ),
+    class = "so_mice"
+  )
+}
+
+#' @export
+print.so_mice <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide MICE Imputation (m = %d, n_obs = %d, n_cols = %d, max_iter = %d, total_missing = %d)\n",
+    x$m,
+    x$n_obs,
+    x$n_cols,
+    x$max_iter,
+    sum(x$missing_counts)
+  ))
+  invisible(x)
+}
+
+#' @export
+predict.so_mice <- function(object, newdata, seed = 42L, ...) {
+  object$.handle$impute_new_data(
+    ensure_real_matrix(newdata, "newdata"),
+    stats_as_int1(seed, "seed")
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 16: Track 3 Streaming Online Statistics (5 flagship structs)
+# ---------------------------------------------------------------------------
+
+#' Streaming 4-Moment Univariate Accumulator (`OnlineMeanVar`) via StatOxide
+#'
+#' Creates a Pébay (2008) single-pass and parallel-mergeable 4-moment streaming
+#' accumulator via `so_stats::OnlineMeanVar`.
+#'
+#' @returns An S3 object of class `"so_online_mean_var"` with streaming methods
+#'   `fit_one`, `fit_slice`, `merge`, `n_obs`, `mean`, `variance`, `std_dev`,
+#'   `skewness`, `excess_kurtosis`, `min`, `max`, `sum_sq_dev`,
+#'   `sum_sq_uncentered`, and handle `.handle`.
+#' @export
+so_online_mean_var <- function() {
+  h <- OnlineMeanVarHandle$new()
+  structure(
+    list(
+      fit_one = function(obs) {
+        h$fit_one(stats_as_double1(obs, "obs"))
+        invisible(NULL)
+      },
+      fit_slice = function(batch) {
+        h$fit_slice(ensure_real_vec(batch, "batch"))
+        invisible(NULL)
+      },
+      merge = function(other) {
+        if (!inherits(other, "so_online_mean_var")) {
+          stop("`other` must be an `so_online_mean_var` object.", call. = FALSE)
+        }
+        h$merge(other$.handle)
+        invisible(NULL)
+      },
+      n_obs = function() h$n_obs(),
+      mean = function() h$mean(),
+      variance = function(ddof = 1L) h$variance(stats_as_int1(ddof, "ddof")),
+      std_dev = function(ddof = 1L) h$std_dev(stats_as_int1(ddof, "ddof")),
+      skewness = function() h$skewness(),
+      excess_kurtosis = function() h$excess_kurtosis(),
+      min = function() h$min(),
+      max = function() h$max(),
+      sum_sq_dev = function() h$sum_sq_dev(),
+      sum_sq_uncentered = function() h$sum_sq_uncentered(),
+      .handle = h
+    ),
+    class = "so_online_mean_var"
+  )
+}
+
+#' @export
+print.so_online_mean_var <- function(x, ...) {
+  cat(sprintf("StatOxide OnlineMeanVar (n_obs = %d)\n", x$n_obs()))
+  invisible(x)
+}
+
+#' Streaming Multivariate Covariance & Correlation Accumulator (`OnlineCov`) via StatOxide
+#'
+#' Creates a Pébay (2008) streaming multivariate mean, covariance, and
+#' correlation accumulator via `so_stats::OnlineCov`.
+#'
+#' @param dim Positive integer number of variables.
+#' @returns An S3 object of class `"so_online_cov"` with methods `dim`, `n_obs`,
+#'   `fit_one`, `fit_slice`, `merge`, `mean`, `cov`, `corr`, and handle `.handle`.
+#' @export
+so_online_cov <- function(dim) {
+  h <- OnlineCovHandle$new(stats_as_int1(dim, "dim"))
+  structure(
+    list(
+      dim = function() h$dim(),
+      n_obs = function() h$n_obs(),
+      fit_one = function(obs) {
+        h$fit_one(ensure_real_vec(obs, "obs"))
+        invisible(NULL)
+      },
+      fit_slice = function(batch) {
+        h$fit_slice(ensure_real_matrix(batch, "batch"))
+        invisible(NULL)
+      },
+      merge = function(other) {
+        if (!inherits(other, "so_online_cov")) {
+          stop("`other` must be an `so_online_cov` object.", call. = FALSE)
+        }
+        h$merge(other$.handle)
+        invisible(NULL)
+      },
+      mean = function() h$mean(),
+      cov = function(ddof = 1L) h$cov(stats_as_int1(ddof, "ddof")),
+      corr = function() h$corr(),
+      .handle = h
+    ),
+    class = "so_online_cov"
+  )
+}
+
+#' @export
+print.so_online_cov <- function(x, ...) {
+  cat(sprintf("StatOxide OnlineCov (dim = %d, n_obs = %d)\n", x$dim(), x$n_obs()))
+  invisible(x)
+}
+
+#' Jain-Chlamtac O(1)-Memory Streaming P-Squared Quantile Estimator via StatOxide
+#'
+#' Creates a streaming P2 quantile estimator via `so_stats::P2Quantile`.
+#'
+#' @param q Target quantile probability strictly in `(0, 1)`.
+#' @returns An S3 object of class `"so_p2_quantile"` with methods `target_q`,
+#'   `n_obs`, `fit_one`, `fit_slice`, `merge`, `quantile`, and handle `.handle`.
+#' @export
+so_p2_quantile <- function(q = 0.5) {
+  h <- P2QuantileHandle$new(stats_as_double1(q, "q"))
+  structure(
+    list(
+      target_q = function() h$target_q(),
+      n_obs = function() h$n_obs(),
+      fit_one = function(obs) {
+        h$fit_one(stats_as_double1(obs, "obs"))
+        invisible(NULL)
+      },
+      fit_slice = function(batch) {
+        h$fit_slice(ensure_real_vec(batch, "batch"))
+        invisible(NULL)
+      },
+      merge = function(other) {
+        if (!inherits(other, "so_p2_quantile")) {
+          stop("`other` must be an `so_p2_quantile` object.", call. = FALSE)
+        }
+        h$merge(other$.handle)
+        invisible(NULL)
+      },
+      quantile = function() h$quantile(),
+      .handle = h
+    ),
+    class = "so_p2_quantile"
+  )
+}
+
+#' @export
+print.so_p2_quantile <- function(x, ...) {
+  cat(sprintf("StatOxide P2Quantile (q = %g, n_obs = %d)\n", x$target_q(), x$n_obs()))
+  invisible(x)
+}
+
+#' Streaming Block-QR Factorizer (`OnlineQr`) via StatOxide
+#'
+#' Creates an O(k^2)-memory MapReduce-mergeable upper-triangular QR factorizer
+#' via `so_stats::OnlineQr`.
+#'
+#' @param ncols Positive integer number of columns.
+#' @returns An S3 object of class `"so_online_qr"` with methods `ncols`, `n_obs`,
+#'   `fit_one`, `fit_slice`, `merge`, `flush`, `r_matrix`, and handle `.handle`.
+#' @export
+so_online_qr <- function(ncols) {
+  h <- OnlineQrHandle$new(stats_as_int1(ncols, "ncols"))
+  structure(
+    list(
+      ncols = function() h$ncols(),
+      n_obs = function() h$n_obs(),
+      fit_one = function(obs) {
+        h$fit_one(ensure_real_vec(obs, "obs"))
+        invisible(NULL)
+      },
+      fit_slice = function(batch) {
+        h$fit_slice(ensure_real_matrix(batch, "batch"))
+        invisible(NULL)
+      },
+      merge = function(other) {
+        if (!inherits(other, "so_online_qr")) {
+          stop("`other` must be an `so_online_qr` object.", call. = FALSE)
+        }
+        h$merge(other$.handle)
+        invisible(NULL)
+      },
+      flush = function() {
+        h$flush()
+        invisible(NULL)
+      },
+      r_matrix = function() h$r_matrix(),
+      .handle = h
+    ),
+    class = "so_online_qr"
+  )
+}
+
+#' @export
+print.so_online_qr <- function(x, ...) {
+  cat(sprintf("StatOxide OnlineQr (ncols = %d, n_obs = %d)\n", x$ncols(), x$n_obs()))
+  invisible(x)
+}
+
+#' Streaming QR Ordinary Least Squares (`OnlineOls`) via StatOxide
+#'
+#' Creates a streaming & parallel-mergeable QR-based OLS estimator via
+#' `so_stats::OnlineOls`.
+#'
+#' @param n_features Positive integer number of predictor features.
+#' @param fit_intercept Logical; include an intercept term? Default `TRUE`.
+#' @returns An S3 object of class `"so_online_ols"` with methods `n_features`,
+#'   `fit_intercept`, `design_dim`, `n_obs`, `fit_one`, `fit_slice`, `merge`,
+#'   `solve`, and handle `.handle`.
+#' @export
+so_online_ols <- function(n_features, fit_intercept = TRUE) {
+  h <- OnlineOlsHandle$new(stats_as_int1(n_features, "n_features"), isTRUE(fit_intercept))
+  structure(
+    list(
+      n_features = function() h$n_features(),
+      fit_intercept = function() h$fit_intercept(),
+      design_dim = function() h$design_dim(),
+      n_obs = function() h$n_obs(),
+      fit_one = function(x, y) {
+        h$fit_one(ensure_real_vec(x, "x"), stats_as_double1(y, "y"))
+        invisible(NULL)
+      },
+      fit_slice = function(x, y) {
+        h$fit_slice(ensure_real_matrix(x, "x"), ensure_real_vec(y, "y"))
+        invisible(NULL)
+      },
+      merge = function(other) {
+        if (!inherits(other, "so_online_ols")) {
+          stop("`other` must be an `so_online_ols` object.", call. = FALSE)
+        }
+        h$merge(other$.handle)
+        invisible(NULL)
+      },
+      solve = function(alpha = 0.05, names = NULL) {
+        h$solve(stats_as_double1(alpha, "alpha"), as_opt_chr_vec(names, "names"))
+      },
+      .handle = h
+    ),
+    class = "so_online_ols"
+  )
+}
+
+#' @export
+print.so_online_ols <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide OnlineOls (n_features = %d, fit_intercept = %s, n_obs = %d)\n",
+    x$n_features(),
+    x$fit_intercept(),
+    x$n_obs()
+  ))
+  invisible(x)
+}
+
+# ---------------------------------------------------------------------------
+# Group 17: Track 3 Applied Statistics Expansion
+# ---------------------------------------------------------------------------
+
+#' Barnard's Unconditional Exact Test for 2x2 Tables via StatOxide
+#'
+#' Computes Barnard's unconditional exact test using pooled score or unpooled
+#' Wald statistics via `so_stats::barnard_exact_2x2`.
+#'
+#' @param table Numeric/integer 2x2 contingency table of non-negative counts.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @param statistic Test statistic: `"score"` (default) or `"wald"`.
+#' @returns Named list with `statistic`, `p_value`, `nuisance_param`,
+#'   `alternative`, and `statistic_kind`.
+#' @export
+so_barnard_exact_2x2 <- function(
+  table,
+  alternative = c("two.sided", "less", "greater"),
+  statistic = "score"
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_barnard_exact_2x2(
+    ensure_real_matrix(table, "table"),
+    alternative,
+    as.character(statistic)[1L]
+  )
+}
+
+#' Boschloo's Unconditional Exact Test for 2x2 Tables via StatOxide
+#'
+#' Computes Boschloo's uniformly more powerful unconditional exact test via
+#' `so_stats::boschloo_exact_2x2`.
+#'
+#' @param table Numeric/integer 2x2 contingency table of non-negative counts.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Named list with `fisher_p_value`, `p_value`, `nuisance_param`, and `alternative`.
+#' @export
+so_boschloo_exact_2x2 <- function(table, alternative = c("two.sided", "less", "greater")) {
+  alternative <- match.arg(alternative)
+  rs_stats_boschloo_exact_2x2(ensure_real_matrix(table, "table"), alternative)
+}
+
+#' Jonckheere-Terpstra Ordered Alternatives Test via StatOxide
+#'
+#' Tests for a monotonic ordering across `k >= 2` independent groups via
+#' `so_stats::jonckheere_terpstra_test`.
+#'
+#' @param groups List of numeric vectors representing ordered groups.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns An S3 object of class `"so_htest"`.
+#' @export
+so_jonckheere_terpstra_test <- function(groups, alternative = c("two.sided", "less", "greater")) {
+  alternative <- match.arg(alternative)
+  raw <- rs_stats_jonckheere_terpstra_test(stats_ensure_groups(groups), alternative)
+  new_so_htest(raw, data_name = deparse(substitute(groups)))
+}
+
+#' Page's L Trend Test for Ordered Repeated Measures via StatOxide
+#'
+#' Tests for a monotonically increasing trend across ordered columns of a
+#' complete block design matrix via `so_stats::page_trend_test`.
+#'
+#' @param data Numeric `n_blocks x k` matrix (rows = blocks/subjects, cols = ordered conditions).
+#' @returns An S3 object of class `"so_htest"`.
+#' @export
+so_page_trend_test <- function(data) {
+  raw <- rs_stats_page_trend_test(ensure_real_matrix(data, "data"))
+  new_so_htest(raw, data_name = deparse(substitute(data)))
+}
+
+#' One-Sample Two One-Sided Tests (TOST) Equivalence Test via StatOxide
+#'
+#' Tests equivalence of a sample mean within `(low, high)` via
+#' `so_stats::tost_1samp`.
+#'
+#' @param x Numeric vector of observations.
+#' @param low Lower equivalence margin.
+#' @param high Upper equivalence margin (`low < high`).
+#' @returns Named list with `p_value`, `lower_test`, `upper_test`, `mean_diff`,
+#'   `low`, and `high`.
+#' @export
+so_tost_1samp <- function(x, low, high) {
+  raw <- rs_stats_tost_1samp(
+    ensure_real_vec(x, "x"),
+    stats_as_double1(low, "low"),
+    stats_as_double1(high, "high")
+  )
+  raw$lower_test <- new_so_htest(raw$lower_test, data_name = deparse(substitute(x)))
+  raw$upper_test <- new_so_htest(raw$upper_test, data_name = deparse(substitute(x)))
+  raw
+}
+
+#' Paired Two One-Sided Tests (TOST) Equivalence Test via StatOxide
+#'
+#' Tests equivalence of paired differences `x - y` within `(low, high)` via
+#' `so_stats::tost_paired`.
+#'
+#' @param x Numeric vector of observations for condition 1.
+#' @param y Numeric vector of observations for condition 2.
+#' @param low Lower equivalence margin.
+#' @param high Upper equivalence margin (`low < high`).
+#' @returns Named list with `p_value`, `lower_test`, `upper_test`, `mean_diff`,
+#'   `low`, and `high`.
+#' @export
+so_tost_paired <- function(x, y, low, high) {
+  dname <- paste(deparse(substitute(x)), "and", deparse(substitute(y)))
+  raw <- rs_stats_tost_paired(
+    ensure_real_vec(x, "x"),
+    ensure_real_vec(y, "y"),
+    stats_as_double1(low, "low"),
+    stats_as_double1(high, "high")
+  )
+  raw$lower_test <- new_so_htest(raw$lower_test, data_name = dname)
+  raw$upper_test <- new_so_htest(raw$upper_test, data_name = dname)
+  raw
+}
+
+#' Two-Proportion TOST Equivalence Test via StatOxide
+#'
+#' Tests equivalence of two independent proportions `p1 - p2` within `(low, high)`
+#' via `so_stats::tost_two_proportions`.
+#'
+#' @param count1 Non-negative integer successes in group 1.
+#' @param n1 Positive integer trials in group 1.
+#' @param count2 Non-negative integer successes in group 2.
+#' @param n2 Positive integer trials in group 2.
+#' @param low Lower equivalence margin.
+#' @param high Upper equivalence margin (`low < high`).
+#' @returns Named list with `p_value`, `lower_test`, `upper_test`, `mean_diff`,
+#'   `low`, and `high`.
+#' @export
+so_tost_two_proportions <- function(count1, n1, count2, n2, low, high) {
+  raw <- rs_stats_tost_two_proportions(
+    stats_as_double1(count1, "count1"),
+    stats_as_double1(n1, "n1"),
+    stats_as_double1(count2, "count2"),
+    stats_as_double1(n2, "n2"),
+    stats_as_double1(low, "low"),
+    stats_as_double1(high, "high")
+  )
+  raw$lower_test <- new_so_htest(raw$lower_test, data_name = "two proportions")
+  raw$upper_test <- new_so_htest(raw$upper_test, data_name = "two proportions")
+  raw
+}
+
+#' Fisher-Z Correlation TOST Equivalence Test via StatOxide
+#'
+#' Tests equivalence of an observed Pearson correlation `r` (sample size `n`)
+#' within `(low, high)` via `so_stats::tost_correlation`.
+#'
+#' @param r Observed Pearson correlation strictly in `(-1, 1)`.
+#' @param n Integer sample size (`>= 4L`).
+#' @param low Lower equivalence margin in `(-1, 1)`.
+#' @param high Upper equivalence margin in `(-1, 1)` (`low < high`).
+#' @returns Named list with `p_value`, `lower_test`, `upper_test`, `mean_diff`,
+#'   `low`, and `high`.
+#' @export
+so_tost_correlation <- function(r, n, low, high) {
+  raw <- rs_stats_tost_correlation(
+    stats_as_double1(r, "r"),
+    stats_as_int1(n, "n"),
+    stats_as_double1(low, "low"),
+    stats_as_double1(high, "high")
+  )
+  raw$lower_test <- new_so_htest(raw$lower_test, data_name = "correlation")
+  raw$upper_test <- new_so_htest(raw$upper_test, data_name = "correlation")
+  raw
+}
+
+#' Power for One-Sample t-Test via StatOxide
+#'
+#' Computes exact noncentral-t power for a one-sample mean test via
+#' `so_stats::power_one_sample_mean`.
+#'
+#' @param n Positive integer sample size.
+#' @param d Standardized effect size (Cohen's d).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Numeric scalar power in `[0, 1]`.
+#' @export
+so_power_one_sample_mean <- function(
+  n,
+  d,
+  alpha = 0.05,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_power_one_sample_mean(
+    stats_as_int1(n, "n"),
+    stats_as_double1(d, "d"),
+    stats_as_double1(alpha, "alpha"),
+    alternative
+  )
+}
+
+#' Power for Paired t-Test via StatOxide
+#'
+#' Computes exact noncentral-t power for a paired mean test via
+#' `so_stats::power_paired_mean`.
+#'
+#' @param n Positive integer number of pairs.
+#' @param d Standardized paired effect size (Cohen's dz).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Numeric scalar power in `[0, 1]`.
+#' @export
+so_power_paired_mean <- function(
+  n,
+  d,
+  alpha = 0.05,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_power_paired_mean(
+    stats_as_int1(n, "n"),
+    stats_as_double1(d, "d"),
+    stats_as_double1(alpha, "alpha"),
+    alternative
+  )
+}
+
+#' Power for Balanced One-Way ANOVA via StatOxide
+#'
+#' Computes exact noncentral-F power for a balanced one-way ANOVA via
+#' `so_stats::power_anova_oneway`.
+#'
+#' @param k Integer number of groups (`>= 2L`).
+#' @param n_per_group Integer observations per group (`>= 2L`).
+#' @param f Cohen's f effect size (`>= 0`).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Numeric scalar power in `[0, 1]`.
+#' @export
+so_power_anova_oneway <- function(k, n_per_group, f, alpha = 0.05) {
+  rs_stats_power_anova_oneway(
+    stats_as_int1(k, "k"),
+    stats_as_int1(n_per_group, "n_per_group"),
+    stats_as_double1(f, "f"),
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Power for Chi-Squared Goodness-of-Fit / Independence Test via StatOxide
+#'
+#' Computes exact noncentral chi-squared power via `so_stats::power_chi2_gof`.
+#'
+#' @param n Positive integer total sample size.
+#' @param df Positive integer degrees of freedom.
+#' @param w Cohen's w effect size (`>= 0`).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Numeric scalar power in `[0, 1]`.
+#' @export
+so_power_chi2_gof <- function(n, df, w, alpha = 0.05) {
+  rs_stats_power_chi2_gof(
+    stats_as_int1(n, "n"),
+    stats_as_int1(df, "df"),
+    stats_as_double1(w, "w"),
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Power for Pearson Correlation Test via StatOxide
+#'
+#' Computes power for testing `H0: rho = 0` via `so_stats::power_correlation`.
+#'
+#' @param n Integer sample size (`>= 4L`).
+#' @param r True correlation in `(-1, 1)`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Numeric scalar power in `[0, 1]`.
+#' @export
+so_power_correlation <- function(
+  n,
+  r,
+  alpha = 0.05,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_power_correlation(
+    stats_as_int1(n, "n"),
+    stats_as_double1(r, "r"),
+    stats_as_double1(alpha, "alpha"),
+    alternative
+  )
+}
+
+#' Sample Size for One-Sample t-Test via StatOxide
+#'
+#' Computes minimum sample size achieving target `power` via
+#' `so_stats::sample_size_one_sample_mean`.
+#'
+#' @param d Non-zero standardized effect size (Cohen's d).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param power Target statistical power in `(0, 1)` (default `0.8`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Integer required sample size.
+#' @export
+so_sample_size_one_sample_mean <- function(
+  d,
+  alpha = 0.05,
+  power = 0.8,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_sample_size_one_sample_mean(
+    stats_as_double1(d, "d"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(power, "power"),
+    alternative
+  )
+}
+
+#' Sample Size for Paired t-Test via StatOxide
+#'
+#' Computes minimum number of pairs achieving target `power` via
+#' `so_stats::sample_size_paired_mean`.
+#'
+#' @param d Non-zero standardized paired effect size (Cohen's dz).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param power Target statistical power in `(0, 1)` (default `0.8`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Integer required number of pairs.
+#' @export
+so_sample_size_paired_mean <- function(
+  d,
+  alpha = 0.05,
+  power = 0.8,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_sample_size_paired_mean(
+    stats_as_double1(d, "d"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(power, "power"),
+    alternative
+  )
+}
+
+#' Sample Size per Group for Balanced One-Way ANOVA via StatOxide
+#'
+#' Computes minimum per-group sample size achieving target `power` via
+#' `so_stats::sample_size_anova_oneway`.
+#'
+#' @param k Integer number of groups (`>= 2L`).
+#' @param f Positive Cohen's f effect size.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param power Target statistical power in `(0, 1)` (default `0.8`).
+#' @returns Integer required observations per group.
+#' @export
+so_sample_size_anova_oneway <- function(k, f, alpha = 0.05, power = 0.8) {
+  rs_stats_sample_size_anova_oneway(
+    stats_as_int1(k, "k"),
+    stats_as_double1(f, "f"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(power, "power")
+  )
+}
+
+#' Sample Size for Chi-Squared Goodness-of-Fit Test via StatOxide
+#'
+#' Computes minimum total sample size achieving target `power` via
+#' `so_stats::sample_size_chi2_gof`.
+#'
+#' @param df Positive integer degrees of freedom.
+#' @param w Positive Cohen's w effect size.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param power Target statistical power in `(0, 1)` (default `0.8`).
+#' @returns Integer required total sample size.
+#' @export
+so_sample_size_chi2_gof <- function(df, w, alpha = 0.05, power = 0.8) {
+  rs_stats_sample_size_chi2_gof(
+    stats_as_int1(df, "df"),
+    stats_as_double1(w, "w"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(power, "power")
+  )
+}
+
+#' Sample Size for Pearson Correlation Test via StatOxide
+#'
+#' Computes minimum sample size achieving target `power` via
+#' `so_stats::sample_size_correlation`.
+#'
+#' @param r Non-zero correlation in `(-1, 1)`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param power Target statistical power in `(0, 1)` (default `0.8`).
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @returns Integer required sample size.
+#' @export
+so_sample_size_correlation <- function(
+  r,
+  alpha = 0.05,
+  power = 0.8,
+  alternative = c("two.sided", "less", "greater")
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_sample_size_correlation(
+    stats_as_double1(r, "r"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(power, "power"),
+    alternative
+  )
+}
+
+#' Shrout-Fleiss Intraclass Correlation Coefficient (ICC) via StatOxide
+#'
+#' Computes ICC(1,1), ICC(1,k), ICC(2,1), ICC(2,k), ICC(3,1), or ICC(3,k)
+#' with F-test and exact confidence interval via `so_stats::icc`.
+#'
+#' @param ratings Numeric `n_subjects x n_raters` matrix of ratings.
+#' @param icc_type ICC form: `"icc11"`, `"icc1k"`, `"icc21"` (default), `"icc2k"`, `"icc31"`, or `"icc3k"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `icc_type`, `icc`, `f_stat`, `df1`, `df2`, `p_value`,
+#'   `conf_int`, `n_subjects`, and `n_raters`.
+#' @export
+so_icc <- function(ratings, icc_type = "icc21", alpha = 0.05) {
+  rs_stats_icc(
+    ensure_real_matrix(ratings, "ratings"),
+    as.character(icc_type)[1L],
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Cronbach's Alpha Internal Consistency Reliability via StatOxide
+#'
+#' Computes Cronbach's alpha with Feldt exact F confidence interval via
+#' `so_stats::cronbach_alpha`.
+#'
+#' @param items Numeric `n_obs x n_items` matrix of item scores.
+#' @param alpha Significance level in `(0, 1)` for Feldt CI (default `0.05`).
+#' @returns Named list with `alpha`, `conf_int`, `n_obs`, and `n_items`.
+#' @export
+so_cronbach_alpha <- function(items, alpha = 0.05) {
+  rs_stats_cronbach_alpha(
+    ensure_real_matrix(items, "items"),
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Krippendorff's Alpha Inter-Rater Reliability via StatOxide
+#'
+#' Computes Krippendorff's alpha allowing `NA`/`NaN` missing ratings across
+#' nominal, ordinal, interval, or ratio scales via `so_stats::krippendorff_alpha`.
+#'
+#' @param data Numeric `n_raters x n_units` reliability matrix (`NA` allowed for missing ratings).
+#' @param scale Measurement scale: `"nominal"` (default), `"ordinal"`, `"interval"`, or `"ratio"`.
+#' @returns Named list with `alpha`, `observed_disagreement`, `expected_disagreement`,
+#'   `n_pairable_units`, `n_pairable_values`, and `scale`.
+#' @export
+so_krippendorff_alpha <- function(data, scale = "nominal") {
+  rs_stats_krippendorff_alpha(
+    ensure_real_matrix(data, "data"),
+    as.character(scale)[1L]
+  )
+}
+
+#' One-Way Repeated-Measures ANOVA with Sphericity Corrections via StatOxide
+#'
+#' Computes one-way within-subjects ANOVA, Mauchly's sphericity test, and
+#' Greenhouse-Geisser / Huynh-Feldt epsilon corrections via `so_stats::rm_anova`.
+#'
+#' @param data Numeric `n_subjects x k_conditions` matrix of complete measurements.
+#' @returns Named list with `f_stat`, `df_num`, `df_den`, `p_value`,
+#'   `partial_eta_sq`, sums/mean squares, Mauchly test fields, `epsilon_gg`,
+#'   `p_value_gg`, `epsilon_hf`, `p_value_hf`, `n_subjects`, and `n_conditions`.
+#' @export
+so_rm_anova <- function(data) {
+  rs_stats_rm_anova(ensure_real_matrix(data, "data"))
+}
+
+#' Oaxaca-Blinder Wage/Outcome Gap Decomposition via StatOxide
+#'
+#' Computes two-fold or three-fold Oaxaca-Blinder decomposition with Jann (2008)
+#' asymptotic standard errors via `so_stats::oaxaca_blinder`.
+#'
+#' @param x_a Numeric `n_a x p` design matrix for group A (without intercept; intercept is added internally).
+#' @param y_a Numeric outcome vector of length `n_a` for group A.
+#' @param x_b Numeric `n_b x p` design matrix for group B.
+#' @param y_b Numeric outcome vector of length `n_b` for group B.
+#' @param fold Decomposition type: `"two_fold"` (default) or `"three_fold"`.
+#' @param reference Reference coefficient vector for `"two_fold"`: `"neumark_pooled"` (default),
+#'   `"group_a"`, `"group_b"`, `"reimers"`, or `"cotton"`.
+#' @param vcov Variance estimator: `"hc1"` (default) or `"homoskedastic"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `mean_a`, `mean_b`, `total_gap`, `gap_se`, `explained`,
+#'   `unexplained`, `interaction`, detailed data.frames, `beta_a`, `beta_b`,
+#'   `beta_ref`, `n_a`, `n_b`, and `alpha`.
+#' @export
+so_oaxaca_blinder <- function(
+  x_a,
+  y_a,
+  x_b,
+  y_b,
+  fold = "two_fold",
+  reference = "neumark_pooled",
+  vcov = "hc1",
+  alpha = 0.05
+) {
+  raw <- rs_stats_oaxaca_blinder(
+    ensure_real_matrix(x_a, "x_a"),
+    ensure_real_vec(y_a, "y_a"),
+    ensure_real_matrix(x_b, "x_b"),
+    ensure_real_vec(y_b, "y_b"),
+    as.character(fold)[1L],
+    as.character(reference)[1L],
+    as.character(vcov)[1L],
+    stats_as_double1(alpha, "alpha")
+  )
+  raw$detailed_explained <- as.data.frame(raw$detailed_explained, stringsAsFactors = FALSE)
+  raw$detailed_unexplained <- as.data.frame(raw$detailed_unexplained, stringsAsFactors = FALSE)
+  if (!is.null(raw$detailed_interaction)) {
+    raw$detailed_interaction <- as.data.frame(raw$detailed_interaction, stringsAsFactors = FALSE)
+  }
+  raw
+}
+
+#' Circular Mean Direction via StatOxide
+#'
+#' Computes the circular mean direction in `(-pi, pi]` for angles in radians
+#' via `so_stats::circular_mean`.
+#'
+#' @param angles Numeric vector of angles in radians.
+#' @returns Numeric scalar mean angle in radians.
+#' @export
+so_circular_mean <- function(angles) {
+  rs_stats_circular_mean(ensure_real_vec(angles, "angles"))
+}
+
+#' Circular Mean Resultant Length via StatOxide
+#'
+#' Computes the mean resultant length `R_bar` in `[0, 1]` for angles in radians
+#' via `so_stats::circular_resultant_length`.
+#'
+#' @param angles Numeric vector of angles in radians.
+#' @returns Numeric scalar mean resultant length.
+#' @export
+so_circular_resultant_length <- function(angles) {
+  rs_stats_circular_resultant_length(ensure_real_vec(angles, "angles"))
+}
+
+#' Rayleigh Test of Circular Uniformity via StatOxide
+#'
+#' Tests the null hypothesis of uniformity around the circle against a unimodal
+#' von Mises alternative via `so_stats::rayleigh_test`.
+#'
+#' @param angles Numeric vector of angles in radians.
+#' @returns An S3 object of class `"so_htest"`.
+#' @export
+so_rayleigh_test <- function(angles) {
+  raw <- rs_stats_rayleigh_test(ensure_real_vec(angles, "angles"))
+  new_so_htest(raw, data_name = deparse(substitute(angles)))
+}
+
+#' Watson-Williams Multi-Sample Circular Mean Direction Test via StatOxide
+#'
+#' Tests equality of mean directions across `k >= 2` circular samples via
+#' `so_stats::watson_williams_test`.
+#'
+#' @param groups List of numeric vectors of angles in radians.
+#' @returns An S3 object of class `"so_htest"`.
+#' @export
+so_watson_williams_test <- function(groups) {
+  raw <- rs_stats_watson_williams_test(stats_ensure_groups(groups))
+  new_so_htest(raw, data_name = deparse(substitute(groups)))
+}
+
+# ---------------------------------------------------------------------------
+# Group 18: Track 4 ROC, Precision-Recall, DeLong & Reclassification
+# ---------------------------------------------------------------------------
+
+#' Receiver Operating Characteristic (ROC) Curve & AUC via StatOxide
+#'
+#' Computes exact empirical ROC curve thresholds, TPR, FPR, specificity, PPV,
+#' NPV, and trapezoidal AUC via `so_stats::roc_curve`.
+#'
+#' @param labels Binary outcome vector (logical or 0/1 integer/numeric).
+#' @param scores Numeric predictor score vector matching `labels`.
+#' @param direction Score direction: `"controls_lt_cases"` (default, higher score = case),
+#'   `"controls_gt_cases"`, or `"auto"`.
+#' @returns Named list with `thresholds`, `tpr`, `fpr`, `specificity`, `ppv`,
+#'   `npv`, `auc`, `direction`, `n_pos`, and `n_neg`.
+#' @export
+so_roc_curve <- function(labels, scores, direction = "controls_lt_cases") {
+  rs_stats_roc_curve(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    as.character(direction)[1L]
+  )
+}
+
+#' DeLong Exact Nonparametric ROC AUC Confidence Interval via StatOxide
+#'
+#' Computes Sun-Xu O(n log n) DeLong AUC variance and normal or logit-scale
+#' confidence interval via `so_stats::delong_roc_ci`.
+#'
+#' @param labels Binary outcome vector (logical or 0/1 integer/numeric).
+#' @param scores Numeric predictor score vector.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param method Confidence interval scale: `"delong"` (default) or `"logit"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `auc`, `std_error`, `variance`, `conf_int`, `method`,
+#'   `direction`, `n_pos`, and `n_neg`.
+#' @export
+so_delong_roc_ci <- function(
+  labels,
+  scores,
+  direction = "controls_lt_cases",
+  method = "delong",
+  alpha = 0.05
+) {
+  rs_stats_delong_roc_ci(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    as.character(direction)[1L],
+    as.character(method)[1L],
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Multi-Model DeLong AUC Covariance Matrix via StatOxide
+#'
+#' Computes AUCs and the full `K x K` DeLong covariance matrix for `K` models
+#' evaluated on the same cohort via `so_stats::delong_covariance_matrix`.
+#'
+#' @param labels Binary outcome vector of length `n`.
+#' @param scores_mat Numeric `n x K` matrix of model scores.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @returns Named list with `aucs`, `covariance`, `n_pos`, and `n_neg`.
+#' @export
+so_delong_covariance_matrix <- function(labels, scores_mat, direction = "controls_lt_cases") {
+  rs_stats_delong_covariance_matrix(
+    labels,
+    ensure_real_matrix(scores_mat, "scores_mat"),
+    as.character(direction)[1L]
+  )
+}
+
+#' Paired DeLong Test for Two Correlated ROC Curves via StatOxide
+#'
+#' Compares two models' AUCs on the same cohort accounting for covariance via
+#' `so_stats::delong_test_paired`.
+#'
+#' @param labels Binary outcome vector of length `n`.
+#' @param scores_1 Numeric score vector for model 1.
+#' @param scores_2 Numeric score vector for model 2.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `auc_1`, `auc_2`, `diff`, `std_error`, `cov_12`,
+#'   `statistic`, `df`, `p_value`, `conf_int`, `alternative`, and `paired`.
+#' @export
+so_delong_test_paired <- function(
+  labels,
+  scores_1,
+  scores_2,
+  direction = "controls_lt_cases",
+  alternative = c("two.sided", "less", "greater"),
+  alpha = 0.05
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_delong_test_paired(
+    labels,
+    ensure_real_vec(scores_1, "scores_1"),
+    ensure_real_vec(scores_2, "scores_2"),
+    as.character(direction)[1L],
+    alternative,
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Unpaired DeLong Test for Two Independent ROC Curves via StatOxide
+#'
+#' Compares two models' AUCs across independent cohorts via
+#' `so_stats::delong_test_unpaired`.
+#'
+#' @param labels_1 Binary outcome vector for cohort 1.
+#' @param scores_1 Numeric score vector for cohort 1.
+#' @param labels_2 Binary outcome vector for cohort 2.
+#' @param scores_2 Numeric score vector for cohort 2.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `auc_1`, `auc_2`, `diff`, `std_error`, `cov_12`,
+#'   `statistic`, `df`, `p_value`, `conf_int`, `alternative`, and `paired`.
+#' @export
+so_delong_test_unpaired <- function(
+  labels_1,
+  scores_1,
+  labels_2,
+  scores_2,
+  direction = "controls_lt_cases",
+  alternative = c("two.sided", "less", "greater"),
+  alpha = 0.05
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_delong_test_unpaired(
+    labels_1,
+    ensure_real_vec(scores_1, "scores_1"),
+    labels_2,
+    ensure_real_vec(scores_2, "scores_2"),
+    as.character(direction)[1L],
+    alternative,
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Unified Paired or Unpaired DeLong ROC Comparison Test via StatOxide
+#'
+#' Compares two ROC curves via `so_stats::delong_roc_test`, dispatching to
+#' paired or unpaired DeLong inference.
+#'
+#' @param labels_1 Binary outcome vector for model 1 (and model 2 when `paired = TRUE`).
+#' @param scores_1 Numeric score vector for model 1.
+#' @param scores_2 Numeric score vector for model 2.
+#' @param labels_2 Optional binary outcome vector for model 2 (required when `paired = FALSE`).
+#' @param paired Logical; are scores paired on the same subjects? Default `TRUE`.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param alternative Alternative hypothesis: `"two.sided"` (default), `"less"`, or `"greater"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `auc_1`, `auc_2`, `diff`, `std_error`, `cov_12`,
+#'   `statistic`, `df`, `p_value`, `conf_int`, `alternative`, and `paired`.
+#' @export
+so_delong_roc_test <- function(
+  labels_1,
+  scores_1,
+  scores_2,
+  labels_2 = NULL,
+  paired = TRUE,
+  direction = "controls_lt_cases",
+  alternative = c("two.sided", "less", "greater"),
+  alpha = 0.05
+) {
+  alternative <- match.arg(alternative)
+  rs_stats_delong_roc_test(
+    labels_1,
+    ensure_real_vec(scores_1, "scores_1"),
+    ensure_real_vec(scores_2, "scores_2"),
+    isTRUE(paired),
+    as.character(direction)[1L],
+    alternative,
+    stats_as_double1(alpha, "alpha"),
+    labels_2
+  )
+}
+
+#' Partial ROC Area Under the Curve (pAUC) via StatOxide
+#'
+#' Computes partial ROC AUC over a specified specificity, sensitivity, or FPR
+#' sub-interval with optional McClish (1989) standardization via
+#' `so_stats::partial_auc`.
+#'
+#' @param labels Binary outcome vector.
+#' @param scores Numeric predictor score vector.
+#' @param range Length-2 numeric vector `c(low, high)` inside `[0, 1]`.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param focus Axis focus: `"specificity"` (default), `"sensitivity"`, or `"fpr"`.
+#' @param mcclish_correct Logical; compute McClish standardized pAUC in `[0.5, 1]`? Default `FALSE`.
+#' @returns Named list with `partial_auc`, `corrected_partial_auc`, `focus`,
+#'   `range`, `min_area`, and `max_area`.
+#' @export
+so_partial_auc <- function(
+  labels,
+  scores,
+  range,
+  direction = "controls_lt_cases",
+  focus = "specificity",
+  mcclish_correct = FALSE
+) {
+  rng <- ensure_real_vec(range, "range")
+  if (length(rng) != 2L) {
+    stop("`range` must be a numeric vector of length 2.", call. = FALSE)
+  }
+  rs_stats_partial_auc(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    rng[1L],
+    rng[2L],
+    as.character(direction)[1L],
+    as.character(focus)[1L],
+    isTRUE(mcclish_correct)
+  )
+}
+
+#' Precision-Recall Curve (PRC) via StatOxide
+#'
+#' Computes the Precision-Recall curve, Average Precision, and Davis-Goadrich
+#' nonlinearly interpolated PR-AUC via `so_stats::prc_curve`.
+#'
+#' @param labels Binary outcome vector.
+#' @param scores Numeric predictor score vector.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @returns Named list with `thresholds`, `precision`, `recall`, `auc_ap`,
+#'   `auc_davis_goadrich`, `n_pos`, and `n_neg`.
+#' @export
+so_prc_curve <- function(labels, scores, direction = "controls_lt_cases") {
+  rs_stats_prc_curve(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    as.character(direction)[1L]
+  )
+}
+
+#' Precision-Recall Area Under the Curve (PR-AUC) via StatOxide
+#'
+#' Computes Davis-Goadrich or Average Precision PR-AUC via `so_stats::prc_auc`.
+#'
+#' @param labels Binary outcome vector.
+#' @param scores Numeric predictor score vector.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param method Integration method: `"davis_goadrich"` (default) or `"average_precision"`.
+#' @returns Numeric scalar PR-AUC.
+#' @export
+so_prc_auc <- function(
+  labels,
+  scores,
+  direction = "controls_lt_cases",
+  method = "davis_goadrich"
+) {
+  rs_stats_prc_auc(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    as.character(direction)[1L],
+    as.character(method)[1L]
+  )
+}
+
+#' Optimal ROC Operating Cutoff via StatOxide
+#'
+#' Selects the optimal diagnostic cutoff maximizing Youden's J, minimizing
+#' distance to `(0, 1)`, maximizing F1, or minimizing expected misclassification
+#' cost via `so_stats::optimal_roc_cutoff`.
+#'
+#' @param labels Binary outcome vector.
+#' @param scores Numeric predictor score vector.
+#' @param direction Score direction: `"controls_lt_cases"` (default), `"controls_gt_cases"`, or `"auto"`.
+#' @param criterion Cutoff criterion: `"youden"` (default), `"closest_top_left"`,
+#'   `"f1_max"`, or `"cost_weighted"`.
+#' @param fp_cost Positive false-positive cost for `"cost_weighted"` (default `1.0`).
+#' @param fn_cost Positive false-negative cost for `"cost_weighted"` (default `1.0`).
+#' @param prevalence Optional prior event prevalence in `(0, 1)` for `"cost_weighted"`.
+#' @returns Named list with `threshold`, `sensitivity`, `specificity`, `ppv`,
+#'   `npv`, `score`, `criterion`, and `direction`.
+#' @export
+so_optimal_roc_cutoff <- function(
+  labels,
+  scores,
+  direction = "controls_lt_cases",
+  criterion = "youden",
+  fp_cost = 1.0,
+  fn_cost = 1.0,
+  prevalence = NULL
+) {
+  rs_stats_optimal_roc_cutoff(
+    labels,
+    ensure_real_vec(scores, "scores"),
+    as.character(direction)[1L],
+    as.character(criterion)[1L],
+    stats_as_double1(fp_cost, "fp_cost"),
+    stats_as_double1(fn_cost, "fn_cost"),
+    stats_as_opt_double1(prevalence, "prevalence")
+  )
+}
+
+#' Net Reclassification Improvement (NRI) & Integrated Discrimination Improvement (IDI) via StatOxide
+#'
+#' Computes Pencina et al. (2008) continuous or categorical NRI and IDI with
+#' asymptotic standard errors, z-tests, and confidence intervals via
+#' `so_stats::nri_idi`.
+#'
+#' @param labels Binary event indicator vector.
+#' @param prob_old Numeric predicted risk probabilities from baseline model.
+#' @param prob_new Numeric predicted risk probabilities from updated model.
+#' @param cutoffs Optional strictly increasing numeric risk category cutoffs in `(0, 1)`
+#'   (if `NULL`, computes continuous/category-free NRI).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `nri`, `nri_events`, `nri_nonevents`, `nri_se`,
+#'   `nri_z`, `nri_p_value`, `nri_ci`, `idi`, `idi_se`, `idi_z`, `idi_p_value`,
+#'   `idi_ci`, `n_events`, and `n_nonevents`.
+#' @export
+so_nri_idi <- function(labels, prob_old, prob_new, cutoffs = NULL, alpha = 0.05) {
+  rs_stats_nri_idi(
+    labels,
+    ensure_real_vec(prob_old, "prob_old"),
+    ensure_real_vec(prob_new, "prob_new"),
+    stats_as_double1(alpha, "alpha"),
+    if (is.null(cutoffs)) NULL else ensure_real_vec(cutoffs, "cutoffs")
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 19: Track 4 Meta-Analysis Extensions, Meta-Regression & NMA
+# ---------------------------------------------------------------------------
+
+#' Hartung-Knapp-Sidik-Jonkman (HKSJ) Random-Effects Meta-Analysis via StatOxide
+#'
+#' Computes HKSJ t-distribution adjusted random-effects meta-analysis via
+#' `so_stats::meta_analysis_hksj`.
+#'
+#' @param effects Numeric vector of study effect estimates.
+#' @param variances Numeric vector of strictly positive within-study variances.
+#' @param method Tau-squared estimator: `"reml"` (default), `"dl"`, `"pm"`, or `"fixed"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param truncate_q_at_1 Logical; apply ad-hoc truncation `q_eff = max(1, q_scale)`? Default `FALSE`.
+#' @returns Named list with `base`, `q_scale`, `q_eff`, `std_error`, `t_stat`,
+#'   `df`, `p_value`, `conf_int`, and `truncated_at_1`.
+#' @export
+so_meta_analysis_hksj <- function(
+  effects,
+  variances,
+  method = "reml",
+  alpha = 0.05,
+  truncate_q_at_1 = FALSE
+) {
+  rs_stats_meta_analysis_hksj(
+    ensure_real_vec(effects, "effects"),
+    ensure_real_vec(variances, "variances"),
+    as.character(method)[1L],
+    stats_as_double1(alpha, "alpha"),
+    isTRUE(truncate_q_at_1)
+  )
+}
+
+#' Mixed-Effects Meta-Regression (`MetaRegression`) via StatOxide
+#'
+#' Fits fixed- or mixed-effects meta-regression with study moderators and
+#' optional Knapp-Hartung (`knha`) adjustment via `so_stats::MetaRegression`.
+#'
+#' @param effects Numeric vector of `k` study effect estimates.
+#' @param variances Numeric vector of `k` strictly positive study variances.
+#' @param moderators Numeric `k x p` moderator matrix (or length-`k` vector).
+#' @param method Tau-squared estimator: `"reml"` (default), `"ml"`, `"dl"`, `"pm"`, or `"fixed"`.
+#' @param fit_intercept Logical; prepend intercept column? Default `TRUE`.
+#' @param knha Logical; apply Knapp-Hartung t/F adjustment? Default `FALSE`.
+#' @param truncate_knha_at_1 Logical; truncate KNHA scale factor at `>= 1`? Default `FALSE`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns An S3 object of class `"so_meta_regression"` containing estimated
+#'   coefficients, SEs, test statistics, p-values, CIs, vcov, heterogeneity
+#'   statistics (`tau2`, `q_e`, `q_m`, `i2`, `h2`, `r2`), and handle `.handle`.
+#' @export
+so_meta_regression <- function(
+  effects,
+  variances,
+  moderators,
+  method = "reml",
+  fit_intercept = TRUE,
+  knha = FALSE,
+  truncate_knha_at_1 = FALSE,
+  alpha = 0.05
+) {
+  mod_mat <- if (is.matrix(moderators)) {
+    ensure_real_matrix(moderators, "moderators")
+  } else {
+    matrix(ensure_real_vec(moderators, "moderators"), ncol = 1L)
+  }
+  h <- MetaRegressionHandle$fit(
+    ensure_real_vec(effects, "effects"),
+    ensure_real_vec(variances, "variances"),
+    mod_mat,
+    as.character(method)[1L],
+    isTRUE(fit_intercept),
+    isTRUE(knha),
+    isTRUE(truncate_knha_at_1),
+    stats_as_double1(alpha, "alpha")
+  )
+  res <- h$results()
+  res$.handle <- h
+  structure(res, class = "so_meta_regression")
+}
+
+#' @export
+predict.so_meta_regression <- function(object, newdata, ...) {
+  mod_mat <- if (is.matrix(newdata)) {
+    ensure_real_matrix(newdata, "newdata")
+  } else {
+    matrix(ensure_real_vec(newdata, "newdata"), ncol = 1L)
+  }
+  object$.handle$predict(mod_mat)
+}
+
+#' @export
+print.so_meta_regression <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide MetaRegression (method = %s, k = %d, p = %d, tau2 = %.4g, I2 = %.1f%%)\n",
+    x$method,
+    x$n_studies,
+    x$n_params,
+    x$tau2,
+    100 * x$i2
+  ))
+  invisible(x)
+}
+
+#' Egger's Funnel-Plot Asymmetry Regression Test via StatOxide
+#'
+#' Performs classical or mixed-effects meta-regression Egger test for
+#' small-study effects via `so_stats::egger_test`.
+#'
+#' @param effects Numeric vector of study effect estimates.
+#' @param variances Numeric vector of strictly positive within-study variances.
+#' @param model Test model: `"mixed_rma"` (default) or `"classical_lm"`.
+#' @param method Tau-squared estimator when `model = "mixed_rma"`: `"reml"` (default),
+#'   `"ml"`, `"dl"`, `"pm"`, or `"fixed"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `asymmetry`, `std_error`, `statistic`, `df`,
+#'   `p_value`, `limit_estimate`, `conf_int`, and `model`.
+#' @export
+so_egger_test <- function(
+  effects,
+  variances,
+  model = "mixed_rma",
+  method = "reml",
+  alpha = 0.05
+) {
+  rs_stats_egger_test(
+    ensure_real_vec(effects, "effects"),
+    ensure_real_vec(variances, "variances"),
+    as.character(model)[1L],
+    as.character(method)[1L],
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Begg-Mazumdar Rank-Correlation Funnel Asymmetry Test via StatOxide
+#'
+#' Tests for publication bias via Kendall rank correlation between standardized
+#' effects and variances via `so_stats::begg_mazumdar_test`.
+#'
+#' @param effects Numeric vector of study effect estimates.
+#' @param variances Numeric vector of strictly positive within-study variances.
+#' @returns An S3 object of class `"so_htest"`.
+#' @export
+so_begg_mazumdar_test <- function(effects, variances) {
+  raw <- rs_stats_begg_mazumdar_test(
+    ensure_real_vec(effects, "effects"),
+    ensure_real_vec(variances, "variances")
+  )
+  new_so_htest(raw, data_name = "meta-analysis studies")
+}
+
+#' Duval-Tweedie Trim-and-Fill Publication-Bias Adjustment via StatOxide
+#'
+#' Estimates missing studies and recomputes pooled meta-analysis estimates via
+#' `so_stats::trim_and_fill`.
+#'
+#' @param effects Numeric vector of study effect estimates.
+#' @param variances Numeric vector of strictly positive within-study variances.
+#' @param method Meta-analysis method: `"reml"` (default), `"dl"`, `"pm"`, or `"fixed"`.
+#' @param estimator Missing-study estimator: `"l0"` (default) or `"r0"`.
+#' @param side Funnel side for imputation: `"auto"` (default), `"left"`, or `"right"`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns Named list with `side`, `estimator`, `k0`, `k0_se`, `p_k0`,
+#'   `converged`, `iterations`, `original`, `filled`, `filled_effects`, and
+#'   `filled_variances`.
+#' @export
+so_trim_and_fill <- function(
+  effects,
+  variances,
+  method = "reml",
+  estimator = "l0",
+  side = "auto",
+  alpha = 0.05
+) {
+  rs_stats_trim_and_fill(
+    ensure_real_vec(effects, "effects"),
+    ensure_real_vec(variances, "variances"),
+    as.character(method)[1L],
+    as.character(estimator)[1L],
+    as.character(side)[1L],
+    stats_as_double1(alpha, "alpha")
+  )
+}
+
+#' Graph-Theoretical Network Meta-Analysis (`NmaModel`) via StatOxide
+#'
+#' Fits Rücker (2012) graph-theoretical frequentist Network Meta-Analysis with
+#' Rücker-Schwarzer P-scores, heterogeneity decomposition (`Q_total = Q_within + Q_between`),
+#' and node-splitting (`net_split`) via `so_stats::NmaModel`.
+#'
+#' @param study_id Character vector of study identifiers (one per pairwise contrast;
+#'   multi-arm studies share the same `study_id`).
+#' @param treat_1 Non-negative integer treatment IDs for arm 1 of each contrast.
+#' @param treat_2 Non-negative integer treatment IDs for arm 2 of each contrast.
+#' @param effect Numeric contrast treatment effects (`treat_1 - treat_2`).
+#' @param std_error Numeric strictly positive contrast standard errors.
+#' @param random_effects Logical; fit DerSimonian-Laird random-effects NMA (`TRUE`, default)
+#'   or common-effect NMA (`FALSE`)?
+#' @param small_values Direction for P-score ranking: `"undesirable"` (default, larger is better)
+#'   or `"desirable"` (smaller is better).
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param tol_multiarm Multi-arm consistency tolerance (default `1e-4`).
+#' @returns An S3 object of class `"so_nma"` containing `league_effects`,
+#'   `league_se`, `p_scores`, `tau2`, heterogeneity tests, and `net_split`
+#'   (`data.frame`).
+#' @export
+so_nma <- function(
+  study_id,
+  treat_1,
+  treat_2,
+  effect,
+  std_error,
+  random_effects = TRUE,
+  small_values = "undesirable",
+  alpha = 0.05,
+  tol_multiarm = 1e-4
+) {
+  sids <- as.character(study_id)
+  if (anyNA(sids)) {
+    stop("`study_id` must not contain NA values.", call. = FALSE)
+  }
+  raw <- rs_stats_nma(
+    sids,
+    treat_1,
+    treat_2,
+    ensure_real_vec(effect, "effect"),
+    ensure_real_vec(std_error, "std_error"),
+    isTRUE(random_effects),
+    as.character(small_values)[1L],
+    stats_as_double1(alpha, "alpha"),
+    stats_as_double1(tol_multiarm, "tol_multiarm")
+  )
+  raw$net_split <- as.data.frame(raw$net_split, stringsAsFactors = FALSE)
+  structure(raw, class = "so_nma")
+}
+
+#' @export
+print.so_nma <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Network Meta-Analysis (%s, treatments = %d, studies = %d, tau2 = %.4g, I2 = %.1f%%)\n",
+    if (isTRUE(x$random_effects)) "random-effects" else "fixed-effect",
+    x$n_treatments,
+    x$n_studies,
+    x$tau2,
+    100 * x$i2
+  ))
+  invisible(x)
+}
+
+# ---------------------------------------------------------------------------
+# Group 20: Track 4 Design of Experiments (DoE)
+# ---------------------------------------------------------------------------
+
+#' General Full Factorial Experimental Design via StatOxide
+#'
+#' Generates a general mixed-level full factorial design matrix via
+#' `so_stats::full_factorial`.
+#'
+#' @param levels Positive integer vector giving the number of levels per factor.
+#' @returns Numeric design matrix with `prod(levels)` rows and `length(levels)` columns.
+#' @export
+so_full_factorial <- function(levels) {
+  rs_stats_full_factorial(levels)
+}
+
+#' Two-Level Full Factorial (`2^k`) Design via StatOxide
+#'
+#' Generates a coded `{-1, +1}` two-level full factorial design via
+#' `so_stats::full_factorial_2level`.
+#'
+#' @param k Positive integer number of factors.
+#' @returns Numeric `2^k x k` design matrix with entries in `{-1, +1}`.
+#' @export
+so_full_factorial_2level <- function(k) {
+  rs_stats_full_factorial_2level(stats_as_int1(k, "k"))
+}
+
+#' Regular `2^(k-p)` Fractional Factorial Design via StatOxide
+#'
+#' Generates a minimum-aberration or custom-generator regular fractional
+#' factorial design with defining words, word-length pattern, resolution, and
+#' alias structure via `so_stats::fractional_factorial`.
+#'
+#' @param k Positive integer total number of factors.
+#' @param p Non-negative integer number of generators (`k - p >= 1`).
+#' @param generators Optional integer vector of `p` bitmask generators.
+#' @returns Named list with `design`, `k`, `p`, `generators`, `defining_words`,
+#'   `word_length_pattern`, `resolution`, and `aliases`.
+#' @export
+so_fractional_factorial <- function(k, p, generators = NULL) {
+  rs_stats_fractional_factorial(
+    stats_as_int1(k, "k"),
+    stats_as_int1(p, "p"),
+    generators
+  )
+}
+
+#' Plackett-Burman Orthogonal Screening Design via StatOxide
+#'
+#' Generates a saturated Plackett-Burman two-level screening design for `k`
+#' factors via `so_stats::plackett_burman`.
+#'
+#' @param k Positive integer number of screening factors.
+#' @returns Numeric design matrix with entries in `{-1, +1}`.
+#' @export
+so_plackett_burman <- function(k) {
+  rs_stats_plackett_burman(stats_as_int1(k, "k"))
+}
+
+#' Central Composite Response Surface Design (CCD) via StatOxide
+#'
+#' Generates circumscribed (CCC), face-centered (CCF), or inscribed (CCI)
+#' central composite designs via `so_stats::central_composite`.
+#'
+#' @param k Positive integer number of factors (`k >= 2`).
+#' @param kind CCD type: `"circumscribed"` (default), `"face_centered"`, or `"inscribed"`.
+#' @param alpha Axial distance rule (`"rotatable"` default, `"spherical"`, `"orthogonal"`)
+#'   or a positive numeric scalar custom axial distance.
+#' @param n_center Non-negative integer number of center runs (default `4L`).
+#' @param fraction_p Non-negative integer fractional factorial reduction `p` (default `0L`).
+#' @returns Named list with `design`, `alpha`, `n_factorial`, `n_axial`, and `n_center`.
+#' @export
+so_central_composite <- function(
+  k,
+  kind = "circumscribed",
+  alpha = "rotatable",
+  n_center = 4L,
+  fraction_p = 0L
+) {
+  if (is.numeric(alpha) && length(alpha) == 1L) {
+    alpha_rule <- "custom"
+    custom_alpha <- as.double(alpha)[1L]
+  } else if (is.character(alpha) && length(alpha) == 1L && !is.na(alpha)) {
+    alpha_rule <- alpha
+    custom_alpha <- NULL
+  } else {
+    stop("`alpha` must be 'rotatable', 'spherical', 'orthogonal', or a positive numeric value.", call. = FALSE)
+  }
+  rs_stats_central_composite(
+    stats_as_int1(k, "k"),
+    as.character(kind)[1L],
+    alpha_rule,
+    stats_as_int1(n_center, "n_center"),
+    stats_as_int1(fraction_p, "fraction_p"),
+    custom_alpha
+  )
+}
+
+#' Box-Behnken Three-Level Response Surface Design via StatOxide
+#'
+#' Generates a spherical three-level Box-Behnken design avoiding extreme corner
+#' points via `so_stats::box_behnken`.
+#'
+#' @param k Integer number of factors (`k >= 3`).
+#' @param n_center Non-negative integer number of center runs (default `3L`).
+#' @returns Numeric design matrix with entries in `{-1, 0, +1}`.
+#' @export
+so_box_behnken <- function(k, n_center = 3L) {
+  rs_stats_box_behnken(
+    stats_as_int1(k, "k"),
+    stats_as_int1(n_center, "n_center")
+  )
+}
+
+#' Expand Experimental Factors into Polynomial Model Matrix via StatOxide
+#'
+#' Expands coded factor matrix `factors` into a linear, two-factor interaction,
+#' or full quadratic response-surface model matrix via
+#' `so_stats::expand_design_model`.
+#'
+#' @param factors Numeric `n x k` coded factor matrix.
+#' @param model Expansion model: `"quadratic"` (default), `"interaction"`, or `"linear"`.
+#' @returns Numeric expanded design model matrix including intercept column.
+#' @export
+so_expand_design_model <- function(factors, model = "quadratic") {
+  rs_stats_expand_design_model(
+    ensure_real_matrix(factors, "factors"),
+    as.character(model)[1L]
+  )
+}
+
+#' Fedorov Exchange D-/A-/I-Optimal Experimental Design via StatOxide
+#'
+#' Selects an `n_runs`-row subset from `candidates` optimizing D-, A-, or
+#' I-optimality via `so_stats::optimal_design`.
+#'
+#' @param candidates Numeric `N x p` candidate model matrix.
+#' @param n_runs Positive integer number of runs to select (`p <= n_runs <= N`).
+#' @param criterion Optimality criterion: `"d"` (default), `"a"`, or `"i"`.
+#' @param n_starts Positive integer multi-start count (default `10L`).
+#' @param max_iter Positive integer Fedorov exchange iterations per start (default `200L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @param moment_matrix Optional `p x p` symmetric PSD moment matrix for `criterion = "i"`.
+#' @returns Named list with `selected_indices` (1-based), `design`, `info_matrix`,
+#'   `d_eff`, `a_eff`, `g_eff`, `i_crit`, `log_det`, `trace_inv`, and `iterations`.
+#' @export
+so_optimal_design <- function(
+  candidates,
+  n_runs,
+  criterion = "d",
+  n_starts = 10L,
+  max_iter = 200L,
+  seed = 42L,
+  moment_matrix = NULL
+) {
+  rs_stats_optimal_design(
+    ensure_real_matrix(candidates, "candidates"),
+    stats_as_int1(n_runs, "n_runs"),
+    as.character(criterion)[1L],
+    stats_as_int1(n_starts, "n_starts"),
+    stats_as_int1(max_iter, "max_iter"),
+    stats_as_int1(seed, "seed"),
+    if (is.null(moment_matrix)) NULL else ensure_real_matrix(moment_matrix, "moment_matrix")
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 21: Track 4 Statistical Process Control (SPC)
+# ---------------------------------------------------------------------------
+
+#' Exact Shewhart Control Chart Constants via StatOxide
+#'
+#' Computes exact unbiasing and control-limit factors (`c4`, `d2`, `d3`, `a2`,
+#' `a3`, `b3`, `b4`, `d3_factor`, `d4_factor`) for subgroup size `n` via
+#' `so_stats::spc_constants`.
+#'
+#' @param n Integer subgroup size (`n >= 2L`).
+#' @returns Named list of Shewhart SPC constants.
+#' @export
+so_spc_constants <- function(n) {
+  rs_stats_spc_constants(stats_as_int1(n, "n"))
+}
+
+#' Evaluate Western Electric / Nelson / qcc Run Rules via StatOxide
+#'
+#' Evaluates standard SPC run-rule presets on a sequence of plotted statistics
+#' via `so_stats::evaluate_spc_rules`.
+#'
+#' @param values Numeric vector of plotted control-chart statistics.
+#' @param center Numeric vector (or scalar recycled to `length(values)`) of center-line values.
+#' @param sigma Numeric vector (or scalar recycled to `length(values)`) of 1-sigma standard errors.
+#' @param preset Rule preset: `"nelson"` (default), `"western_electric"`, or `"qcc"`.
+#' @returns A `data.frame` with columns `index` (1-based) and `rule`.
+#' @export
+so_evaluate_spc_rules <- function(values, center, sigma, preset = "nelson") {
+  vv <- ensure_real_vec(values, "values")
+  cv <- ensure_real_vec(center, "center")
+  sv <- ensure_real_vec(sigma, "sigma")
+  if (length(cv) == 1L) {
+    cv <- rep(cv, length(vv))
+  }
+  if (length(sv) == 1L) {
+    sv <- rep(sv, length(vv))
+  }
+  raw <- rs_stats_evaluate_spc_rules(vv, cv, sv, as.character(preset)[1L])
+  as.data.frame(raw, stringsAsFactors = FALSE)
+}
+
+#' Shewhart Xbar-R Control Chart via StatOxide
+#'
+#' Computes paired Xbar (mean) and R (range) Shewhart charts via
+#' `so_stats::xbar_r_chart`.
+#'
+#' @param subgroups Numeric `m x n` matrix where each row is a rational subgroup (`n >= 2`).
+#' @returns Named list with `primary` (Xbar chart) and `dispersion` (R chart).
+#' @export
+so_xbar_r_chart <- function(subgroups) {
+  rs_stats_xbar_r_chart(ensure_real_matrix(subgroups, "subgroups"))
+}
+
+#' Shewhart Xbar-S Control Chart via StatOxide
+#'
+#' Computes paired Xbar (mean) and S (standard deviation) Shewhart charts via
+#' `so_stats::xbar_s_chart`.
+#'
+#' @param subgroups Numeric `m x n` matrix where each row is a rational subgroup (`n >= 2`).
+#' @returns Named list with `primary` (Xbar chart) and `dispersion` (S chart).
+#' @export
+so_xbar_s_chart <- function(subgroups) {
+  rs_stats_xbar_s_chart(ensure_real_matrix(subgroups, "subgroups"))
+}
+
+#' Individuals and Moving-Range (I-MR) Control Chart via StatOxide
+#'
+#' Computes paired Individuals (I) and Moving-Range (MR) Shewhart charts via
+#' `so_stats::i_mr_chart`.
+#'
+#' @param values Numeric vector of individual measurements.
+#' @returns Named list with `primary` (I chart) and `dispersion` (MR chart).
+#' @export
+so_i_mr_chart <- function(values) {
+  rs_stats_i_mr_chart(ensure_real_vec(values, "values"))
+}
+
+#' Attribute p-Chart (Proportion Nonconforming) via StatOxide
+#'
+#' Computes variable-sample-size proportion nonconforming chart via
+#' `so_stats::p_chart`.
+#'
+#' @param defects Non-negative integer vector of defect counts per subgroup.
+#' @param sample_sizes Positive integer vector of subgroup sample sizes.
+#' @returns Named list with `values`, `center`, `lcl`, `ucl`, `sigma_hat`, and
+#'   1-based `out_of_control` indices.
+#' @export
+so_p_chart <- function(defects, sample_sizes) {
+  rs_stats_p_chart(defects, sample_sizes)
+}
+
+#' Attribute np-Chart (Count Nonconforming) via StatOxide
+#'
+#' Computes constant-sample-size count nonconforming chart via
+#' `so_stats::np_chart`.
+#'
+#' @param defects Non-negative integer vector of nonconforming counts.
+#' @param sample_size Constant positive integer subgroup sample size.
+#' @returns Named list with `values`, `center`, `lcl`, `ucl`, `sigma_hat`, and
+#'   1-based `out_of_control` indices.
+#' @export
+so_np_chart <- function(defects, sample_size) {
+  rs_stats_np_chart(defects, stats_as_int1(sample_size, "sample_size"))
+}
+
+#' Attribute c-Chart (Nonconformities per Constant Unit) via StatOxide
+#'
+#' Computes Poisson c-chart via `so_stats::c_chart`.
+#'
+#' @param counts Non-negative integer vector of defect counts.
+#' @returns Named list with `values`, `center`, `lcl`, `ucl`, `sigma_hat`, and
+#'   1-based `out_of_control` indices.
+#' @export
+so_c_chart <- function(counts) {
+  rs_stats_c_chart(counts)
+}
+
+#' Attribute u-Chart (Nonconformities per Inspection Unit) via StatOxide
+#'
+#' Computes variable-area Poisson u-chart via `so_stats::u_chart`.
+#'
+#' @param counts Non-negative integer vector of defect counts.
+#' @param units Strictly positive numeric vector of inspection unit sizes.
+#' @returns Named list with `values`, `center`, `lcl`, `ucl`, `sigma_hat`, and
+#'   1-based `out_of_control` indices.
+#' @export
+so_u_chart <- function(counts, units) {
+  rs_stats_u_chart(counts, ensure_real_vec(units, "units"))
+}
+
+#' Exponentially Weighted Moving Average (EWMA) Control Chart via StatOxide
+#'
+#' Computes Roberts EWMA chart with exact finite-time control limits via
+#' `so_stats::ewma_chart`.
+#'
+#' @param values Numeric vector of observations.
+#' @param lambda Smoothing weight in `(0, 1]` (default `0.2`).
+#' @param l_factor Control limit width multiplier `L > 0` (default `3.0`).
+#' @param target Optional known in-control target mean (estimated if `NULL`).
+#' @param sigma Optional known in-control standard deviation (estimated if `NULL`).
+#' @returns Named list with `ewma`, `target`, `sigma`, `lcl`, `ucl`,
+#'   1-based `out_of_control`, `lambda`, and `l_factor`.
+#' @export
+so_ewma_chart <- function(values, lambda = 0.2, l_factor = 3.0, target = NULL, sigma = NULL) {
+  rs_stats_ewma_chart(
+    ensure_real_vec(values, "values"),
+    stats_as_double1(lambda, "lambda"),
+    stats_as_double1(l_factor, "l_factor"),
+    stats_as_opt_double1(target, "target"),
+    stats_as_opt_double1(sigma, "sigma")
+  )
+}
+
+#' Two-Sided Tabular CUSUM Control Chart via StatOxide
+#'
+#' Computes Page's two-sided tabular CUSUM chart via `so_stats::cusum_chart`.
+#'
+#' @param values Numeric vector of observations.
+#' @param k_slack Reference/slack value in sigma units (default `0.5`).
+#' @param h_limit Decision interval in sigma units (default `5.0`).
+#' @param target Optional known target mean (estimated if `NULL`).
+#' @param sigma Optional known standard deviation (estimated if `NULL`).
+#' @returns Named list with `c_plus`, `c_minus`, `target`, `sigma`, `k_slack`,
+#'   `h_limit`, `upper_alarms`, `lower_alarms`, and `out_of_control` (1-based).
+#' @export
+so_cusum_chart <- function(values, k_slack = 0.5, h_limit = 5.0, target = NULL, sigma = NULL) {
+  rs_stats_cusum_chart(
+    ensure_real_vec(values, "values"),
+    stats_as_double1(k_slack, "k_slack"),
+    stats_as_double1(h_limit, "h_limit"),
+    stats_as_opt_double1(target, "target"),
+    stats_as_opt_double1(sigma, "sigma")
+  )
+}
+
+#' Multivariate Hotelling T-Squared Control Chart via StatOxide
+#'
+#' Computes Phase I (Beta) or Phase II (F) Hotelling T^2 multivariate control
+#' chart via `so_stats::hotelling_t2_chart`.
+#'
+#' @param data Numeric `N x p` observation matrix.
+#' @param subgroup_size Positive integer subgroup size `n` (default `1L`).
+#' @param phase Control chart phase: `"phase1"` (default) or `"phase2"`.
+#' @param alpha False-alarm rate in `(0, 1)` (default `0.0027`).
+#' @param reference_data Optional `N_ref x p` Phase I reference matrix for `"phase2"`.
+#' @returns Named list with `t2`, `ucl`, 1-based `out_of_control`, `mean`, `cov`,
+#'   `phase`, `n_ref_subgroups`, and `subgroup_size`.
+#' @export
+so_hotelling_t2_chart <- function(
+  data,
+  subgroup_size = 1L,
+  phase = "phase1",
+  alpha = 0.0027,
+  reference_data = NULL
+) {
+  rs_stats_hotelling_t2_chart(
+    ensure_real_matrix(data, "data"),
+    stats_as_int1(subgroup_size, "subgroup_size"),
+    as.character(phase)[1L],
+    stats_as_double1(alpha, "alpha"),
+    if (is.null(reference_data)) NULL else ensure_real_matrix(reference_data, "reference_data")
+  )
+}
+
+#' Multivariate EWMA (MEWMA) Control Chart via StatOxide
+#'
+#' Computes Lowry et al. (1992) Multivariate EWMA chart via `so_stats::mewma_chart`.
+#'
+#' @param data Numeric `m x p` multivariate observation matrix.
+#' @param r Smoothing parameter in `(0, 1]` (default `0.2`).
+#' @param mu_0 Numeric length-`p` in-control mean vector.
+#' @param sigma_0 Numeric `p x p` SPD in-control covariance matrix.
+#' @param h_limit Optional explicit positive UCL threshold (calibrated from `alpha` if `NULL`).
+#' @param alpha False-alarm rate in `(0, 1)` when `h_limit` is `NULL` (default `0.0027`).
+#' @returns Named list with `t2`, `ucl`, 1-based `out_of_control`, and `r`.
+#' @export
+so_mewma_chart <- function(data, r = 0.2, mu_0, sigma_0, h_limit = NULL, alpha = 0.0027) {
+  rs_stats_mewma_chart(
+    ensure_real_matrix(data, "data"),
+    stats_as_double1(r, "r"),
+    ensure_real_vec(mu_0, "mu_0"),
+    ensure_real_matrix(sigma_0, "sigma_0"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_opt_double1(h_limit, "h_limit")
+  )
+}
+
+#' Process Capability Indices (`Cp`, `Cpk`, `Cpm`, `Pp`, `Ppk`) via StatOxide
+#'
+#' Computes short-term and long-term process capability indices with exact
+#' chi-squared, Bissell, and exact noncentral-t confidence intervals via
+#' `so_stats::process_capability`.
+#'
+#' @param data Numeric vector of process measurements.
+#' @param lsl Lower specification limit.
+#' @param usl Upper specification limit (`lsl < usl`).
+#' @param target Optional target value for Taguchi `Cpm`.
+#' @param sigma_within Optional known/subgroup within-sigma (must pair with `df_within`).
+#' @param df_within Optional positive degrees of freedom for `sigma_within`.
+#' @param alpha Significance level in `(0, 1)` for CIs (default `0.05`).
+#' @returns Named list of capability indices, standard deviations, and CIs.
+#' @export
+so_process_capability <- function(
+  data,
+  lsl,
+  usl,
+  target = NULL,
+  sigma_within = NULL,
+  df_within = NULL,
+  alpha = 0.05
+) {
+  rs_stats_process_capability(
+    ensure_real_vec(data, "data"),
+    stats_as_double1(lsl, "lsl"),
+    stats_as_double1(usl, "usl"),
+    stats_as_double1(alpha, "alpha"),
+    stats_as_opt_double1(target, "target"),
+    stats_as_opt_double1(sigma_within, "sigma_within"),
+    stats_as_opt_double1(df_within, "df_within")
+  )
+}
+
+#' Two-Way Crossed ANOVA Gage R&R Measurement Systems Analysis via StatOxide
+#'
+#' Performs AIAG MSA two-way random-effects crossed ANOVA Gage R&R with
+#' optional interaction pooling via `so_stats::gage_rr_anova`.
+#'
+#' @param measurements Numeric vector of length `n_parts * n_operators * n_replicates`
+#'   in row-major `(part, operator, replicate)` order.
+#' @param n_parts Integer number of parts (`>= 2L`).
+#' @param n_operators Integer number of operators (`>= 2L`).
+#' @param n_replicates Integer number of replicates per part-operator cell (`>= 2L`).
+#' @param alpha_interaction Optional pooling threshold in `(0, 1)` (default `0.25`;
+#'   set `NULL` to never pool interaction).
+#' @returns Named list with ANOVA sums/mean squares, variance components,
+#'   `pct_grr`, `pct_contribution`, and `ndc`.
+#' @export
+so_gage_rr_anova <- function(
+  measurements,
+  n_parts,
+  n_operators,
+  n_replicates,
+  alpha_interaction = 0.25
+) {
+  rs_stats_gage_rr_anova(
+    ensure_real_vec(measurements, "measurements"),
+    stats_as_int1(n_parts, "n_parts"),
+    stats_as_int1(n_operators, "n_operators"),
+    stats_as_int1(n_replicates, "n_replicates"),
+    stats_as_opt_double1(alpha_interaction, "alpha_interaction")
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Group 22: Track 4 Optimal Transport & Kernel Two-Sample Distances
+# ---------------------------------------------------------------------------
+
+#' 1D Energy Distance via StatOxide
+#'
+#' Computes exact 1D Szekely-Rizzo energy distance in O((n + m) log(n + m))
+#' with optional non-negative sample weights via `so_stats::energy_distance_1d`.
+#'
+#' @param u Numeric vector for sample 1.
+#' @param v Numeric vector for sample 2.
+#' @param u_weights Optional non-negative weights for `u`.
+#' @param v_weights Optional non-negative weights for `v`.
+#' @returns Numeric scalar energy distance.
+#' @export
+so_energy_distance_1d <- function(u, v, u_weights = NULL, v_weights = NULL) {
+  rs_stats_energy_distance_1d(
+    ensure_real_vec(u, "u"),
+    ensure_real_vec(v, "v"),
+    if (is.null(u_weights)) NULL else ensure_real_vec(u_weights, "u_weights"),
+    if (is.null(v_weights)) NULL else ensure_real_vec(v_weights, "v_weights")
+  )
+}
+
+#' Multivariate Two-Sample Energy Distance Permutation Test via StatOxide
+#'
+#' Tests equality of two multivariate distributions via Szekely-Rizzo energy
+#' distance and exact permutation testing via `so_stats::energy_distance_test`.
+#'
+#' @param x Numeric `n_x x d` matrix (or length-`n_x` numeric vector).
+#' @param y Numeric `n_y x d` matrix (or length-`n_y` numeric vector).
+#' @param n_permutations Non-negative integer number of permutations (default `999L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns Named list with `energy_distance`, `e_statistic`, `t_statistic`,
+#'   `p_value`, `n_x`, `n_y`, `dim`, and `n_permutations`.
+#' @export
+so_energy_distance_test <- function(x, y, n_permutations = 999L, seed = 42L) {
+  xm <- if (is.matrix(x)) ensure_real_matrix(x, "x") else matrix(ensure_real_vec(x, "x"), ncol = 1L)
+  ym <- if (is.matrix(y)) ensure_real_matrix(y, "y") else matrix(ensure_real_vec(y, "y"), ncol = 1L)
+  rs_stats_energy_distance_test(
+    xm,
+    ym,
+    stats_as_int1(n_permutations, "n_permutations"),
+    stats_as_int1(seed, "seed")
+  )
+}
+
+#' Unbiased Squared Maximum Mean Discrepancy (`MMD_u^2`) via StatOxide
+#'
+#' Computes Gretton et al. (2012) unbiased squared MMD with RBF, Laplacian, or
+#' polynomial kernels via `so_stats::mmd_u2`.
+#'
+#' @param x Numeric `n_x x d` matrix (or vector).
+#' @param y Numeric `n_y x d` matrix (or vector).
+#' @param kernel Kernel family: `"rbf"` (default), `"laplacian"`, or `"polynomial"`.
+#' @param sigma Optional positive bandwidth for `"rbf"` / `"laplacian"` (median heuristic if `NULL`).
+#' @param degree Positive integer degree for `"polynomial"` (default `3L`).
+#' @param gamma Positive scale factor for `"polynomial"` (default `1.0`).
+#' @param coef0 Non-negative offset for `"polynomial"` (default `1.0`).
+#' @returns Numeric scalar unbiased squared MMD.
+#' @export
+so_mmd_u2 <- function(
+  x,
+  y,
+  kernel = "rbf",
+  sigma = NULL,
+  degree = 3L,
+  gamma = 1.0,
+  coef0 = 1.0
+) {
+  xm <- if (is.matrix(x)) ensure_real_matrix(x, "x") else matrix(ensure_real_vec(x, "x"), ncol = 1L)
+  ym <- if (is.matrix(y)) ensure_real_matrix(y, "y") else matrix(ensure_real_vec(y, "y"), ncol = 1L)
+  rs_stats_mmd_u2(
+    xm,
+    ym,
+    as.character(kernel)[1L],
+    stats_as_int1(degree, "degree"),
+    stats_as_double1(gamma, "gamma"),
+    stats_as_double1(coef0, "coef0"),
+    stats_as_opt_double1(sigma, "sigma")
+  )
+}
+
+#' Kernel Maximum Mean Discrepancy (MMD) Two-Sample Test via StatOxide
+#'
+#' Performs Gretton et al. (2012) MMD two-sample test using permutation or
+#' moment-matched Gamma null approximation via `so_stats::mmd_test`.
+#'
+#' @param x Numeric `n_x x d` matrix (or vector).
+#' @param y Numeric `n_y x d` matrix (or vector).
+#' @param kernel Kernel family: `"rbf"` (default), `"laplacian"`, or `"polynomial"`.
+#' @param sigma Optional positive bandwidth for `"rbf"` / `"laplacian"`.
+#' @param degree Positive integer degree for `"polynomial"` (default `3L`).
+#' @param gamma Positive scale factor for `"polynomial"` (default `1.0`).
+#' @param coef0 Non-negative offset for `"polynomial"` (default `1.0`).
+#' @param method Null approximation: `"permutation"` (default) or `"gamma_approx"`.
+#' @param n_permutations Positive integer permutation count when `method = "permutation"` (default `999L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns Named list with `mmd_u2`, `mmd_b2`, `statistic`, `p_value`,
+#'   `bandwidth`, `n_x`, `n_y`, `dim`, and `method`.
+#' @export
+so_mmd_test <- function(
+  x,
+  y,
+  kernel = "rbf",
+  sigma = NULL,
+  degree = 3L,
+  gamma = 1.0,
+  coef0 = 1.0,
+  method = "permutation",
+  n_permutations = 999L,
+  seed = 42L
+) {
+  xm <- if (is.matrix(x)) ensure_real_matrix(x, "x") else matrix(ensure_real_vec(x, "x"), ncol = 1L)
+  ym <- if (is.matrix(y)) ensure_real_matrix(y, "y") else matrix(ensure_real_vec(y, "y"), ncol = 1L)
+  rs_stats_mmd_test(
+    xm,
+    ym,
+    as.character(kernel)[1L],
+    stats_as_int1(degree, "degree"),
+    stats_as_double1(gamma, "gamma"),
+    stats_as_double1(coef0, "coef0"),
+    as.character(method)[1L],
+    stats_as_int1(n_permutations, "n_permutations"),
+    stats_as_int1(seed, "seed"),
+    stats_as_opt_double1(sigma, "sigma")
+  )
+}
+
+#' 1D p-Wasserstein Optimal Transport Distance via StatOxide
+#'
+#' Computes exact 1D `W_p` distance (`p >= 1`) with optional non-negative
+#' weights via `so_stats::wasserstein_1d`.
+#'
+#' @param u Numeric vector for distribution 1.
+#' @param v Numeric vector for distribution 2.
+#' @param p Order `p >= 1` (default `1.0`, Earth Mover's Distance).
+#' @param u_weights Optional non-negative weights for `u`.
+#' @param v_weights Optional non-negative weights for `v`.
+#' @returns Numeric scalar `W_p` distance.
+#' @export
+so_wasserstein_1d <- function(u, v, p = 1.0, u_weights = NULL, v_weights = NULL) {
+  rs_stats_wasserstein_1d(
+    ensure_real_vec(u, "u"),
+    ensure_real_vec(v, "v"),
+    stats_as_double1(p, "p"),
+    if (is.null(u_weights)) NULL else ensure_real_vec(u_weights, "u_weights"),
+    if (is.null(v_weights)) NULL else ensure_real_vec(v_weights, "v_weights")
+  )
+}
+
+#' Log-Domain Stabilized Sinkhorn Entropic Optimal Transport via StatOxide
+#'
+#' Solves entropically regularized discrete optimal transport via
+#' `so_stats::sinkhorn_ot`.
+#'
+#' @param a Numeric simplex probability vector of length `n`.
+#' @param b Numeric simplex probability vector of length `m`.
+#' @param cost Numeric `n x m` ground cost matrix.
+#' @param reg Strictly positive entropic regularization parameter `epsilon` (default `0.1`).
+#' @param max_iter Positive integer maximum Sinkhorn iterations (default `1000L`).
+#' @param tol Positive marginal error convergence tolerance (default `1e-9`).
+#' @returns Named list with `plan`, `transport_cost`, `regularized_cost`,
+#'   `f_dual`, `g_dual`, `iterations`, `converged`, and `marginal_error`.
+#' @export
+so_sinkhorn_ot <- function(a, b, cost, reg = 0.1, max_iter = 1000L, tol = 1e-9) {
+  rs_stats_sinkhorn_ot(
+    ensure_real_vec(a, "a"),
+    ensure_real_vec(b, "b"),
+    ensure_real_matrix(cost, "cost"),
+    stats_as_double1(reg, "reg"),
+    stats_as_int1(max_iter, "max_iter"),
+    stats_as_double1(tol, "tol")
+  )
+}
+
+#' Debiased Sinkhorn Divergence (`S_eps(a, b)`) via StatOxide
+#'
+#' Computes the symmetric, positive-definite debiased Sinkhorn divergence
+#' `OT_eps(a, b) - 0.5 * OT_eps(a, a) - 0.5 * OT_eps(b, b)` via
+#' `so_stats::sinkhorn_divergence`.
+#'
+#' @param a Numeric simplex probability vector of length `n`.
+#' @param b Numeric simplex probability vector of length `m`.
+#' @param cost_ab Numeric `n x m` cross-cost matrix.
+#' @param cost_aa Numeric `n x n` self-cost matrix for `a`.
+#' @param cost_bb Numeric `m x m` self-cost matrix for `b`.
+#' @param reg Strictly positive entropic regularization parameter `epsilon` (default `0.1`).
+#' @param max_iter Positive integer maximum Sinkhorn iterations (default `1000L`).
+#' @param tol Positive convergence tolerance (default `1e-9`).
+#' @returns Named list with `divergence`, `ot_ab`, `ot_aa`, `ot_bb`, `converged`,
+#'   and `marginal_error`.
+#' @export
+so_sinkhorn_divergence <- function(
+  a,
+  b,
+  cost_ab,
+  cost_aa,
+  cost_bb,
+  reg = 0.1,
+  max_iter = 1000L,
+  tol = 1e-9
+) {
+  rs_stats_sinkhorn_divergence(
+    ensure_real_vec(a, "a"),
+    ensure_real_vec(b, "b"),
+    ensure_real_matrix(cost_ab, "cost_ab"),
+    ensure_real_matrix(cost_aa, "cost_aa"),
+    ensure_real_matrix(cost_bb, "cost_bb"),
+    stats_as_double1(reg, "reg"),
+    stats_as_int1(max_iter, "max_iter"),
+    stats_as_double1(tol, "tol")
+  )
+}

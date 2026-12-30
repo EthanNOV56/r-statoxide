@@ -2119,3 +2119,2318 @@ so_gam <- function(
     as_opt_real(link_power, "link_power")
   )
 }
+
+# ============================================================================
+# 9. Nonlinear Least Squares (NlsModel) & Nonlinear Mixed-Effects (NlmeModel)
+# ============================================================================
+
+#' Nonlinear Least Squares (NLS) Regression via StatOxide
+#'
+#' Fits nonlinear least squares `y_i = fn(x, theta)_i + e_i` using fused
+#' Levenberg-Marquardt globalization and Bates-Watts QR Gauss-Newton polish in
+#' `so_reg::NlsModel`, with optional analytical Jacobian `jac`, observation
+#' weights, box constraints, HC0-HC4 sandwich VCOVs, Delta-method prediction
+#' intervals, and exact Bates-Watts profile-t confidence intervals.
+#'
+#' @param x Numeric predictor matrix (`n x d`) or vector of length `n`.
+#' @param y Numeric response vector of length `n`.
+#' @param fn R function `function(x, theta)` returning a length-`n` numeric vector.
+#' @param start Numeric vector of initial parameter values of length `p`.
+#' @param jac Optional analytical Jacobian `function(x, theta)` returning an
+#'   `n x p` numeric matrix. When `NULL`, scale-adaptive central finite
+#'   differences are used.
+#' @param weights Optional strictly positive observation weights vector.
+#' @param vcov Covariance estimator: `"OLS"` (default) or `"HC0"`-`"HC4"`.
+#' @param lower Optional numeric lower box bounds (length `1` or `p`; `-Inf` for
+#'   unbounded).
+#' @param upper Optional numeric upper box bounds (length `1` or `p`; `+Inf` for
+#'   unbounded).
+#' @param max_iter Positive integer maximum Stage-1 optimizer iterations (default `300L`).
+#' @param conv_tol Positive Bates-Watts relative-offset tolerance (default `1e-8`).
+#' @param max_gn_iter Non-negative integer maximum Stage-2 Gauss-Newton polish
+#'   iterations (default `50L`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param param_names Optional character vector of parameter names.
+#' @returns An S3 object of class `c("so_nls", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, `predict()`, and [so_nls_profile_ci()].
+#' @export
+so_nls <- function(
+  x,
+  y,
+  fn,
+  start,
+  jac = NULL,
+  weights = NULL,
+  vcov = "OLS",
+  lower = NULL,
+  upper = NULL,
+  max_iter = 300L,
+  conv_tol = 1e-8,
+  max_gn_iter = 50L,
+  alpha = 0.05,
+  param_names = NULL
+) {
+  if (!is.function(fn)) {
+    stop("`fn` must be an R function(x, theta).", call. = FALSE)
+  }
+  if (!is.null(jac) && !is.function(jac)) {
+    stop("`jac` must be an R function(x, theta) or NULL.", call. = FALSE)
+  }
+  x_mat <- ensure_design_mat_or_vec(x, "x")
+  y_vec <- ensure_real_vec(y, "y")
+  th0 <- ensure_real_vec(start, "start")
+  handle <- NlsHandle$fit(
+    x_mat,
+    y_vec,
+    fn,
+    th0,
+    ensure_scalar_chr(vcov, "vcov"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(conv_tol, "conv_tol"),
+    ensure_scalar_int(max_gn_iter, "max_gn_iter"),
+    ensure_scalar_real(alpha, "alpha"),
+    jac,
+    as_opt_real_vec(weights, "weights"),
+    as_opt_real_vec(lower, "lower"),
+    as_opt_real_vec(upper, "upper"),
+    as_opt_chr_vec(param_names, "param_names")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$.fn <- fn
+  out$.jac <- jac
+  out$.x <- x_mat
+  out$.y <- y_vec
+  out$call <- match.call()
+  class(out) <- c("so_nls", "list")
+  out
+}
+
+#' Bates-Watts Profile-t Confidence Intervals for StatOxide NLS Fits
+#'
+#' Computes exact Bates & Watts (1988) profile-t confidence intervals for every
+#' parameter in an [so_nls()] model via `so_reg::NlsFit::profile_confint`.
+#'
+#' @param object An `"so_nls"` object returned by [so_nls()].
+#' @param level Nominal coverage probability in `(0, 1)` (default `0.95`).
+#' @returns A `data.frame` with columns `param_name`, `lower`, `upper`, `level`,
+#'   `unbounded_lower`, and `unbounded_upper`.
+#' @export
+so_nls_profile_ci <- function(object, level = 0.95) {
+  if (!inherits(object, "so_nls")) {
+    stop("`object` must be an 'so_nls' fit returned by `so_nls()`.", call. = FALSE)
+  }
+  alpha <- 1.0 - ensure_scalar_real(level, "level")
+  raw <- object$.handle$profile_confint(
+    object$.x,
+    object$.y,
+    object$.fn,
+    alpha,
+    object$.jac
+  )
+  as.data.frame(raw, stringsAsFactors = FALSE)
+}
+
+#' @export
+print.so_nls <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_nls <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_nls <- function(object, ...) {
+  object$params
+}
+
+#' @export
+predict.so_nls <- function(
+  object,
+  newdata,
+  se_fit = FALSE,
+  weights_new = NULL,
+  level = 0.95,
+  ...
+) {
+  x_new <- ensure_design_mat_or_vec(newdata, "newdata")
+  alpha <- 1.0 - ensure_scalar_real(level, "level")
+  object$.handle$predict(
+    x_new,
+    object$.fn,
+    ensure_scalar_bool(se_fit, "se_fit"),
+    alpha,
+    object$.jac,
+    as_opt_real_vec(weights_new, "weights_new")
+  )
+}
+
+#' Nonlinear Mixed-Effects Model (NLME) via StatOxide
+#'
+#' Fits nonlinear mixed-effects models `y_{gj} = fn(x_g, beta, b_g)_j + e_{gj}`
+#' by Lindstrom-Bates alternating PNLS + linearized LME (`method = "lindstrom_bates"`)
+#' or direct profiled Gauss-Newton Laplace marginal likelihood (`method = "laplace"`)
+#' via `so_reg::NlmeModel`.
+#'
+#' @param x Numeric predictor matrix (`n x d`) or vector of length `n`.
+#' @param y Numeric response vector of length `n`.
+#' @param groups Grouping vector of length `n`.
+#' @param fn R function `function(x, beta, b)` returning a length-`nrow(x)` numeric vector.
+#' @param beta_init Numeric vector of initial fixed-effect values of length `p`.
+#' @param q_random Positive integer number of random effects per group.
+#' @param jac Optional analytical Jacobian `function(x, beta, b)` returning
+#'   `list(x_jac = matrix(ng, p), z_jac = matrix(ng, q))`.
+#' @param method Estimation method: `"lindstrom_bates"` (default) or `"laplace"`.
+#' @param reml Logical; use REML (`TRUE`, default) or ML (`FALSE`) during the
+#'   linearized LME step (ignored for `"laplace"`).
+#' @param cov_structure Random-effects covariance structure: `"unstructured"`
+#'   (default), `"diagonal"`, `"compound_symmetry"`, `"compound_symmetry_het"`,
+#'   `"ar1"`, `"ornstein_uhlenbeck"`, `"toeplitz"`, or `"reduced_rank"`.
+#' @param cov_rank Optional positive integer rank when `cov_structure = "reduced_rank"`.
+#' @param time_coords Optional strictly increasing numeric vector of length `q_random`
+#'   for `cov_structure = "ornstein_uhlenbeck"`.
+#' @param max_iter Positive integer maximum outer iterations (default `50L`).
+#' @param pnls_max_iter Positive integer maximum inner PNLS iterations (default `50L`).
+#' @param tol Positive relative convergence tolerance (default `1e-6`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param param_names Optional character vector of fixed-effect names.
+#' @returns An S3 object of class `c("so_nlme", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, and `predict()`.
+#' @export
+so_nlme <- function(
+  x,
+  y,
+  groups,
+  fn,
+  beta_init,
+  q_random,
+  jac = NULL,
+  method = c("lindstrom_bates", "laplace"),
+  reml = TRUE,
+  cov_structure = "unstructured",
+  cov_rank = NULL,
+  time_coords = NULL,
+  max_iter = 50L,
+  pnls_max_iter = 50L,
+  tol = 1e-6,
+  alpha = 0.05,
+  param_names = NULL
+) {
+  if (!is.function(fn)) {
+    stop("`fn` must be an R function(x, beta, b).", call. = FALSE)
+  }
+  if (!is.null(jac) && !is.function(jac)) {
+    stop("`jac` must be an R function(x, beta, b) or NULL.", call. = FALSE)
+  }
+  method <- match.arg(method)
+  x_mat <- ensure_design_mat_or_vec(x, "x")
+  handle <- NlmeHandle$fit(
+    x_mat,
+    ensure_real_vec(y, "y"),
+    groups,
+    fn,
+    ensure_real_vec(beta_init, "beta_init"),
+    ensure_scalar_int(q_random, "q_random"),
+    method,
+    ensure_scalar_bool(reml, "reml"),
+    ensure_scalar_chr(cov_structure, "cov_structure"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_int(pnls_max_iter, "pnls_max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_real(alpha, "alpha"),
+    jac,
+    as_opt_int(cov_rank, "cov_rank"),
+    as_opt_real_vec(time_coords, "time_coords"),
+    as_opt_chr_vec(param_names, "param_names")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$.fn <- fn
+  out$.jac <- jac
+  out$call <- match.call()
+  class(out) <- c("so_nlme", "list")
+  out
+}
+
+#' @export
+print.so_nlme <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_nlme <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_nlme <- function(object, ...) {
+  object$beta
+}
+
+#' @export
+predict.so_nlme <- function(object, newdata, groups = NULL, ...) {
+  x_new <- ensure_design_mat_or_vec(newdata, "newdata")
+  if (is.null(groups)) {
+    return(object$.handle$predict_fixed(x_new, object$.fn))
+  }
+  object$.handle$predict_conditional(x_new, groups, object$.fn)
+}
+
+# ============================================================================
+# 10. GAMLSS Distributional Regression (GamlssModel)
+# ============================================================================
+
+normalize_gamlss_param_spec <- function(
+  x_param = NULL,
+  x_smooth = NULL,
+  smooths = NULL,
+  link = NULL,
+  link_power = NULL,
+  include_intercept = TRUE,
+  smoothing_method = "reml",
+  fixed_lambdas = NULL,
+  param_names = NULL
+) {
+  list(
+    x_param = if (is.null(x_param)) NULL else ensure_design_mat_or_vec(x_param, "x_param"),
+    x_smooth = if (is.null(x_smooth)) NULL else ensure_smooth_matrix(x_smooth, "x_smooth"),
+    smooths = smooths,
+    link = as_opt_chr(link, "link"),
+    link_power = as_opt_real(link_power, "link_power"),
+    include_intercept = ensure_scalar_bool(include_intercept, "include_intercept"),
+    smoothing_method = ensure_scalar_chr(smoothing_method, "smoothing_method"),
+    fixed_lambdas = as_opt_real_vec(fixed_lambdas, "fixed_lambdas"),
+    param_names = as_opt_chr_vec(param_names, "param_names")
+  )
+}
+
+#' Generalized Additive Models for Location, Scale, and Shape (GAMLSS) via StatOxide
+#'
+#' Simultaneously models all distributional parameters (`mu`, `sigma`, and `nu`
+#' for `student_t`) with parametric designs and penalized additive smooths via
+#' Rigby-Stasinopoulos (`"rs"`) or Cole-Green (`"cg"`) backfitting in
+#' `so_reg::GamlssModel`.
+#'
+#' @param y Numeric response vector of length `n`.
+#' @param x_mu Optional parametric covariate matrix/vector for `mu`.
+#' @param x_sigma Optional parametric covariate matrix/vector for `sigma`.
+#' @param x_nu Optional parametric covariate matrix/vector for `nu` (`student_t` only).
+#' @param family Distributional family: `"normal"` (default), `"log_normal"`,
+#'   `"gamma"`, `"beta"`, `"negbin2"`, or `"student_t"`.
+#' @param algorithm Outer backfitting algorithm: `"rs"` (default) or `"cg"`.
+#' @param links Optional character vector of link overrides aligned with
+#'   distributional parameters (`c(mu, sigma)` or `c(mu, sigma, nu)`).
+#' @param x_smooth_mu Optional smooth covariate matrix/vector/list for `mu`.
+#' @param x_smooth_sigma Optional smooth covariate matrix/vector/list for `sigma`.
+#' @param x_smooth_nu Optional smooth covariate matrix/vector/list for `nu`.
+#' @param mu_smooths Optional list of smooth term specs for `mu`.
+#' @param sigma_smooths Optional list of smooth term specs for `sigma`.
+#' @param nu_smooths Optional list of smooth term specs for `nu`.
+#' @param smoothing_method Smoothing parameter selection criterion: `"reml"`
+#'   (default), `"ml"`, `"gcv"`, `"ubre"`, or `"fixed"`.
+#' @param include_intercept Logical; include intercept in each submodel? Default `TRUE`.
+#' @param weights Optional strictly positive prior weights vector.
+#' @param max_outer_iter Positive integer maximum outer backfitting cycles (default `100L`).
+#' @param max_inner_iter Positive integer maximum inner RS cycles (default `25L`).
+#' @param tol Positive relative global-deviance tolerance (default `1e-6`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param param_specs Optional full list of per-parameter spec lists overriding
+#'   the convenience arguments above.
+#' @returns An S3 object of class `c("so_gamlss", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, `predict()`, [so_gamlss_rq_residuals()], and
+#'   [so_gamlss_gaic()].
+#' @export
+so_gamlss <- function(
+  y,
+  x_mu = NULL,
+  x_sigma = NULL,
+  x_nu = NULL,
+  family = c("normal", "log_normal", "gamma", "beta", "negbin2", "student_t"),
+  algorithm = c("rs", "cg"),
+  links = NULL,
+  x_smooth_mu = NULL,
+  x_smooth_sigma = NULL,
+  x_smooth_nu = NULL,
+  mu_smooths = NULL,
+  sigma_smooths = NULL,
+  nu_smooths = NULL,
+  smoothing_method = c("reml", "ml", "gcv", "ubre", "fixed"),
+  include_intercept = TRUE,
+  weights = NULL,
+  max_outer_iter = 100L,
+  max_inner_iter = 25L,
+  tol = 1e-6,
+  alpha = 0.05,
+  param_specs = NULL
+) {
+  family <- match.arg(family)
+  algorithm <- match.arg(algorithm)
+  smoothing_method <- match.arg(smoothing_method)
+  k_fam <- if (family == "student_t") 3L else 2L
+
+  if (is.null(param_specs)) {
+    link_vec <- if (is.null(links)) rep(NA_character_, k_fam) else as.character(links)
+    if (length(link_vec) != k_fam) {
+      stop(sprintf("`links` must have length %d for family '%s'.", k_fam, family), call. = FALSE)
+    }
+    get_lk <- function(i) if (is.na(link_vec[i]) || !nzchar(link_vec[i])) NULL else link_vec[i]
+    param_specs <- list(
+      normalize_gamlss_param_spec(
+        x_param = x_mu,
+        x_smooth = x_smooth_mu,
+        smooths = mu_smooths,
+        link = get_lk(1L),
+        include_intercept = include_intercept,
+        smoothing_method = smoothing_method
+      ),
+      normalize_gamlss_param_spec(
+        x_param = x_sigma,
+        x_smooth = x_smooth_sigma,
+        smooths = sigma_smooths,
+        link = get_lk(2L),
+        include_intercept = include_intercept,
+        smoothing_method = smoothing_method
+      )
+    )
+    if (k_fam == 3L) {
+      param_specs[[3L]] <- normalize_gamlss_param_spec(
+        x_param = x_nu,
+        x_smooth = x_smooth_nu,
+        smooths = nu_smooths,
+        link = get_lk(3L),
+        include_intercept = include_intercept,
+        smoothing_method = smoothing_method
+      )
+    }
+  } else {
+    param_specs <- lapply(param_specs, function(sp) {
+      if (!is.null(sp$x_param)) {
+        sp$x_param <- ensure_design_mat_or_vec(sp$x_param, "x_param")
+      }
+      if (!is.null(sp$x_smooth)) {
+        sp$x_smooth <- ensure_smooth_matrix(sp$x_smooth, "x_smooth")
+      }
+      sp
+    })
+  }
+
+  handle <- GamlssHandle$fit(
+    ensure_real_vec(y, "y"),
+    param_specs,
+    family,
+    algorithm,
+    ensure_scalar_int(max_outer_iter, "max_outer_iter"),
+    ensure_scalar_int(max_inner_iter, "max_inner_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_real(alpha, "alpha"),
+    as_opt_real_vec(weights, "weights")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_gamlss", "list")
+  out
+}
+
+#' Dunn-Smyth Randomized Quantile Residuals for GAMLSS Fits
+#'
+#' Computes normalized randomized quantile residuals via
+#' `so_reg::GamlssFit::rq_residuals`.
+#'
+#' @param object An `"so_gamlss"` fit returned by [so_gamlss()].
+#' @param y Numeric response vector of length `object$n_obs`.
+#' @param seed Optional non-negative integer seed for discrete families
+#'   (`NULL` uses deterministic interval midpoints).
+#' @returns Numeric vector of quantile residuals.
+#' @export
+so_gamlss_rq_residuals <- function(object, y, seed = NULL) {
+  if (!inherits(object, "so_gamlss")) {
+    stop("`object` must be an 'so_gamlss' fit.", call. = FALSE)
+  }
+  object$.handle$rq_residuals(
+    ensure_real_vec(y, "y"),
+    as_opt_int(seed, "seed")
+  )
+}
+
+#' Generalized Akaike Information Criterion (GAIC) for GAMLSS Fits
+#'
+#' Evaluates `GD + k * edf_total` via `so_reg::GamlssFit::gaic`.
+#'
+#' @param object An `"so_gamlss"` fit returned by [so_gamlss()].
+#' @param k Numeric penalty per effective degree of freedom (default `2.0`).
+#' @returns Numeric scalar GAIC value.
+#' @export
+so_gamlss_gaic <- function(object, k = 2.0) {
+  if (!inherits(object, "so_gamlss")) {
+    stop("`object` must be an 'so_gamlss' fit.", call. = FALSE)
+  }
+  object$.handle$gaic(ensure_scalar_real(k, "k"))
+}
+
+#' @export
+print.so_gamlss <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_gamlss <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_gamlss <- function(object, ...) {
+  lapply(object$params, function(p) p$coefficients)
+}
+
+#' @export
+predict.so_gamlss <- function(
+  object,
+  x_mu = NULL,
+  x_sigma = NULL,
+  x_nu = NULL,
+  x_smooth_mu = NULL,
+  x_smooth_sigma = NULL,
+  x_smooth_nu = NULL,
+  designs = NULL,
+  ...
+) {
+  k_fam <- length(object$params)
+  if (is.null(designs)) {
+    designs <- list(
+      list(
+        x_param = if (is.null(x_mu)) NULL else ensure_design_mat_or_vec(x_mu, "x_mu"),
+        x_smooth = if (is.null(x_smooth_mu)) NULL else ensure_smooth_matrix(x_smooth_mu, "x_smooth_mu")
+      ),
+      list(
+        x_param = if (is.null(x_sigma)) NULL else ensure_design_mat_or_vec(x_sigma, "x_sigma"),
+        x_smooth = if (is.null(x_smooth_sigma)) NULL else ensure_smooth_matrix(x_smooth_sigma, "x_smooth_sigma")
+      )
+    )
+    if (k_fam == 3L) {
+      designs[[3L]] <- list(
+        x_param = if (is.null(x_nu)) NULL else ensure_design_mat_or_vec(x_nu, "x_nu"),
+        x_smooth = if (is.null(x_smooth_nu)) NULL else ensure_smooth_matrix(x_smooth_nu, "x_smooth_nu")
+      )
+    }
+  } else {
+    designs <- lapply(designs, function(d) {
+      if (!is.null(d$x_param)) {
+        d$x_param <- ensure_design_mat_or_vec(d$x_param, "x_param")
+      }
+      if (!is.null(d$x_smooth)) {
+        d$x_smooth <- ensure_smooth_matrix(d$x_smooth, "x_smooth")
+      }
+      d
+    })
+  }
+  object$.handle$predict_params(designs)
+}
+
+# ============================================================================
+# 11. Extended Discrete Choice (NestedLogitModel & MixedLogitModel)
+# ============================================================================
+
+#' Nested Logit Discrete-Choice Model via StatOxide
+#'
+#' Fits McFadden's Nested Logit MLE with exact inclusive-value gradients,
+#' singleton-nest identifiability guards, Hessian & Huber-White sandwich VCOVs,
+#' RUM consistency checks, per-nest Wald IIA diagnostics, and LR test against
+#' conditional MNL via `so_reg::NestedLogitModel`.
+#'
+#' @param x Stacked numeric design matrix of shape `(N * J) x p`.
+#' @param choices Length-`N` integer vector of 1-based chosen alternative
+#'   indices in `1..J`.
+#' @param nests List of integer vectors partitioning `1..J` into disjoint nests.
+#' @param single_lambda Logical; constrain all non-singleton nests to share one
+#'   common inclusive-value parameter? Default `FALSE`.
+#' @param max_iter Positive integer maximum L-BFGS-B iterations (default `400L`).
+#' @param grad_tol Positive gradient convergence tolerance (default `1e-9`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param col_names Optional character vector of utility predictor names.
+#' @returns An S3 object of class `c("so_nested_logit", "list")` supporting
+#'   `print()`, `summary()`, `coef()`, and `predict()`.
+#' @export
+so_nested_logit <- function(
+  x,
+  choices,
+  nests,
+  single_lambda = FALSE,
+  max_iter = 400L,
+  grad_tol = 1e-9,
+  alpha = 0.05,
+  col_names = NULL
+) {
+  if (!is.list(nests) || length(nests) == 0L) {
+    stop("`nests` must be a non-empty list of 1-based integer index vectors.", call. = FALSE)
+  }
+  nests_int <- lapply(nests, ensure_int_vec, name = "nests")
+  handle <- NestedLogitHandle$fit(
+    ensure_real_matrix(x, "x"),
+    ensure_int_vec(choices, "choices"),
+    nests_int,
+    ensure_scalar_bool(single_lambda, "single_lambda"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    ensure_scalar_real(alpha, "alpha"),
+    as_opt_chr_vec(col_names, "col_names")
+  )
+  out <- handle$to_list()
+  if (!is.null(out$iia_lr_test)) {
+    out$iia_lr_test <- new_so_htest(out$iia_lr_test)
+  }
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_nested_logit", "list")
+  out
+}
+
+#' @export
+print.so_nested_logit <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_nested_logit <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_nested_logit <- function(object, ...) {
+  object$params
+}
+
+#' @export
+predict.so_nested_logit <- function(object, newdata, ...) {
+  object$.handle$predict_proba(ensure_real_matrix(newdata, "newdata"))
+}
+
+#' Mixed / Random-Parameters Logit Model via StatOxide
+#'
+#' Fits panel or cross-sectional Mixed Logit via Halton QMC Simulated Maximum
+#' Likelihood (`Normal`, `LogNormal`, `Triangular` random tastes, independent or
+#' correlated Cholesky covariance), computing individual posterior conditional
+#' taste means/SDs, simulated choice probabilities, and Willingness-To-Pay via
+#' `so_reg::MixedLogitModel`.
+#'
+#' @param x_rand Stacked numeric design matrix `(M * J) x p_r` for random taste
+#'   coefficients (or vector for `p_r = 1`).
+#' @param choices Length-`M` integer vector of 1-based chosen alternative
+#'   indices in `1..J`.
+#' @param n_alts Positive integer number of alternatives `J >= 2`.
+#' @param x_fixed Optional stacked numeric design matrix `(M * J) x p_f` for
+#'   fixed (non-random) taste coefficients.
+#' @param individual_ids Optional length-`M` panel individual grouping vector.
+#' @param random_dists Optional character vector of length `p_r` specifying
+#'   mixing distributions (`"normal"`, `"log_normal"`, or `"triangular"`).
+#' @param correlated Logical; estimate full correlated Cholesky factor? Default `FALSE`.
+#' @param n_draws Positive integer Halton QMC draws per individual (default `200L`).
+#' @param drop_init Non-negative integer Halton burn-in draws to drop (default `10L`).
+#' @param scramble_seed Optional non-negative integer Cranley-Patterson
+#'   scrambling seed (`NULL` for deterministic Halton draws).
+#' @param max_iter Positive integer maximum L-BFGS-B iterations (default `400L`).
+#' @param grad_tol Positive gradient convergence tolerance (default `1e-7`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param fixed_names Optional character vector of fixed predictor names.
+#' @param rand_names Optional character vector of random predictor names.
+#' @returns An S3 object of class `c("so_mixed_logit", "list")` supporting
+#'   `print()`, `summary()`, `coef()`, `predict()`, and [so_mixed_logit_wtp()].
+#' @export
+so_mixed_logit <- function(
+  x_rand,
+  choices,
+  n_alts,
+  x_fixed = NULL,
+  individual_ids = NULL,
+  random_dists = NULL,
+  correlated = FALSE,
+  n_draws = 200L,
+  drop_init = 10L,
+  scramble_seed = NULL,
+  max_iter = 400L,
+  grad_tol = 1e-7,
+  alpha = 0.05,
+  fixed_names = NULL,
+  rand_names = NULL
+) {
+  handle <- MixedLogitHandle$fit(
+    ensure_design_mat_or_vec(x_rand, "x_rand"),
+    ensure_int_vec(choices, "choices"),
+    ensure_scalar_int(n_alts, "n_alts"),
+    ensure_scalar_bool(correlated, "correlated"),
+    ensure_scalar_int(n_draws, "n_draws"),
+    ensure_scalar_int(drop_init, "drop_init"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(grad_tol, "grad_tol"),
+    ensure_scalar_real(alpha, "alpha"),
+    if (is.null(x_fixed)) NULL else ensure_design_mat_or_vec(x_fixed, "x_fixed"),
+    individual_ids,
+    as_opt_chr_vec(random_dists, "random_dists"),
+    as_opt_int(scramble_seed, "scramble_seed"),
+    as_opt_chr_vec(fixed_names, "fixed_names"),
+    as_opt_chr_vec(rand_names, "rand_names")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_mixed_logit", "list")
+  out
+}
+
+#' Willingness-To-Pay (WTP) Report for Mixed Logit Fits
+#'
+#' Computes population and individual posterior Willingness-To-Pay ratios relative
+#' to a fixed (Delta-method SE) or random (simulated distribution) price
+#' coefficient via `so_reg::MixedLogitFit::wtp`.
+#'
+#' @param object An `"so_mixed_logit"` object returned by [so_mixed_logit()].
+#' @param price_index Positive 1-based integer index of the price coefficient
+#'   within `fixed_coefs` (when `price_type = "fixed"`) or `random_means` (when
+#'   `price_type = "random"`).
+#' @param price_type Either `"fixed"` (default) or `"random"`.
+#' @returns A named `list(entries = data.frame, individual_wtp = matrix)`.
+#' @export
+so_mixed_logit_wtp <- function(object, price_index, price_type = c("fixed", "random")) {
+  if (!inherits(object, "so_mixed_logit")) {
+    stop("`object` must be an 'so_mixed_logit' fit.", call. = FALSE)
+  }
+  price_type <- match.arg(price_type)
+  raw <- object$.handle$wtp(price_type, ensure_scalar_int(price_index, "price_index"))
+  raw$entries <- as.data.frame(raw$entries, stringsAsFactors = FALSE)
+  raw
+}
+
+#' @export
+print.so_mixed_logit <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_mixed_logit <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_mixed_logit <- function(object, ...) {
+  object$params
+}
+
+#' @export
+predict.so_mixed_logit <- function(object, x_rand_new, x_fixed_new = NULL, ...) {
+  object$.handle$predict_proba(
+    ensure_design_mat_or_vec(x_rand_new, "x_rand_new"),
+    if (is.null(x_fixed_new)) NULL else ensure_design_mat_or_vec(x_fixed_new, "x_fixed_new")
+  )
+}
+
+# ============================================================================
+# 12. Big Additive Models (BamModel)
+# ============================================================================
+
+#' Big Additive Model (BAM) via StatOxide
+#'
+#' Fits `mgcv::bam`-grade Generalized Additive Models using either out-of-core
+#' streaming chunked triangular QR (`discrete = FALSE`) or Wood et al. (2017)
+#' covariate discretization (`discrete = TRUE`), supporting P-spline (`ps`),
+#' thin-plate (`tp`), cyclic cubic (`cc`), tensor product (`te`), tensor
+#' interaction (`ti`), and adaptive (`ad`) smooths via `so_reg::BamModel`.
+#'
+#' @param y Numeric response vector of length `n`.
+#' @param x_smooth Optional smooth covariate matrix (`n x d`), vector, or list
+#'   of equal-length vectors.
+#' @param x_param Optional parametric covariate matrix (`n x p_0`) or vector.
+#' @param smooth_terms Optional list of smooth term specs (each a list with
+#'   `basis = "ps"|"tp"|"cc"|"te"|"ti"|"ad"`, 1-based `cols`, optional `label`,
+#'   `n_basis`/`k`, `degree`, `pen_order`, `m`, `max_knots`, `penalty_basis_k`,
+#'   `marginals`, `scale_penalty`). Defaults to a cubic P-spline per column of
+#'   `x_smooth`.
+#' @param family GLM family name or base R `family` object (default `"gaussian"`).
+#' @param link Optional link function override.
+#' @param link_power Optional numeric exponent when `link = "power"`.
+#' @param method Smoothing parameter selection criterion: `"reml"` (default),
+#'   `"ml"`, `"gcv"`, `"ubre"`, or `"fixed"`.
+#' @param lambdas Optional numeric vector of fixed or warm-start smoothing penalties.
+#' @param include_intercept Logical; prepend a global intercept? Default `TRUE`.
+#' @param discrete Logical; use Wood et al. (2017) covariate binning? Default `FALSE`.
+#' @param chunk_size Positive integer row chunk size for streaming QR (default `10000L`).
+#' @param n_discrete_bins Positive integer max bins for 1D smooths when
+#'   `discrete = TRUE` (default `1000L`).
+#' @param tensor_marginal_bins Positive integer max marginal bins for tensor
+#'   smooths when `discrete = TRUE` (default `100L`).
+#' @param weights Optional strictly positive observation weights vector.
+#' @param offset Optional numeric linear-predictor offset vector.
+#' @param max_iter Positive integer maximum PIRLS/fREML iterations (default `100L`).
+#' @param tol Positive convergence tolerance (default `1e-9`).
+#' @param alpha Significance level in `(0, 1)` for confidence intervals (default `0.05`).
+#' @param param_names Optional character vector of external parametric column names.
+#' @returns An S3 object of class `c("so_bam", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, `predict()`, and [so_bam_predict_terms()].
+#' @export
+so_bam <- function(
+  y,
+  x_smooth = NULL,
+  x_param = NULL,
+  smooth_terms = NULL,
+  family = "gaussian",
+  link = NULL,
+  link_power = NULL,
+  method = c("reml", "ml", "gcv", "ubre", "fixed"),
+  lambdas = NULL,
+  include_intercept = TRUE,
+  discrete = FALSE,
+  chunk_size = 10000L,
+  n_discrete_bins = 1000L,
+  tensor_marginal_bins = 100L,
+  weights = NULL,
+  offset = NULL,
+  max_iter = 100L,
+  tol = 1e-9,
+  alpha = 0.05,
+  param_names = NULL
+) {
+  method <- match.arg(method)
+  fam_spec <- resolve_glm_family_link(family, link)
+  xp_mat <- if (is.null(x_param)) NULL else ensure_design_mat_or_vec(x_param, "x_param")
+  xs_mat <- if (is.null(x_smooth)) NULL else ensure_smooth_matrix(x_smooth, "x_smooth")
+  handle <- BamHandle$fit(
+    ensure_real_vec(y, "y"),
+    fam_spec$family,
+    method,
+    ensure_scalar_bool(include_intercept, "include_intercept"),
+    ensure_scalar_bool(discrete, "discrete"),
+    ensure_scalar_int(chunk_size, "chunk_size"),
+    ensure_scalar_int(n_discrete_bins, "n_discrete_bins"),
+    ensure_scalar_int(tensor_marginal_bins, "tensor_marginal_bins"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    ensure_scalar_real(alpha, "alpha"),
+    xp_mat,
+    xs_mat,
+    smooth_terms,
+    fam_spec$link,
+    as_opt_real(link_power, "link_power"),
+    as_opt_real_vec(lambdas, "lambdas"),
+    as_opt_real_vec(weights, "weights"),
+    as_opt_real_vec(offset, "offset"),
+    as_opt_chr_vec(param_names, "param_names")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_bam", "list")
+  out
+}
+
+#' Per-Smooth Term Predictions and Bayesian Standard Errors for BAM Fits
+#'
+#' Evaluates each additive smooth term `f_s(x_smooth_new)` and its pointwise
+#' Bayesian standard error via `so_reg::BamFit::predict_terms`.
+#'
+#' @param object An `"so_bam"` fit returned by [so_bam()].
+#' @param x_smooth_new Smooth covariate matrix/vector/list for evaluation.
+#' @returns A named `list` of per-smooth `list(term_label, fit, std_errors)`.
+#' @export
+so_bam_predict_terms <- function(object, x_smooth_new) {
+  if (!inherits(object, "so_bam")) {
+    stop("`object` must be an 'so_bam' fit.", call. = FALSE)
+  }
+  object$.handle$predict_terms(ensure_smooth_matrix(x_smooth_new, "x_smooth_new"))
+}
+
+#' @export
+print.so_bam <- function(x, ...) {
+  cat(x$summary, "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.so_bam <- function(object, ...) {
+  cat(object$summary, "\n", sep = "")
+  invisible(object)
+}
+
+#' @export
+coef.so_bam <- function(object, ...) {
+  object$coefficients
+}
+
+#' @export
+predict.so_bam <- function(
+  object,
+  x_smooth_new = NULL,
+  x_param_new = NULL,
+  offset_new = NULL,
+  type = c("response", "link"),
+  ...
+) {
+  type <- match.arg(type)
+  xp <- if (is.null(x_param_new)) NULL else ensure_design_mat_or_vec(x_param_new, "x_param_new")
+  xs <- if (is.null(x_smooth_new)) NULL else ensure_smooth_matrix(x_smooth_new, "x_smooth_new")
+  object$.handle$predict(
+    identical(type, "response"),
+    xp,
+    xs,
+    as_opt_real_vec(offset_new, "offset_new")
+  )
+}
+
+# ============================================================================
+# 13. High-Dimensional Structured, Nonconvex, Knockoffs & Selective Inference
+# ============================================================================
+
+normalize_feature_groups <- function(groups, p, name = "groups") {
+  if (is.list(groups)) {
+    if (length(groups) == 0L) {
+      stop(sprintf("`%s` list must not be empty.", name), call. = FALSE)
+    }
+    return(lapply(groups, ensure_int_vec, name = name))
+  }
+  if (length(groups) == p) {
+    return(unname(split(seq_len(p), groups)))
+  }
+  stop(
+    sprintf(
+      "`%s` must be a list of 1-based feature index vectors or a length-%d group-membership vector.",
+      name,
+      p
+    ),
+    call. = FALSE
+  )
+}
+
+#' Exact O(n) 1D Fused Lasso Signal Approximator (FLSA) via StatOxide
+#'
+#' Solves `argmin_b 0.5 * ||y - b||_2^2 + lambda_1 ||b||_1 + lambda_2 sum |b_{k+1} - b_k|`
+#' using Condat's exact taut-string DP algorithm followed by soft-thresholding
+#' via `so_reg::flsa_1d`.
+#'
+#' @param y Numeric signal vector.
+#' @param lambda_1 Non-negative L1 sparsity penalty (default `0.0`).
+#' @param lambda_2 Non-negative 1D total-variation fusion penalty (default `0.1`).
+#' @returns Numeric vector of denoised signal estimates.
+#' @export
+so_flsa_1d <- function(y, lambda_1 = 0.0, lambda_2 = 0.1) {
+  rs_reg_flsa_1d(
+    ensure_real_vec(y, "y"),
+    ensure_scalar_real(lambda_1, "lambda_1"),
+    ensure_scalar_real(lambda_2, "lambda_2")
+  )
+}
+
+#' Group Lasso Regression (Single Fit, Path, or K-Fold CV) via StatOxide
+#'
+#' Fits Yuan-Lin / Yang-Zou Group Lasso with squared or logistic loss via
+#' `so_reg::GroupLasso`.
+#'
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param y Numeric response vector of length `n`.
+#' @param groups Either a `list` of 1-based feature index vectors partitioning
+#'   `1..p`, or a length-`p` group-membership vector.
+#' @param lambda Optional non-negative scalar penalty (fits single model when
+#'   supplied and `cv = FALSE`).
+#' @param loss Loss function: `"squared"` (default) or `"logistic"`.
+#' @param group_weights Optional non-negative per-group penalty weights.
+#' @param fit_intercept Logical; fit an unpenalized intercept? Default `TRUE`.
+#' @param orthonormalize Logical; orthonormalize group blocks via thin SVD?
+#'   Default `FALSE`.
+#' @param max_iter Positive integer maximum iterations (default `10000L`).
+#' @param tol Positive KKT tolerance (default `1e-8`).
+#' @param lambdas Optional candidate penalty grid for path or CV modes.
+#' @param n_lambdas Positive integer grid length when `lambdas = NULL` in path
+#'   mode (default `40L`).
+#' @param cv Logical; run K-fold cross-validation? Default `FALSE`.
+#' @param n_folds Positive integer CV folds when `cv = TRUE` (default `5L`).
+#' @param seed Non-negative integer RNG seed for CV splits (default `42L`).
+#' @returns An S3 object of class `c("so_group_lasso", "list")` supporting
+#'   `print()`, `summary()`, `coef()`, and `predict()`.
+#' @export
+so_group_lasso <- function(
+  x,
+  y,
+  groups,
+  lambda = NULL,
+  loss = c("squared", "logistic"),
+  group_weights = NULL,
+  fit_intercept = TRUE,
+  orthonormalize = FALSE,
+  max_iter = 10000L,
+  tol = 1e-8,
+  lambdas = NULL,
+  n_lambdas = 40L,
+  cv = FALSE,
+  n_folds = 5L,
+  seed = 42L
+) {
+  loss <- match.arg(loss)
+  x_mat <- ensure_real_matrix(x, "x")
+  y_vec <- ensure_real_vec(y, "y")
+  grps <- normalize_feature_groups(groups, ncol(x_mat), "groups")
+  gw <- as_opt_real_vec(group_weights, "group_weights")
+  mode <- if (isTRUE(cv)) {
+    "cv"
+  } else if (!is.null(lambda) && is.null(lambdas)) {
+    "fit"
+  } else {
+    "path"
+  }
+  handle <- if (mode == "fit") {
+    GroupLassoHandle$fit(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_real(lambda, "lambda"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_bool(orthonormalize, "orthonormalize"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      gw
+    )
+  } else if (mode == "cv") {
+    GroupLassoHandle$fit_cv(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_int(n_folds, "n_folds"),
+      ensure_scalar_int(seed, "seed"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_bool(orthonormalize, "orthonormalize"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real_vec(lambdas, "lambdas"),
+      gw
+    )
+  } else {
+    GroupLassoHandle$fit_path(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_int(n_lambdas, "n_lambdas"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_bool(orthonormalize, "orthonormalize"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real_vec(lambdas, "lambdas"),
+      gw
+    )
+  }
+  out <- handle$to_list()
+  out$mode <- mode
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_group_lasso", "list")
+  out
+}
+
+#' @export
+print.so_group_lasso <- function(x, ...) {
+  if (identical(x$mode, "cv")) {
+    cat(sprintf(
+      "StatOxide Group Lasso CV (lambda_min = %g, lambda_1se = %g, active groups = %d)\n",
+      x$lambda_min,
+      x$lambda_1se,
+      length(x$best_fit$active_groups)
+    ))
+  } else if (identical(x$mode, "path")) {
+    cat(sprintf("StatOxide Group Lasso Path (%d lambdas)\n", length(x$lambdas)))
+  } else {
+    cat(sprintf(
+      "StatOxide Group Lasso (%s, lambda = %g, active groups = %d, converged = %s)\n",
+      x$loss,
+      x$lambda,
+      length(x$active_groups),
+      x$converged
+    ))
+  }
+  invisible(x)
+}
+
+#' @export
+summary.so_group_lasso <- function(object, ...) {
+  print.so_group_lasso(object, ...)
+}
+
+#' @export
+coef.so_group_lasso <- function(object, s = c("lambda_min", "lambda_1se"), ...) {
+  if (identical(object$mode, "cv")) {
+    s <- match.arg(s)
+    fit <- if (s == "lambda_min") object$best_fit else object$fit_1se
+    return(c("(Intercept)" = fit$intercept, fit$coefficients))
+  }
+  if (identical(object$mode, "path")) {
+    return(object$coefficients)
+  }
+  c("(Intercept)" = object$intercept, object$coefficients)
+}
+
+#' @export
+predict.so_group_lasso <- function(
+  object,
+  newdata,
+  type = c("response", "link"),
+  s = c("lambda_min", "lambda_1se"),
+  path_index = NULL,
+  ...
+) {
+  type <- match.arg(type)
+  s <- match.arg(s)
+  object$.handle$predict(
+    ensure_real_matrix(newdata, "newdata"),
+    identical(type, "link"),
+    s,
+    as_opt_int(path_index, "path_index")
+  )
+}
+
+#' Sparse Group Lasso Regression (Single Fit, Path, or K-Fold CV) via StatOxide
+#'
+#' Fits Simon-Friedman-Hastie-Tibshirani Sparse Group Lasso (`alpha` L1 +
+#' `1 - alpha` group L2) via proximal FISTA with adaptive restart in
+#' `so_reg::SparseGroupLasso`.
+#'
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param y Numeric response vector of length `n`.
+#' @param groups Either a `list` of 1-based feature index vectors partitioning
+#'   `1..p`, or a length-`p` group-membership vector.
+#' @param lambda Optional non-negative scalar penalty.
+#' @param alpha Mixing parameter in `[0, 1]` balancing L1 and group-L2 penalties
+#'   (default `0.5`).
+#' @param loss Loss function: `"squared"` (default) or `"logistic"`.
+#' @param group_weights Optional non-negative per-group penalty weights.
+#' @param fit_intercept Logical; fit an unpenalized intercept? Default `TRUE`.
+#' @param max_iter Positive integer maximum outer sweeps (default `5000L`).
+#' @param tol Positive KKT tolerance (default `1e-8`).
+#' @param lambdas Optional candidate penalty grid for path or CV modes.
+#' @param n_lambdas Positive integer path length when `lambdas = NULL` (default `30L`).
+#' @param cv Logical; run K-fold cross-validation? Default `FALSE`.
+#' @param n_folds Positive integer CV folds when `cv = TRUE` (default `5L`).
+#' @param seed Non-negative integer RNG seed for CV splits (default `42L`).
+#' @returns An S3 object of class `c("so_sparse_group_lasso", "list")`
+#'   supporting `print()`, `summary()`, `coef()`, and `predict()`.
+#' @export
+so_sparse_group_lasso <- function(
+  x,
+  y,
+  groups,
+  lambda = NULL,
+  alpha = 0.5,
+  loss = c("squared", "logistic"),
+  group_weights = NULL,
+  fit_intercept = TRUE,
+  max_iter = 5000L,
+  tol = 1e-8,
+  lambdas = NULL,
+  n_lambdas = 30L,
+  cv = FALSE,
+  n_folds = 5L,
+  seed = 42L
+) {
+  loss <- match.arg(loss)
+  x_mat <- ensure_real_matrix(x, "x")
+  y_vec <- ensure_real_vec(y, "y")
+  grps <- normalize_feature_groups(groups, ncol(x_mat), "groups")
+  gw <- as_opt_real_vec(group_weights, "group_weights")
+  mode <- if (isTRUE(cv)) {
+    "cv"
+  } else if (!is.null(lambda) && is.null(lambdas)) {
+    "fit"
+  } else {
+    "path"
+  }
+  handle <- if (mode == "fit") {
+    SparseGroupLassoHandle$fit(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_real(lambda, "lambda"),
+      ensure_scalar_real(alpha, "alpha"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      gw
+    )
+  } else if (mode == "cv") {
+    SparseGroupLassoHandle$fit_cv(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_int(n_folds, "n_folds"),
+      ensure_scalar_int(seed, "seed"),
+      ensure_scalar_real(alpha, "alpha"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real_vec(lambdas, "lambdas"),
+      gw
+    )
+  } else {
+    SparseGroupLassoHandle$fit_path(
+      x_mat,
+      y_vec,
+      grps,
+      ensure_scalar_int(n_lambdas, "n_lambdas"),
+      ensure_scalar_real(alpha, "alpha"),
+      loss,
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real_vec(lambdas, "lambdas"),
+      gw
+    )
+  }
+  out <- handle$to_list()
+  out$mode <- mode
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_sparse_group_lasso", "list")
+  out
+}
+
+#' @export
+print.so_sparse_group_lasso <- function(x, ...) {
+  if (identical(x$mode, "cv")) {
+    cat(sprintf(
+      "StatOxide Sparse Group Lasso CV (lambda_min = %g, lambda_1se = %g, active groups = %d)\n",
+      x$lambda_min,
+      x$lambda_1se,
+      length(x$best_fit$active_groups)
+    ))
+  } else if (identical(x$mode, "path")) {
+    cat(sprintf("StatOxide Sparse Group Lasso Path (%d lambdas)\n", length(x$lambdas)))
+  } else {
+    cat(sprintf(
+      "StatOxide Sparse Group Lasso (%s, lambda = %g, alpha = %g, active groups = %d, converged = %s)\n",
+      x$loss,
+      x$lambda,
+      x$alpha,
+      length(x$active_groups),
+      x$converged
+    ))
+  }
+  invisible(x)
+}
+
+#' @export
+summary.so_sparse_group_lasso <- function(object, ...) {
+  print.so_sparse_group_lasso(object, ...)
+}
+
+#' @export
+coef.so_sparse_group_lasso <- function(object, s = c("lambda_min", "lambda_1se"), ...) {
+  if (identical(object$mode, "cv")) {
+    s <- match.arg(s)
+    fit <- if (s == "lambda_min") object$best_fit else object$fit_1se
+    return(c("(Intercept)" = fit$intercept, fit$coefficients))
+  }
+  if (identical(object$mode, "path")) {
+    return(object$coefficients)
+  }
+  c("(Intercept)" = object$intercept, object$coefficients)
+}
+
+#' @export
+predict.so_sparse_group_lasso <- function(
+  object,
+  newdata,
+  type = c("response", "link"),
+  s = c("lambda_min", "lambda_1se"),
+  path_index = NULL,
+  ...
+) {
+  type <- match.arg(type)
+  s <- match.arg(s)
+  object$.handle$predict(
+    ensure_real_matrix(newdata, "newdata"),
+    identical(type, "link"),
+    s,
+    as_opt_int(path_index, "path_index")
+  )
+}
+
+#' Regression Fused Lasso (1D Chain or General Graph) via StatOxide
+#'
+#' Fits 1D-chain or general-graph Fused Lasso minimizing
+#' `0.5/n ||y - b0 - X b||_2^2 + lambda_1 ||b||_1 + lambda_2 ||D b||_1`
+#' via `so_reg::FusedLasso`.
+#'
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param y Numeric response vector of length `n`.
+#' @param lambda_1 Non-negative L1 sparsity penalty (default `0.0`).
+#' @param lambda_2 Non-negative fusion penalty (default `0.1`).
+#' @param penalty_matrix Optional `m x p` graph incidence/penalty matrix `D`
+#'   (`NULL` uses the 1D adjacent-difference chain).
+#' @param fit_intercept Logical; fit an unpenalized intercept? Default `TRUE`.
+#' @param solver Backend for 1D-chain regression: `"admm"` (default) or `"fista"`.
+#' @param rho Optional positive ADMM penalty parameter.
+#' @param max_iter Positive integer maximum iterations (default `5000L`).
+#' @param tol Positive convergence tolerance (default `1e-8`).
+#' @returns An S3 object of class `c("so_fused_lasso", "list")` supporting
+#'   `print()`, `summary()`, `coef()`, and `predict()`.
+#' @export
+so_fused_lasso <- function(
+  x,
+  y,
+  lambda_1 = 0.0,
+  lambda_2 = 0.1,
+  penalty_matrix = NULL,
+  fit_intercept = TRUE,
+  solver = c("admm", "fista"),
+  rho = NULL,
+  max_iter = 5000L,
+  tol = 1e-8
+) {
+  solver <- match.arg(solver)
+  handle <- FusedLassoHandle$fit(
+    ensure_real_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    ensure_scalar_real(lambda_1, "lambda_1"),
+    ensure_scalar_real(lambda_2, "lambda_2"),
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    solver,
+    ensure_scalar_int(max_iter, "max_iter"),
+    ensure_scalar_real(tol, "tol"),
+    as_opt_real(rho, "rho"),
+    as_opt_real_matrix(penalty_matrix, "penalty_matrix")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_fused_lasso", "list")
+  out
+}
+
+#' @export
+print.so_fused_lasso <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Fused Lasso (lambda_1 = %g, lambda_2 = %g, converged = %s, iters = %d)\n",
+    x$lambda_1,
+    x$lambda_2,
+    x$converged,
+    x$iterations
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_fused_lasso <- function(object, ...) {
+  print.so_fused_lasso(object, ...)
+}
+
+#' @export
+coef.so_fused_lasso <- function(object, ...) {
+  c("(Intercept)" = object$intercept, object$coefficients)
+}
+
+#' @export
+predict.so_fused_lasso <- function(object, newdata, ...) {
+  object$.handle$predict(ensure_real_matrix(newdata, "newdata"))
+}
+
+fit_nonconvex_impl <- function(
+  penalty,
+  subclass,
+  x,
+  y,
+  lambda,
+  gamma,
+  alpha,
+  loss,
+  method,
+  fit_intercept,
+  max_iter,
+  lla_steps,
+  tol,
+  lambdas,
+  n_lambdas,
+  cv,
+  n_folds,
+  seed,
+  call
+) {
+  x_mat <- ensure_real_matrix(x, "x")
+  y_vec <- ensure_real_vec(y, "y")
+  mode <- if (isTRUE(cv)) {
+    "cv"
+  } else if (!is.null(lambda) && is.null(lambdas)) {
+    "fit"
+  } else {
+    "path"
+  }
+  handle <- if (mode == "fit") {
+    NonconvexHandle$fit(
+      x_mat,
+      y_vec,
+      penalty,
+      ensure_scalar_real(lambda, "lambda"),
+      loss,
+      method,
+      ensure_scalar_real(alpha, "alpha"),
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_int(lla_steps, "lla_steps"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real(gamma, "gamma")
+    )
+  } else if (mode == "cv") {
+    NonconvexHandle$fit_cv(
+      x_mat,
+      y_vec,
+      penalty,
+      ensure_scalar_int(n_folds, "n_folds"),
+      ensure_scalar_int(seed, "seed"),
+      loss,
+      method,
+      ensure_scalar_real(alpha, "alpha"),
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_int(lla_steps, "lla_steps"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real(gamma, "gamma"),
+      as_opt_real_vec(lambdas, "lambdas")
+    )
+  } else {
+    NonconvexHandle$fit_path(
+      x_mat,
+      y_vec,
+      penalty,
+      ensure_scalar_int(n_lambdas, "n_lambdas"),
+      loss,
+      method,
+      ensure_scalar_real(alpha, "alpha"),
+      ensure_scalar_bool(fit_intercept, "fit_intercept"),
+      ensure_scalar_int(max_iter, "max_iter"),
+      ensure_scalar_int(lla_steps, "lla_steps"),
+      ensure_scalar_real(tol, "tol"),
+      as_opt_real(gamma, "gamma"),
+      as_opt_real_vec(lambdas, "lambdas")
+    )
+  }
+  out <- handle$to_list()
+  out$penalty_name <- penalty
+  out$mode <- mode
+  out$.handle <- handle
+  out$call <- call
+  class(out) <- c(subclass, "so_nonconvex", "list")
+  out
+}
+
+#' SCAD Nonconvex Penalized Regression via StatOxide
+#'
+#' Fits Fan-Li Smoothly Clipped Absolute Deviation (SCAD) penalized regression
+#' (single fit, warm-started path with HBIC & convexity diagnostics, or K-fold
+#' CV) via Breheny-Huang coordinate descent or Zou-Li LLA in
+#' `so_reg::ScadRegression`.
+#'
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param y Numeric response vector of length `n`.
+#' @param lambda Optional non-negative scalar penalty.
+#' @param gamma Optional SCAD concavity parameter `gamma > 2` (default `3.7`).
+#' @param alpha Elastic-net mixing parameter in `(0, 1]` (default `1.0`).
+#' @param loss Loss function: `"squared"` (default) or `"logistic"`.
+#' @param method Algorithm: `"coordinate_descent"` (default) or `"lla"`.
+#' @param fit_intercept Logical; fit an unpenalized intercept? Default `TRUE`.
+#' @param max_iter Positive integer maximum CD passes (default `10000L`).
+#' @param lla_steps Positive integer LLA outer iterations (default `3L`).
+#' @param tol Positive convergence tolerance (default `1e-8`).
+#' @param lambdas Optional candidate penalty grid for path or CV modes.
+#' @param n_lambdas Positive integer path length when `lambdas = NULL` (default `40L`).
+#' @param cv Logical; run K-fold cross-validation? Default `FALSE`.
+#' @param n_folds Positive integer CV folds when `cv = TRUE` (default `5L`).
+#' @param seed Non-negative integer RNG seed for CV splits (default `42L`).
+#' @returns An S3 object of class `c("so_scad", "so_nonconvex", "list")`.
+#' @export
+so_scad <- function(
+  x,
+  y,
+  lambda = NULL,
+  gamma = NULL,
+  alpha = 1.0,
+  loss = c("squared", "logistic"),
+  method = c("coordinate_descent", "lla"),
+  fit_intercept = TRUE,
+  max_iter = 10000L,
+  lla_steps = 3L,
+  tol = 1e-8,
+  lambdas = NULL,
+  n_lambdas = 40L,
+  cv = FALSE,
+  n_folds = 5L,
+  seed = 42L
+) {
+  fit_nonconvex_impl(
+    penalty = "scad",
+    subclass = "so_scad",
+    x = x,
+    y = y,
+    lambda = lambda,
+    gamma = gamma,
+    alpha = alpha,
+    loss = match.arg(loss),
+    method = match.arg(method),
+    fit_intercept = fit_intercept,
+    max_iter = max_iter,
+    lla_steps = lla_steps,
+    tol = tol,
+    lambdas = lambdas,
+    n_lambdas = n_lambdas,
+    cv = cv,
+    n_folds = n_folds,
+    seed = seed,
+    call = match.call()
+  )
+}
+
+#' MCP Nonconvex Penalized Regression via StatOxide
+#'
+#' Fits Zhang's Minimax Concave Penalty (MCP) regression (single fit,
+#' warm-started path with HBIC & convexity diagnostics, or K-fold CV) via
+#' Breheny-Huang coordinate descent or Zou-Li LLA in `so_reg::McpRegression`.
+#'
+#' @inheritParams so_scad
+#' @param gamma Optional MCP concavity parameter `gamma > 1` (default `3.0`).
+#' @returns An S3 object of class `c("so_mcp", "so_nonconvex", "list")`.
+#' @export
+so_mcp <- function(
+  x,
+  y,
+  lambda = NULL,
+  gamma = NULL,
+  alpha = 1.0,
+  loss = c("squared", "logistic"),
+  method = c("coordinate_descent", "lla"),
+  fit_intercept = TRUE,
+  max_iter = 10000L,
+  lla_steps = 3L,
+  tol = 1e-8,
+  lambdas = NULL,
+  n_lambdas = 40L,
+  cv = FALSE,
+  n_folds = 5L,
+  seed = 42L
+) {
+  fit_nonconvex_impl(
+    penalty = "mcp",
+    subclass = "so_mcp",
+    x = x,
+    y = y,
+    lambda = lambda,
+    gamma = gamma,
+    alpha = alpha,
+    loss = match.arg(loss),
+    method = match.arg(method),
+    fit_intercept = fit_intercept,
+    max_iter = max_iter,
+    lla_steps = lla_steps,
+    tol = tol,
+    lambdas = lambdas,
+    n_lambdas = n_lambdas,
+    cv = cv,
+    n_folds = n_folds,
+    seed = seed,
+    call = match.call()
+  )
+}
+
+#' @export
+print.so_nonconvex <- function(x, ...) {
+  lbl <- toupper(x$penalty_name)
+  if (identical(x$mode, "cv")) {
+    cat(sprintf(
+      "StatOxide %s CV (lambda_min = %g, lambda_1se = %g)\n",
+      lbl,
+      x$lambda_min,
+      x$lambda_1se
+    ))
+  } else if (identical(x$mode, "path")) {
+    cat(sprintf(
+      "StatOxide %s Path (%d lambdas, hbic_best_idx = %d)\n",
+      lbl,
+      length(x$lambdas),
+      x$hbic_best_idx
+    ))
+  } else {
+    cat(sprintf(
+      "StatOxide %s (%s, lambda = %g, gamma = %g, hbic = %.4f, converged = %s)\n",
+      lbl,
+      x$loss,
+      x$lambda,
+      x$gamma,
+      x$hbic,
+      x$converged
+    ))
+  }
+  invisible(x)
+}
+
+#' @export
+summary.so_nonconvex <- function(object, ...) {
+  print.so_nonconvex(object, ...)
+}
+
+#' @export
+coef.so_nonconvex <- function(object, s = c("lambda_min", "lambda_1se"), ...) {
+  if (identical(object$mode, "cv")) {
+    s <- match.arg(s)
+    fit <- if (s == "lambda_min") object$best_fit else object$fit_1se
+    return(c("(Intercept)" = fit$intercept, fit$coefficients))
+  }
+  if (identical(object$mode, "path")) {
+    return(object$coefficients)
+  }
+  c("(Intercept)" = object$intercept, object$coefficients)
+}
+
+#' @export
+predict.so_nonconvex <- function(
+  object,
+  newdata,
+  type = c("response", "link"),
+  s = c("lambda_min", "lambda_1se"),
+  path_index = NULL,
+  ...
+) {
+  type <- match.arg(type)
+  s <- match.arg(s)
+  object$.handle$predict(
+    ensure_real_matrix(newdata, "newdata"),
+    identical(type, "link"),
+    s,
+    as_opt_int(path_index, "path_index")
+  )
+}
+
+#' Knockoff / Knockoff+ FDR Threshold via StatOxide
+#'
+#' Computes the exact data-dependent knockoff threshold `T` for target FDR `fdr`
+#' via `so_reg::knockoff_threshold` (`Inf` when no feature can be selected).
+#'
+#' @param w_stats Numeric vector of antisymmetric feature-importance statistics.
+#' @param fdr Target false discovery rate in `(0, 1)` (default `0.1`).
+#' @param mode Threshold mode: `"knockoff_plus"` (default) or `"knockoff"`.
+#' @returns Numeric scalar threshold `T`.
+#' @export
+so_knockoff_threshold <- function(
+  w_stats,
+  fdr = 0.1,
+  mode = c("knockoff_plus", "knockoff")
+) {
+  mode <- match.arg(mode)
+  rs_reg_knockoff_threshold(
+    ensure_real_vec(w_stats, "w_stats"),
+    ensure_scalar_real(fdr, "fdr"),
+    mode
+  )
+}
+
+#' Solve Knockoff Discrepancy Vector `s` via StatOxide
+#'
+#' Solves for `s >= 0` satisfying `2 * sigma - diag(s) >= 0` using `"sdp"`
+#' (exact log-det barrier Newton), `"equi"`, or `"asdp"` via
+#' `so_reg::solve_knockoff_s`.
+#'
+#' @param sigma Symmetric positive-definite covariance or correlation matrix (`p x p`).
+#' @param method Algorithm: `"sdp"` (default), `"equi"`, or `"asdp"`.
+#' @param asdp_max_block Positive integer max block size for `"asdp"` (default `100L`).
+#' @returns Numeric vector `s` of length `p`.
+#' @export
+so_solve_knockoff_s <- function(
+  sigma,
+  method = c("sdp", "equi", "asdp"),
+  asdp_max_block = 100L
+) {
+  method <- match.arg(method)
+  rs_reg_solve_knockoff_s(
+    ensure_real_matrix(sigma, "sigma"),
+    method,
+    ensure_scalar_int(asdp_max_block, "asdp_max_block")
+  )
+}
+
+#' Fixed-X Knockoffs Construction & Feature Selection via StatOxide
+#'
+#' Constructs Fixed-X knockoffs (when `y = NULL`) or runs end-to-end Barber-Candes
+#' Fixed-X Knockoff variable selection with finite-sample FDR control (when `y`
+#' is supplied) via `so_reg::FixedXKnockoffs`.
+#'
+#' @param x Numeric design matrix (`n x p`, requiring `n >= 2*p + 1` with intercept).
+#' @param y Optional numeric response vector of length `n`. When `NULL`, returns
+#'   `list(x_tilde, s_vec)` only.
+#' @param method Discrepancy solver: `"sdp"` (default), `"equi"`, or `"asdp"`.
+#' @param stat Antisymmetric statistic: `"lasso_coef_diff"` (default) or
+#'   `"lasso_signed_max"`.
+#' @param fdr_mode FDR filter mode: `"knockoff_plus"` (default) or `"knockoff"`.
+#' @param fdr Target false discovery rate in `(0, 1)` (default `0.1`).
+#' @param fit_intercept Logical; center columns / fit intercept? Default `TRUE`.
+#' @param asdp_max_block Positive integer max block size for `"asdp"` (default `100L`).
+#' @param n_folds Positive integer CV folds for `"lasso_coef_diff"` (default `5L`).
+#' @param seed Non-negative integer deterministic RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_knockoffs", "list")` containing
+#'   `selected` (1-based indices), `w_stats`, `threshold`, `s_vec`, `x_tilde`,
+#'   `fdr`, and `fdr_mode` (or `x_tilde` and `s_vec` when `y = NULL`).
+#' @export
+so_fixed_x_knockoffs <- function(
+  x,
+  y = NULL,
+  method = c("sdp", "equi", "asdp"),
+  stat = c("lasso_coef_diff", "lasso_signed_max"),
+  fdr_mode = c("knockoff_plus", "knockoff"),
+  fdr = 0.1,
+  fit_intercept = TRUE,
+  asdp_max_block = 100L,
+  n_folds = 5L,
+  seed = 42L
+) {
+  method <- match.arg(method)
+  stat <- match.arg(stat)
+  fdr_mode <- match.arg(fdr_mode)
+  out <- rs_reg_fixed_x_knockoffs(
+    ensure_real_matrix(x, "x"),
+    method,
+    stat,
+    fdr_mode,
+    ensure_scalar_real(fdr, "fdr"),
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    ensure_scalar_int(asdp_max_block, "asdp_max_block"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real_vec(y, "y")
+  )
+  out$kind <- "fixed_x"
+  class(out) <- c("so_knockoffs", "list")
+  out
+}
+
+#' Model-X Gaussian Knockoffs Construction & Feature Selection via StatOxide
+#'
+#' Samples Model-X Gaussian knockoffs (using supplied `mu`/`sigma` or analytical
+#' Ledoit-Wolf shrinkage covariance when `NULL`) and optionally runs Candes et al.
+#' (2018) FDR-controlled variable selection via `so_reg::ModelXKnockoffs`.
+#'
+#' @param x Numeric design matrix (`n x p`).
+#' @param y Optional numeric response vector of length `n`. When `NULL`, returns
+#'   `list(x_tilde, s_vec)` only.
+#' @param mu Optional length-`p` known covariate mean vector.
+#' @param sigma Optional `p x p` known covariate covariance matrix.
+#' @inheritParams so_fixed_x_knockoffs
+#' @returns An S3 object of class `c("so_knockoffs", "list")`.
+#' @export
+so_model_x_knockoffs <- function(
+  x,
+  y = NULL,
+  mu = NULL,
+  sigma = NULL,
+  method = c("sdp", "equi", "asdp"),
+  stat = c("lasso_coef_diff", "lasso_signed_max"),
+  fdr_mode = c("knockoff_plus", "knockoff"),
+  fdr = 0.1,
+  fit_intercept = TRUE,
+  asdp_max_block = 100L,
+  n_folds = 5L,
+  seed = 42L
+) {
+  method <- match.arg(method)
+  stat <- match.arg(stat)
+  fdr_mode <- match.arg(fdr_mode)
+  out <- rs_reg_model_x_knockoffs(
+    ensure_real_matrix(x, "x"),
+    method,
+    stat,
+    fdr_mode,
+    ensure_scalar_real(fdr, "fdr"),
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    ensure_scalar_int(asdp_max_block, "asdp_max_block"),
+    ensure_scalar_int(n_folds, "n_folds"),
+    ensure_scalar_int(seed, "seed"),
+    as_opt_real_vec(y, "y"),
+    as_opt_real_vec(mu, "mu"),
+    as_opt_real_matrix(sigma, "sigma")
+  )
+  out$kind <- "model_x"
+  class(out) <- c("so_knockoffs", "list")
+  out
+}
+
+#' @export
+print.so_knockoffs <- function(x, ...) {
+  if (!is.null(x$selected)) {
+    cat(sprintf(
+      "StatOxide %s Knockoffs (%s, fdr = %g, threshold = %g, selected = %d)\n",
+      x$kind,
+      x$fdr_mode,
+      x$fdr,
+      x$threshold,
+      length(x$selected)
+    ))
+  } else {
+    cat(sprintf(
+      "StatOxide %s Knockoffs construction (%d x %d)\n",
+      x$kind,
+      nrow(x$x_tilde),
+      ncol(x$x_tilde)
+    ))
+  }
+  invisible(x)
+}
+
+#' Exact Polyhedral Selective Inference for the Lasso via StatOxide
+#'
+#' Computes exact Lee-Sun-Sun-Taylor (2016) post-selection truncated-Normal
+#' p-values and inverted confidence intervals for active Lasso features via
+#' `so_reg::selective_inference_lasso`.
+#'
+#' @param x Numeric predictor matrix (`n x p`).
+#' @param y Numeric response vector of length `n`.
+#' @param lambda Positive Lasso regularization penalty.
+#' @param sigma Known positive noise standard deviation.
+#' @param beta_hat Optional length-`p` fitted Lasso coefficient vector (`NULL`
+#'   solves the Lasso internally to `1e-12` KKT accuracy).
+#' @param lambda_scale Scaling convention: `"normalized_over_n"` (default,
+#'   `1/(2n) ||y - Xb||^2 + lambda ||b||_1`) or `"unnormalized_sum_sq"`
+#'   (`1/2 ||y - Xb||^2 + lambda ||b||_1`).
+#' @param fit_intercept Logical; project out an unpenalized intercept? Default `TRUE`.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @param active_tol Non-negative active-set threshold (default `1e-8`).
+#' @param kkt_tol Positive KKT verification tolerance (default `1e-4`).
+#' @returns An S3 object of class `c("so_selective_inference", "list")` with
+#'   1-based `active_set`, `signs`, `lambda_raw`, `sigma`, `rows` (`data.frame`),
+#'   and `conf_int`.
+#' @export
+so_selective_inference_lasso <- function(
+  x,
+  y,
+  lambda,
+  sigma,
+  beta_hat = NULL,
+  lambda_scale = c("normalized_over_n", "unnormalized_sum_sq"),
+  fit_intercept = TRUE,
+  alpha = 0.05,
+  active_tol = 1e-8,
+  kkt_tol = 1e-4
+) {
+  lambda_scale <- match.arg(lambda_scale)
+  out <- rs_reg_selective_inference_lasso(
+    ensure_real_matrix(x, "x"),
+    ensure_real_vec(y, "y"),
+    ensure_scalar_real(lambda, "lambda"),
+    ensure_scalar_real(sigma, "sigma"),
+    lambda_scale,
+    ensure_scalar_bool(fit_intercept, "fit_intercept"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_real(active_tol, "active_tol"),
+    ensure_scalar_real(kkt_tol, "kkt_tol"),
+    as_opt_real_vec(beta_hat, "beta_hat")
+  )
+  out$rows <- as.data.frame(out$rows, stringsAsFactors = FALSE)
+  class(out) <- c("so_selective_inference", "list")
+  out
+}
+
+#' @export
+print.so_selective_inference <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Selective Inference for Lasso (%d active features, sigma = %g)\n",
+    length(x$active_set),
+    x$sigma
+  ))
+  print(x$rows, ...)
+  invisible(x)
+}
+
+#' General Polyhedral Selective Inference via StatOxide
+#'
+#' Performs exact truncated-Normal selective inference for a linear contrast
+#' `t(eta) %*% E[y]` conditioned on the polyhedral event `A y <= b` via
+#' `so_reg::selective_inference_polyhedral`.
+#'
+#' @param y Numeric observation vector of length `n`.
+#' @param a_mat Numeric polyhedral constraint matrix (`m x n`).
+#' @param b_vec Numeric right-hand-side vector of length `m`.
+#' @param eta Non-zero numeric contrast vector of length `n`.
+#' @param sigma Known positive noise standard deviation.
+#' @param alpha Significance level in `(0, 1)` (default `0.05`).
+#' @returns A named `list(estimate, std_error, v_minus, v_plus, p_value, conf_int)`.
+#' @export
+so_selective_inference_polyhedral <- function(y, a_mat, b_vec, eta, sigma, alpha = 0.05) {
+  rs_reg_selective_inference_polyhedral(
+    ensure_real_vec(y, "y"),
+    ensure_real_matrix(a_mat, "a_mat"),
+    ensure_real_vec(b_vec, "b_vec"),
+    ensure_real_vec(eta, "eta"),
+    ensure_scalar_real(sigma, "sigma"),
+    ensure_scalar_real(alpha, "alpha")
+  )
+}
+
+# ============================================================================
+# 14. Functional Data Analysis (FDA): Quadrature, Depth, Registration, FPCA,
+#     PACE, Scalar-on-Function (SoFR), and Function-on-Scalar (FoSR)
+# ============================================================================
+
+#' Quadrature Weights for Functional Inner Products via StatOxide
+#'
+#' Computes strictly positive composite trapezoidal or Simpson's 1/3 quadrature
+#' weights on a strictly increasing grid via `so_reg::quadrature_weights`.
+#'
+#' @param grid Strictly increasing numeric grid vector.
+#' @param rule Quadrature rule: `"trapezoidal"` (default) or `"simpson"`.
+#' @returns Numeric vector of quadrature weights of length `length(grid)`.
+#' @export
+so_quadrature_weights <- function(grid, rule = c("trapezoidal", "simpson")) {
+  rule <- match.arg(rule)
+  rs_reg_quadrature_weights(ensure_real_vec(grid, "grid"), rule)
+}
+
+#' Modified Band Depth (MBD) for Functional Curves via StatOxide
+#'
+#' Computes exact tie-handling `O(M n log n)` Modified Band Depth via
+#' `so_reg::modified_band_depth`.
+#'
+#' @param curves Numeric curve matrix (`n x M`), one curve per row.
+#' @param grid Optional strictly increasing length-`M` domain grid for
+#'   trapezoidal weighting (`NULL` uses uniform `1/M` weights).
+#' @returns Numeric vector of length `n` with depths in `[0, 1]`.
+#' @export
+so_modified_band_depth <- function(curves, grid = NULL) {
+  rs_reg_modified_band_depth(
+    ensure_real_matrix(curves, "curves"),
+    as_opt_real_vec(grid, "grid")
+  )
+}
+
+#' Fraiman-Muniz Integrated Functional Depth via StatOxide
+#'
+#' Computes `O(M n log n)` Fraiman-Muniz integrated depth via
+#' `so_reg::fraiman_muniz_depth`.
+#'
+#' @param curves Numeric curve matrix (`n x M`), one curve per row.
+#' @param grid Optional strictly increasing length-`M` domain grid.
+#' @returns Numeric vector of length `n`.
+#' @export
+so_fraiman_muniz_depth <- function(curves, grid = NULL) {
+  rs_reg_fraiman_muniz_depth(
+    ensure_real_matrix(curves, "curves"),
+    as_opt_real_vec(grid, "grid")
+  )
+}
+
+#' Monotone Landmark Curve Registration via StatOxide
+#'
+#' Aligns curves to mean target landmarks using Fritsch-Carlson monotone PCHIP
+#' warps via `so_reg::register_landmark`.
+#'
+#' @param curves Numeric curve matrix (`n x M`).
+#' @param grid Strictly increasing numeric evaluation grid of length `M`.
+#' @param landmarks Numeric matrix (`n x Q`) or length-`n` vector of strictly
+#'   increasing interior landmark locations inside `(grid[1], grid[M])`.
+#' @returns A named `list(registered, warps, grid, template)`.
+#' @export
+so_register_landmark <- function(curves, grid, landmarks) {
+  rs_reg_register_landmark(
+    ensure_real_matrix(curves, "curves"),
+    ensure_real_vec(grid, "grid"),
+    ensure_design_mat_or_vec(landmarks, "landmarks")
+  )
+}
+
+#' Elastic SRVF Continuous Curve Registration via StatOxide
+#'
+#' Aligns curves in Square-Root Velocity Function (SRVF) space via Karcher-mean
+#' dynamic programming and PCHIP resampling (`so_reg::register_srvf`).
+#'
+#' @param curves Numeric curve matrix (`n x M`, `n >= 2`, `M >= 3`).
+#' @param grid Strictly increasing numeric evaluation grid of length `M`.
+#' @param lambda_warp Non-negative warping elasticity penalty (default `0.0`).
+#' @param max_karcher_iter Positive integer Karcher mean iterations (default `4L`).
+#' @param dp_nbhd Positive integer DP neighborhood radius (default `5L`).
+#' @param tol Positive Karcher mean convergence tolerance (default `1e-4`).
+#' @returns A named `list(registered, warps, grid, template)`.
+#' @export
+so_register_srvf <- function(
+  curves,
+  grid,
+  lambda_warp = 0.0,
+  max_karcher_iter = 4L,
+  dp_nbhd = 5L,
+  tol = 1e-4
+) {
+  rs_reg_register_srvf(
+    ensure_real_matrix(curves, "curves"),
+    ensure_real_vec(grid, "grid"),
+    ensure_scalar_real(lambda_warp, "lambda_warp"),
+    ensure_scalar_int(max_karcher_iter, "max_karcher_iter"),
+    ensure_scalar_int(dp_nbhd, "dp_nbhd"),
+    ensure_scalar_real(tol, "tol")
+  )
+}
+
+#' Dense & Roughness-Penalized Functional PCA (FPCA) via StatOxide
+#'
+#' Fits Ramsay-Silverman dense or Silverman (1996) roughness-penalized FPCA on
+#' regular curves via `so_reg::Fpca::fit`, supporting `project` and `reconstruct`
+#' via `predict()`.
+#'
+#' @param curves Numeric curve matrix (`n x M`).
+#' @param grid Strictly increasing numeric evaluation grid of length `M`.
+#' @param n_components Optional positive integer fixed number of components
+#'   (`NULL` selects by `variance_explained`).
+#' @param variance_explained Target cumulative variance ratio in `(0, 1]`
+#'   (default `0.95`).
+#' @param smoothing_lambda Non-negative Silverman roughness penalty (default `0.0`).
+#' @param quadrature Quadrature rule: `"trapezoidal"` (default) or `"simpson"`.
+#' @returns An S3 object of class `c("so_fpca", "list")` supporting `print()`,
+#'   `summary()`, and `predict(object, newdata, type = c("scores", "reconstruct"))`.
+#' @export
+so_fpca <- function(
+  curves,
+  grid,
+  n_components = NULL,
+  variance_explained = 0.95,
+  smoothing_lambda = 0.0,
+  quadrature = c("trapezoidal", "simpson")
+) {
+  quadrature <- match.arg(quadrature)
+  handle <- FpcaHandle$fit(
+    ensure_real_matrix(curves, "curves"),
+    ensure_real_vec(grid, "grid"),
+    ensure_scalar_real(variance_explained, "variance_explained"),
+    ensure_scalar_real(smoothing_lambda, "smoothing_lambda"),
+    quadrature,
+    as_opt_int(n_components, "n_components")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_fpca", "list")
+  out
+}
+
+#' @export
+print.so_fpca <- function(x, ...) {
+  cv <- x$cumulative_variance_ratio
+  cumvar <- if (length(cv) > 0L) cv[length(cv)] else NA_real_
+  cat(sprintf(
+    "StatOxide FPCA (%d components, M = %d, cumvar = %.4f)\n",
+    length(x$eigenvalues),
+    length(x$grid),
+    cumvar
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_fpca <- function(object, ...) {
+  print.so_fpca(object, ...)
+}
+
+#' @export
+predict.so_fpca <- function(object, newdata, type = c("scores", "reconstruct"), ...) {
+  type <- match.arg(type)
+  mat <- ensure_real_matrix(newdata, "newdata")
+  if (type == "scores") {
+    return(object$.handle$project(mat))
+  }
+  object$.handle$reconstruct(mat)
+}
+
+#' Sparse Irregular Functional PCA via PACE (Yao-Muller-Wang) via StatOxide
+#'
+#' Fits sparse irregular FPCA via Principal Analysis by Conditional Expectation
+#' (`so_reg::Fpca::fit_sparse`), returning BLUP scores, posterior covariances,
+#' noise variance, and reconstructed trajectories.
+#'
+#' @param subjects List of per-subject `list(times = numeric, values = numeric)`.
+#' @param grid Optional strictly increasing evaluation grid (`NULL` generates a
+#'   uniform grid of length `grid_size`).
+#' @param grid_size Positive integer grid size when `grid = NULL` (default `51L`).
+#' @param n_components Optional positive integer fixed number of components.
+#' @param variance_explained Target cumulative variance ratio in `(0, 1]`
+#'   (default `0.95`).
+#' @param mean_n_basis Cubic B-spline basis dimension for 1D mean smoother (default `10L`).
+#' @param cov_n_basis Marginal cubic B-spline basis dimension for 2D covariance
+#'   smoother (default `8L`).
+#' @returns An S3 object of class `c("so_fpca_pace", "list")` supporting
+#'   `print()`, `summary()`, and `predict(object, times, values)`.
+#' @export
+so_fpca_pace <- function(
+  subjects,
+  grid = NULL,
+  grid_size = 51L,
+  n_components = NULL,
+  variance_explained = 0.95,
+  mean_n_basis = 10L,
+  cov_n_basis = 8L
+) {
+  if (!is.list(subjects) || length(subjects) < 2L) {
+    stop("`subjects` must be a list of at least 2 list(times = ..., values = ...) entries.", call. = FALSE)
+  }
+  handle <- PaceHandle$fit(
+    subjects,
+    ensure_scalar_int(grid_size, "grid_size"),
+    ensure_scalar_real(variance_explained, "variance_explained"),
+    ensure_scalar_int(mean_n_basis, "mean_n_basis"),
+    ensure_scalar_int(cov_n_basis, "cov_n_basis"),
+    as_opt_real_vec(grid, "grid"),
+    as_opt_int(n_components, "n_components")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_fpca_pace", "list")
+  out
+}
+
+#' @export
+print.so_fpca_pace <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Sparse FPCA (PACE: %d components, noise_var = %.6g)\n",
+    length(x$eigenvalues),
+    x$noise_variance
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_fpca_pace <- function(object, ...) {
+  print.so_fpca_pace(object, ...)
+}
+
+#' @export
+predict.so_fpca_pace <- function(object, times, values, ...) {
+  object$.handle$predict_subject(
+    ensure_real_vec(times, "times"),
+    ensure_real_vec(values, "values")
+  )
+}
+
+#' Scalar-on-Function Regression (SoFR) via StatOxide
+#'
+#' Fits functional linear / generalized functional linear regression
+#' `g(E[y_i]) = b0 + Z_i gamma + sum_l integral X_i^(l)(t) beta_l(t) dt` with
+#' Wood (2011) outer REML/ML/GCV smoothness selection and pointwise/simultaneous
+#' confidence bands via `so_reg::ScalarOnFunctionReg`.
+#'
+#' @param y Numeric scalar response vector of length `n`.
+#' @param functional_x Either a single numeric curve matrix (`n x M`, paired
+#'   with `grid`), or a `list` of predictor spec lists
+#'   `list(curves = matrix, grid = numeric, n_basis = 15L, degree = 3L, pen_order = 2L)`.
+#' @param grid Optional strictly increasing numeric grid when `functional_x` is
+#'   a single matrix.
+#' @param scalar_x Optional numeric matrix (`n x p_s`) or vector of scalar covariates.
+#' @param n_basis Positive integer B-spline basis dimension for single-matrix
+#'   shorthand (default `15L`).
+#' @param degree Positive integer B-spline degree (default `3L`).
+#' @param pen_order Positive integer difference penalty order (default `2L`).
+#' @param family GLM family name or base R `family` object (default `"gaussian"`).
+#' @param link Optional link function override.
+#' @param link_power Optional numeric exponent when `link = "power"`.
+#' @param method Smoothing criterion: `"reml"` (default), `"ml"`, `"gcv"`,
+#'   `"ubre"`, or `"fixed"`.
+#' @param alpha Significance level in `(0, 1)` for confidence bands (default `0.05`).
+#' @param n_sim_draws Integer posterior draws for simultaneous sup-norm bands
+#'   (default `2000L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @param max_iter Positive integer maximum PIRLS iterations (default `100L`).
+#' @returns An S3 object of class `c("so_sofr", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, and `predict()`.
+#' @export
+so_sofr <- function(
+  y,
+  functional_x,
+  grid = NULL,
+  scalar_x = NULL,
+  n_basis = 15L,
+  degree = 3L,
+  pen_order = 2L,
+  family = "gaussian",
+  link = NULL,
+  link_power = NULL,
+  method = c("reml", "ml", "gcv", "ubre", "fixed"),
+  alpha = 0.05,
+  n_sim_draws = 2000L,
+  seed = 42L,
+  max_iter = 100L
+) {
+  method <- match.arg(method)
+  fam_spec <- resolve_glm_family_link(family, link)
+  if (is.matrix(functional_x)) {
+    if (is.null(grid)) {
+      stop("`grid` is required when `functional_x` is passed as a matrix.", call. = FALSE)
+    }
+    func_list <- list(list(
+      curves = ensure_real_matrix(functional_x, "functional_x"),
+      grid = ensure_real_vec(grid, "grid"),
+      n_basis = ensure_scalar_int(n_basis, "n_basis"),
+      degree = ensure_scalar_int(degree, "degree"),
+      pen_order = ensure_scalar_int(pen_order, "pen_order")
+    ))
+  } else if (is.list(functional_x) && length(functional_x) > 0L) {
+    func_list <- lapply(functional_x, function(fp) {
+      fp$curves <- ensure_real_matrix(fp$curves, "functional_x$curves")
+      fp$grid <- ensure_real_vec(fp$grid, "functional_x$grid")
+      fp
+    })
+  } else {
+    stop("`functional_x` must be a numeric matrix or non-empty list of predictor specs.", call. = FALSE)
+  }
+  sx <- if (is.null(scalar_x)) NULL else ensure_design_mat_or_vec(scalar_x, "scalar_x")
+  handle <- SofrHandle$fit(
+    ensure_real_vec(y, "y"),
+    func_list,
+    fam_spec$family,
+    method,
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(n_sim_draws, "n_sim_draws"),
+    ensure_scalar_int(seed, "seed"),
+    ensure_scalar_int(max_iter, "max_iter"),
+    sx,
+    fam_spec$link,
+    as_opt_real(link_power, "link_power")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_sofr", "list")
+  out
+}
+
+#' @export
+print.so_sofr <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Scalar-on-Function Regression (%s, %d functional predictor(s), edf = %.2f, converged = %s)\n",
+    x$family,
+    length(x$functional_effects),
+    x$edf_total,
+    x$converged
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_sofr <- function(object, ...) {
+  print.so_sofr(object, ...)
+}
+
+#' @export
+coef.so_sofr <- function(object, ...) {
+  list(
+    intercept = object$intercept,
+    scalar_coefs = object$scalar_coefs,
+    functional_beta = lapply(object$functional_effects, function(e) e$beta)
+  )
+}
+
+#' @export
+predict.so_sofr <- function(
+  object,
+  functional_x,
+  scalar_x = NULL,
+  type = c("response", "link"),
+  ...
+) {
+  type <- match.arg(type)
+  mats <- if (is.matrix(functional_x)) {
+    list(ensure_real_matrix(functional_x, "functional_x"))
+  } else if (is.list(functional_x)) {
+    lapply(functional_x, ensure_real_matrix, name = "functional_x")
+  } else {
+    stop("`functional_x` must be a numeric matrix or list of numeric matrices.", call. = FALSE)
+  }
+  sx <- if (is.null(scalar_x)) NULL else ensure_design_mat_or_vec(scalar_x, "scalar_x")
+  object$.handle$predict(mats, identical(type, "response"), sx)
+}
+
+#' Function-on-Scalar Regression (FoSR) via StatOxide
+#'
+#' Fits three-stage penalized GLS Function-on-Scalar Regression
+#' `Y_i(t) = sum_j X_{ij} beta_j(t) + E_i(t)` with FPCA residual covariance
+#' whitening and pointwise/simultaneous confidence bands via
+#' `so_reg::FunctionOnScalarReg`.
+#'
+#' @param y_curves Numeric functional response matrix (`n x M`).
+#' @param x Numeric scalar design matrix (`n x p`) or vector of length `n`.
+#' @param grid Strictly increasing numeric evaluation grid of length `M`.
+#' @param n_basis Positive integer B-spline basis dimension (default `15L`).
+#' @param degree Positive integer B-spline degree (default `3L`).
+#' @param pen_order Positive integer difference penalty order (default `2L`).
+#' @param fpca_variance_explained Cumulative variance ratio in `(0, 1]` for
+#'   Stage-2 residual FPCA whitening (default `0.99`).
+#' @param alpha Significance level in `(0, 1)` for confidence bands (default `0.05`).
+#' @param n_sim_draws Integer posterior draws for simultaneous sup-norm bands
+#'   (default `2000L`).
+#' @param seed Non-negative integer RNG seed (default `42L`).
+#' @returns An S3 object of class `c("so_fosr", "list")` supporting `print()`,
+#'   `summary()`, `coef()`, and `predict()`.
+#' @export
+so_fosr <- function(
+  y_curves,
+  x,
+  grid,
+  n_basis = 15L,
+  degree = 3L,
+  pen_order = 2L,
+  fpca_variance_explained = 0.99,
+  alpha = 0.05,
+  n_sim_draws = 2000L,
+  seed = 42L
+) {
+  handle <- FosrHandle$fit(
+    ensure_real_matrix(y_curves, "y_curves"),
+    ensure_design_mat_or_vec(x, "x"),
+    ensure_real_vec(grid, "grid"),
+    ensure_scalar_int(n_basis, "n_basis"),
+    ensure_scalar_int(degree, "degree"),
+    ensure_scalar_int(pen_order, "pen_order"),
+    ensure_scalar_real(fpca_variance_explained, "fpca_variance_explained"),
+    ensure_scalar_real(alpha, "alpha"),
+    ensure_scalar_int(n_sim_draws, "n_sim_draws"),
+    ensure_scalar_int(seed, "seed")
+  )
+  out <- handle$to_list()
+  out$.handle <- handle
+  out$call <- match.call()
+  class(out) <- c("so_fosr", "list")
+  out
+}
+
+#' @export
+print.so_fosr <- function(x, ...) {
+  cat(sprintf(
+    "StatOxide Function-on-Scalar Regression (%d predictors, M = %d, edf = %.2f, dispersion = %.4g)\n",
+    nrow(x$beta_matrix),
+    ncol(x$beta_matrix),
+    x$edf_total,
+    x$dispersion
+  ))
+  invisible(x)
+}
+
+#' @export
+summary.so_fosr <- function(object, ...) {
+  print.so_fosr(object, ...)
+}
+
+#' @export
+coef.so_fosr <- function(object, ...) {
+  object$beta_matrix
+}
+
+#' @export
+predict.so_fosr <- function(object, newdata, ...) {
+  object$.handle$predict(ensure_design_mat_or_vec(newdata, "newdata"))
+}
