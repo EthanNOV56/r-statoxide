@@ -36,25 +36,25 @@ so-survey = "0.8.1"
 so-spatial = "0.8.1"
 
 [patch.crates-io]
-so-core = { path = "../../../StatOxide/crates/so-core" }
-so-special = { path = "../../../StatOxide/crates/so-special" }
-so-dist = { path = "../../../StatOxide/crates/so-dist" }
-so-linalg = { path = "../../../StatOxide/crates/so-linalg" }
-so-autodiff = { path = "../../../StatOxide/crates/so-autodiff" }
-so-optim = { path = "../../../StatOxide/crates/so-optim" }
-so-formula = { path = "../../../StatOxide/crates/so-formula" }
-so-infer = { path = "../../../StatOxide/crates/so-infer" }
-so-stats = { path = "../../../StatOxide/crates/so-stats" }
-so-reg = { path = "../../../StatOxide/crates/so-reg" }
-so-panel = { path = "../../../StatOxide/crates/so-panel" }
-so-tsa = { path = "../../../StatOxide/crates/so-tsa" }
-so-learners = { path = "../../../StatOxide/crates/so-learners" }
-so-causal = { path = "../../../StatOxide/crates/so-causal" }
-so-survival = { path = "../../../StatOxide/crates/so-survival" }
-so-multivar = { path = "../../../StatOxide/crates/so-multivar" }
-so-bayes = { path = "../../../StatOxide/crates/so-bayes" }
-so-survey = { path = "../../../StatOxide/crates/so-survey" }
-so-spatial = { path = "../../../StatOxide/crates/so-spatial" }
+so-core = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-special = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-dist = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-linalg = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-autodiff = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-optim = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-formula = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-infer = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-stats = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-reg = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-panel = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-tsa = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-learners = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-causal = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-survival = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-multivar = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-bayes = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-survey = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
+so-spatial = { git = "https://github.com/EthanNOV56/StatOxide.git", branch = "main" }
 
 [lints.rust]
 unreachable_pub = "deny"
