@@ -686,6 +686,67 @@ so_corr_matrix <- function(data) {
   rs_stats_corr_matrix(ensure_real_matrix(data, "data"))
 }
 
+#' Sample Spearman Rank Correlation Matrix via StatOxide
+#'
+#' Computes the `p x p` Spearman rank correlation matrix for an `n x p`
+#' observation matrix by ranking each column once via `so_stats::spearman_corr_matrix`.
+#'
+#' @param data Numeric `n x p` observation matrix.
+#' @returns Numeric `p x p` Spearman correlation matrix.
+#' @export
+so_spearman_corr_matrix <- function(data) {
+  rs_stats_spearman_corr_matrix(ensure_real_matrix(data, "data"))
+}
+
+#' Spearman Rank Correlation from Precomputed Ranks via StatOxide
+#'
+#' Computes zero-allocation Spearman rank correlation directly from precomputed
+#' 1-based average-tie rank vectors (`0`-ULP parity with `so_spearman_corr`) via
+#' `so_stats::spearman_corr_from_ranks`.
+#'
+#' @param rx Numeric vector of 1-based average-tie ranks for `x`.
+#' @param ry Numeric vector of 1-based average-tie ranks for `y`.
+#' @returns Scalar numeric Spearman rank correlation in `[-1, 1]`.
+#' @export
+so_spearman_corr_from_ranks <- function(rx, ry) {
+  rs_stats_spearman_corr_from_ranks(
+    ensure_real_vec(rx, "rx"),
+    ensure_real_vec(ry, "ry")
+  )
+}
+
+#' Pairwise-Finite Pearson Correlation via StatOxide
+#'
+#' Computes zero-allocation pairwise-finite Pearson correlation dropping pairs
+#' where either entry is `NA`, `NaN`, or `±Inf`, via `so_stats::pearson_corr_nan`.
+#'
+#' @param x Numeric vector (may contain `NA`/`NaN`/`±Inf`).
+#' @param y Numeric vector matching `x` (may contain `NA`/`NaN`/`±Inf`).
+#' @returns Scalar numeric Pearson correlation in `[-1, 1]`.
+#' @export
+so_pearson_corr_nan <- function(x, y) {
+  rs_stats_pearson_corr_nan(
+    ensure_real_vec(x, "x"),
+    ensure_real_vec(y, "y")
+  )
+}
+
+#' Pairwise-Finite Spearman Rank Correlation via StatOxide
+#'
+#' Computes pairwise-finite Spearman rank correlation dropping pairs where either
+#' entry is `NA`, `NaN`, or `±Inf`, via `so_stats::spearman_corr_nan`.
+#'
+#' @param x Numeric vector (may contain `NA`/`NaN`/`±Inf`).
+#' @param y Numeric vector matching `x` (may contain `NA`/`NaN`/`±Inf`).
+#' @returns Scalar numeric Spearman rank correlation in `[-1, 1]`.
+#' @export
+so_spearman_corr_nan <- function(x, y) {
+  rs_stats_spearman_corr_nan(
+    ensure_real_vec(x, "x"),
+    ensure_real_vec(y, "y")
+  )
+}
+
 #' Kendall Rank Correlation Test via StatOxide
 #'
 #' Computes Kendall's tau (`"tau_a"`, `"tau_b"`, or `"tau_c"`) and hypothesis
@@ -1882,6 +1943,31 @@ so_meta_analysis <- function(effects, variances, method = "dl", alpha = 0.05) {
 #' @export
 so_adjust_pvalues <- function(pvalues, method = "bh", alpha = 0.05, lambda = NULL) {
   rs_stats_adjust_pvalues(
+    ensure_real_vec(pvalues, "pvalues"),
+    stats_as_double1(alpha, "alpha"),
+    as.character(method)[1L],
+    stats_as_opt_double1(lambda, "lambda")
+  )
+}
+
+#' 106-Bit Double-Double Multiple-Testing P-Value Adjustment via StatOxide
+#'
+#' Adjusts raw p-values using pure-Rust, non-FMA 106-bit double-double arithmetic
+#' for deterministic boundary decisions across `"bh"`, `"by"`, `"bonferroni"`,
+#' `"holm"`, `"hochberg"`, `"hommel"`, and `"storey"`, via
+#' `so_stats::adjust_pvalues_dd`.
+#'
+#' @param pvalues Numeric vector of raw p-values in `[0, 1]`.
+#' @param method Procedure name: `"bh"` (default), `"by"`, `"bonferroni"`,
+#'   `"holm"`, `"hochberg"`, `"hommel"`, or `"storey"`.
+#' @param alpha Nominal FWER/FDR significance level in `(0, 1)` (default `0.05`).
+#' @param lambda Optional tuning threshold in `(0, 1)` for `method = "storey"`
+#'   (default `0.5` when `NULL`).
+#' @returns Named list with `method`, `alpha`, `adjusted_pvalues`, `rejected`,
+#'   and `pi0_hat`.
+#' @export
+so_adjust_pvalues_dd <- function(pvalues, method = "bh", alpha = 0.05, lambda = NULL) {
+  rs_stats_adjust_pvalues_dd(
     ensure_real_vec(pvalues, "pvalues"),
     stats_as_double1(alpha, "alpha"),
     as.character(method)[1L],

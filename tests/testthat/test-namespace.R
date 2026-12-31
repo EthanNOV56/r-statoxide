@@ -56,7 +56,7 @@ test_that("dual-layer `so` namespace is locked and active across all 18/18 StatO
   expect_true(exists("weighted_mean_estimate", envir = so$infer, inherits = FALSE))
   expect_true(all(c("estimate_vec", "compare", "pool_rubin") %in% ls(so$infer, all.names = TRUE)))
   expect_identical(length(ls(so$post, all.names = TRUE)), 8L)
-  expect_identical(length(ls(so$stats, all.names = TRUE)), 221L)
+  expect_identical(length(ls(so$stats, all.names = TRUE)), 226L)
   expect_true(exists("weighted_stats", envir = so$stats, inherits = FALSE))
   expect_true(exists("etable", envir = so, inherits = FALSE))
   expect_true(bindingIsLocked("etable", so))

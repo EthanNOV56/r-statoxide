@@ -16,59 +16,61 @@ use savvy::{
 use so_core::{ConfigBuilder, MissingPolicy, SoRng};
 use so_linalg::Mat;
 use so_stats::{
-    aci_conformal, adaptive_prediction_sets, adjust_pvalues, anderson_darling_normal,
-    anderson_darling_test, anderson_ksamp, anova_oneway, ansari_bradley_test, barnard_exact_2x2,
-    bartlett_test, begg_mazumdar_test, binomial_test, bootstrap_ci, boschloo_exact_2x2,
-    box_behnken, boxcox_llf, boxcox_transform, brunner_munzel, bws_test, c_chart,
-    centered_discrepancy, central_composite, chatterjee_xi, chi2_contingency, chi2_gof,
-    circular_mean, circular_resultant_length, cochran_q, cohens_kappa, conformal_predictive_system,
-    corr_matrix, cov_matrix, covariance, cqr_intervals, cramer_von_mises_1samp,
-    cramer_von_mises_2samp, cronbach_alpha, cupac_lin_ab_test, cuped_ab_test, cusum_chart,
-    cv_plus_intervals, dagostino_pearson, delong_covariance_matrix, delong_roc_ci, delong_roc_test,
-    delong_test_paired, delong_test_unpaired, describe, differential_entropy, distance_correlation,
-    distance_correlation_u, dunnett_test, ecdf, egger_test, enbpi_intervals, energy_distance_1d,
-    energy_distance_test, epps_singleton_2samp, evaluate_spc_rules, ewma_chart,
-    expand_design_model, f_test_var, fisher_exact_2x2, fleiss_kappa, fligner_killeen_test,
-    fractional_factorial, friedman_test, full_factorial, full_factorial_2level, gage_rr_anova,
-    games_howell, group_sequential_bounds, hotelling_t2_chart, hsic, huber_location, i_mr_chart,
-    icc, iqr, jackknife, jackknife_plus_after_bootstrap, jackknife_plus_intervals, jarque_bera,
+    aci_conformal, adaptive_prediction_sets, adjust_pvalues, adjust_pvalues_dd,
+    anderson_darling_normal, anderson_darling_test, anderson_ksamp, anova_oneway,
+    ansari_bradley_test, barnard_exact_2x2, bartlett_test, begg_mazumdar_test, binomial_test,
+    bootstrap_ci, boschloo_exact_2x2, box_behnken, boxcox_llf, boxcox_transform, brunner_munzel,
+    bws_test, c_chart, centered_discrepancy, central_composite, chatterjee_xi, chi2_contingency,
+    chi2_gof, circular_mean, circular_resultant_length, cochran_q, cohens_kappa,
+    conformal_predictive_system, corr_matrix, cov_matrix, covariance, cqr_intervals,
+    cramer_von_mises_1samp, cramer_von_mises_2samp, cronbach_alpha, cupac_lin_ab_test,
+    cuped_ab_test, cusum_chart, cv_plus_intervals, dagostino_pearson, delong_covariance_matrix,
+    delong_roc_ci, delong_roc_test, delong_test_paired, delong_test_unpaired, describe,
+    differential_entropy, distance_correlation, distance_correlation_u, dunnett_test, ecdf,
+    egger_test, enbpi_intervals, energy_distance_1d, energy_distance_test, epps_singleton_2samp,
+    evaluate_spc_rules, ewma_chart, expand_design_model, f_test_var, fisher_exact_2x2,
+    fleiss_kappa, fligner_killeen_test, fractional_factorial, friedman_test, full_factorial,
+    full_factorial_2level, gage_rr_anova, games_howell, group_sequential_bounds,
+    hotelling_t2_chart, hsic, huber_location, i_mr_chart, icc, iqr, jackknife,
+    jackknife_plus_after_bootstrap, jackknife_plus_intervals, jarque_bera,
     jonckheere_terpstra_test, kendall_tau, krippendorff_alpha, kruskal_wallis, ks_1samp, ks_2samp,
     kurtosis, levene_test, lilliefors_test, mad, mann_whitney_u, mcnemar_test, mean, mean_abs_dev,
     median, meta_analysis, meta_analysis_hksj, mewma_chart, mmd_test, mmd_u2, mondrian_aps,
     mondrian_conformal_regression, mood_median_test, mood_scale_test, msprt_normal, msprt_stream,
     np_chart, nri_idi, oaxaca_blinder, odds_ratio_2x2, ols_1d, optimal_design, optimal_roc_cutoff,
-    p_chart, page_trend_test, partial_auc, partial_correlation, pearson_r, permutation_test,
-    plackett_burman, power_anova_oneway, power_chi2_gof, power_correlation, power_one_sample_mean,
-    power_paired_mean, power_two_proportions, power_two_sample_mean, prc_auc, prc_curve,
-    process_capability, proportion_confint, proportions_ztest, qmc_integrate, qmc_scale, qn_scale,
-    quantile, quantile_sorted, quantiles, r2_oos, rank_data, rank_gauss, raps_prediction_sets,
-    ratio_metric_ab_test, rayleigh_test, rcps_threshold, relative_risk_2x2, rm_anova, roc_curve,
-    romano_wolf_stepdown, runs_test, sample_size_anova_oneway, sample_size_chi2_gof,
-    sample_size_correlation, sample_size_log_rank, sample_size_one_sample_mean,
-    sample_size_paired_mean, sample_size_two_proportions, sample_size_two_sample_mean,
-    shannon_entropy, shapiro_wilk, sign_test, sinkhorn_divergence, sinkhorn_ot, skewness, sn_scale,
-    sobol_sensitivity_indices, somers_d, spc_constants, spearman_r, split_conformal_regression,
-    statistical_power, std_dev, studentized_range_sf, t_test_1samp, t_test_ind, t_test_rel,
-    tost_1samp, tost_correlation, tost_ind, tost_paired, tost_two_proportions, trim_and_fill,
-    trimmed_mean, tukey_hsd, u_chart, variance, wasserstein_1d, watson_williams_test,
-    weighted_conformal_regression, weighted_mean, weighted_variance, weighted_zscore, welch_anova,
-    wilcoxon_signed_rank, winsorize, winsorize_bounds, wls_1d, xbar_r_chart, xbar_s_chart,
-    yeojohnson_llf, yeojohnson_transform, z_test_1samp, z_test_2samp, zscore, AciMethod,
-    AdDistribution, AlphaSpending, ApsResult, AucCiMethod, BandwidthRule, BarnardStatistic,
-    BootstrapMethod, BoxCoxResult, CcdAlpha, CcdKind, ConformalIntervals, CpsResult, CupedResult,
-    CutoffCriterion, DeLongTestResult, DesignModel, DiffEntropyMethod, DualShewhartResult,
-    EggerModel, EnsembleAggregation, HaltonScramble, HaltonSequence, IccType, KappaResult,
-    KappaWeights, Kde1d, KdeNd, KendallVariant, KernelKind, KrippendorffScale, LatinHypercube,
-    LeveneCenter, LhsMode, LillieforsDist, MetaAnalysisResult, MetaMethod, MetaRegMethod,
-    MetaRegression, MetaRegressionConfig, MetaRegressionResult, MiceConfig, MiceEngine, MiceMethod,
-    MiceResult, MmdKernel, MmdNullMethod, MultipleTestingMethod, NmaConfig, NmaContrast, NmaModel,
-    NmaSmallValues, NmaStudy, OaxacaComponent, OaxacaFold, OaxacaReference, OaxacaVcov,
-    Ols1dResult, OnlineCov, OnlineMeanVar, OnlineOls, OnlineQr, OnlineStat, OptimalDesignConfig,
-    OptimalityCriterion, P2Quantile, PartialAucFocus, PermutationKind, PmmMatchType,
-    PostHocComparison, PrcAucMethod, PropCiMethod, QuantileMethod, RcpsBound, RocDirection,
-    ShewhartChartResult, SinkhornConfig, SobolScramble, SobolSequence, SpcPhase, SpcRulePreset,
-    TieMethod, TostResult, TrimFillEstimator, TrimFillSide, VisitSequence, WeightedStatsConfig,
-    WilcoxonZeroMethod,
+    p_chart, page_trend_test, partial_auc, partial_correlation, pearson_corr_nan, pearson_r,
+    permutation_test, plackett_burman, power_anova_oneway, power_chi2_gof, power_correlation,
+    power_one_sample_mean, power_paired_mean, power_two_proportions, power_two_sample_mean,
+    prc_auc, prc_curve, process_capability, proportion_confint, proportions_ztest, qmc_integrate,
+    qmc_scale, qn_scale, quantile, quantile_sorted, quantiles, r2_oos, rank_data, rank_gauss,
+    raps_prediction_sets, ratio_metric_ab_test, rayleigh_test, rcps_threshold, relative_risk_2x2,
+    rm_anova, roc_curve, romano_wolf_stepdown, runs_test, sample_size_anova_oneway,
+    sample_size_chi2_gof, sample_size_correlation, sample_size_log_rank,
+    sample_size_one_sample_mean, sample_size_paired_mean, sample_size_two_proportions,
+    sample_size_two_sample_mean, shannon_entropy, shapiro_wilk, sign_test, sinkhorn_divergence,
+    sinkhorn_ot, skewness, sn_scale, sobol_sensitivity_indices, somers_d, spc_constants,
+    spearman_corr_from_ranks, spearman_corr_matrix, spearman_corr_nan, spearman_r,
+    split_conformal_regression, statistical_power, std_dev, studentized_range_sf, t_test_1samp,
+    t_test_ind, t_test_rel, tost_1samp, tost_correlation, tost_ind, tost_paired,
+    tost_two_proportions, trim_and_fill, trimmed_mean, tukey_hsd, u_chart, variance,
+    wasserstein_1d, watson_williams_test, weighted_conformal_regression, weighted_mean,
+    weighted_variance, weighted_zscore, welch_anova, wilcoxon_signed_rank, winsorize,
+    winsorize_bounds, wls_1d, xbar_r_chart, xbar_s_chart, yeojohnson_llf, yeojohnson_transform,
+    z_test_1samp, z_test_2samp, zscore, AciMethod, AdDistribution, AlphaSpending, ApsResult,
+    AucCiMethod, BandwidthRule, BarnardStatistic, BootstrapMethod, BoxCoxResult, CcdAlpha, CcdKind,
+    ConformalIntervals, CpsResult, CupedResult, CutoffCriterion, DeLongTestResult, DesignModel,
+    DiffEntropyMethod, DualShewhartResult, EggerModel, EnsembleAggregation, HaltonScramble,
+    HaltonSequence, IccType, KappaResult, KappaWeights, Kde1d, KdeNd, KendallVariant, KernelKind,
+    KrippendorffScale, LatinHypercube, LeveneCenter, LhsMode, LillieforsDist, MetaAnalysisResult,
+    MetaMethod, MetaRegMethod, MetaRegression, MetaRegressionConfig, MetaRegressionResult,
+    MiceConfig, MiceEngine, MiceMethod, MiceResult, MmdKernel, MmdNullMethod,
+    MultipleTestingMethod, NmaConfig, NmaContrast, NmaModel, NmaSmallValues, NmaStudy,
+    OaxacaComponent, OaxacaFold, OaxacaReference, OaxacaVcov, Ols1dResult, OnlineCov,
+    OnlineMeanVar, OnlineOls, OnlineQr, OnlineStat, OptimalDesignConfig, OptimalityCriterion,
+    P2Quantile, PartialAucFocus, PermutationKind, PmmMatchType, PostHocComparison, PrcAucMethod,
+    PropCiMethod, QuantileMethod, RcpsBound, RocDirection, ShewhartChartResult, SinkhornConfig,
+    SobolScramble, SobolSequence, SpcPhase, SpcRulePreset, TieMethod, TostResult,
+    TrimFillEstimator, TrimFillSide, VisitSequence, WeightedStatsConfig, WilcoxonZeroMethod,
 };
 
 use crate::convert::{
@@ -1178,6 +1180,34 @@ fn rs_stats_corr_matrix(data: RealSexp) -> savvy::Result<Sexp> {
 }
 
 #[savvy]
+fn rs_stats_spearman_corr_matrix(data: RealSexp) -> savvy::Result<Sexp> {
+    let mat = real_matrix_as_mat_ref(&data, "data")?;
+    let cn = extract_matrix_colnames(&data, mat.ncols());
+    let corr = spearman_corr_matrix(mat).map_err(so_err)?;
+    mat_to_r_matrix(corr.as_ref(), cn.as_deref(), cn.as_deref())
+}
+
+#[savvy]
+fn rs_stats_spearman_corr_from_ranks(rx: RealSexp, ry: RealSexp) -> savvy::Result<Sexp> {
+    let rxs = validate_finite_real_slice("rx", rx.as_slice())?;
+    let rys = validate_finite_real_slice("ry", ry.as_slice())?;
+    let val = spearman_corr_from_ranks(rxs, rys).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_stats_pearson_corr_nan(x: RealSexp, y: RealSexp) -> savvy::Result<Sexp> {
+    let val = pearson_corr_nan(x.as_slice(), y.as_slice()).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
+fn rs_stats_spearman_corr_nan(x: RealSexp, y: RealSexp) -> savvy::Result<Sexp> {
+    let val = spearman_corr_nan(x.as_slice(), y.as_slice()).map_err(so_err)?;
+    Ok(OwnedRealSexp::try_from_scalar(val)?.into())
+}
+
+#[savvy]
 fn rs_stats_kendall_tau(
     x: RealSexp,
     y: RealSexp,
@@ -1966,6 +1996,42 @@ fn rs_stats_adjust_pvalues(
     let a = validate_scalar_f64(alpha, "alpha")?;
     let m = parse_multiple_testing_method(method, lambda)?;
     let res = adjust_pvalues(ps, a, m).map_err(so_err)?;
+
+    let mut out = OwnedListSexp::new(5, true)?;
+    out.set_name_and_value(
+        0,
+        "method",
+        OwnedStringSexp::try_from_scalar(multiple_testing_method_str(res.method))?,
+    )?;
+    out.set_name_and_value(1, "alpha", OwnedRealSexp::try_from_scalar(res.alpha)?)?;
+    out.set_name_and_value(
+        2,
+        "adjusted_pvalues",
+        OwnedRealSexp::try_from_slice(&res.adjusted_pvalues)?,
+    )?;
+    out.set_name_and_value(
+        3,
+        "rejected",
+        OwnedLogicalSexp::try_from_slice(&res.rejected)?,
+    )?;
+    match res.pi0_hat {
+        Some(v) => out.set_name_and_value(4, "pi0_hat", OwnedRealSexp::try_from_scalar(v)?)?,
+        None => out.set_name_and_value(4, "pi0_hat", NullSexp)?,
+    }
+    Ok(out.into())
+}
+
+#[savvy]
+fn rs_stats_adjust_pvalues_dd(
+    pvalues: RealSexp,
+    alpha: f64,
+    method: &str,
+    lambda: Option<f64>,
+) -> savvy::Result<Sexp> {
+    let ps = validate_finite_real_slice("pvalues", pvalues.as_slice())?;
+    let a = validate_scalar_f64(alpha, "alpha")?;
+    let m = parse_multiple_testing_method(method, lambda)?;
+    let res = adjust_pvalues_dd(ps, a, m).map_err(so_err)?;
 
     let mut out = OwnedListSexp::new(5, true)?;
     out.set_name_and_value(

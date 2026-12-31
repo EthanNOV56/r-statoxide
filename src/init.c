@@ -2099,6 +2099,11 @@ SEXP savvy_rs_stats_adjust_pvalues__impl(SEXP c_arg__pvalues, SEXP c_arg__alpha,
     return handle_result(res);
 }
 
+SEXP savvy_rs_stats_adjust_pvalues_dd__impl(SEXP c_arg__pvalues, SEXP c_arg__alpha, SEXP c_arg__method, SEXP c_arg__lambda) {
+    SEXP res = savvy_rs_stats_adjust_pvalues_dd__ffi(c_arg__pvalues, c_arg__alpha, c_arg__method, c_arg__lambda);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_stats_anderson_darling_normal__impl(SEXP c_arg__x) {
     SEXP res = savvy_rs_stats_anderson_darling_normal__ffi(c_arg__x);
     return handle_result(res);
@@ -2684,6 +2689,11 @@ SEXP savvy_rs_stats_pearson_corr__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg_
     return handle_result(res);
 }
 
+SEXP savvy_rs_stats_pearson_corr_nan__impl(SEXP c_arg__x, SEXP c_arg__y) {
+    SEXP res = savvy_rs_stats_pearson_corr_nan__ffi(c_arg__x, c_arg__y);
+    return handle_result(res);
+}
+
 SEXP savvy_rs_stats_permutation_test__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__kind, SEXP c_arg__alternative, SEXP c_arg__n_perm, SEXP c_arg__seed) {
     SEXP res = savvy_rs_stats_permutation_test__ffi(c_arg__x, c_arg__y, c_arg__kind, c_arg__alternative, c_arg__n_perm, c_arg__seed);
     return handle_result(res);
@@ -2936,6 +2946,21 @@ SEXP savvy_rs_stats_spc_constants__impl(SEXP c_arg__n) {
 
 SEXP savvy_rs_stats_spearman_corr__impl(SEXP c_arg__x, SEXP c_arg__y, SEXP c_arg__alternative) {
     SEXP res = savvy_rs_stats_spearman_corr__ffi(c_arg__x, c_arg__y, c_arg__alternative);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_stats_spearman_corr_from_ranks__impl(SEXP c_arg__rx, SEXP c_arg__ry) {
+    SEXP res = savvy_rs_stats_spearman_corr_from_ranks__ffi(c_arg__rx, c_arg__ry);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_stats_spearman_corr_matrix__impl(SEXP c_arg__data) {
+    SEXP res = savvy_rs_stats_spearman_corr_matrix__ffi(c_arg__data);
+    return handle_result(res);
+}
+
+SEXP savvy_rs_stats_spearman_corr_nan__impl(SEXP c_arg__x, SEXP c_arg__y) {
+    SEXP res = savvy_rs_stats_spearman_corr_nan__ffi(c_arg__x, c_arg__y);
     return handle_result(res);
 }
 
@@ -10938,6 +10963,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_stats_aci_conformal__impl", (DL_FUNC) &savvy_rs_stats_aci_conformal__impl, 8},
     {"savvy_rs_stats_adaptive_prediction_sets__impl", (DL_FUNC) &savvy_rs_stats_adaptive_prediction_sets__impl, 6},
     {"savvy_rs_stats_adjust_pvalues__impl", (DL_FUNC) &savvy_rs_stats_adjust_pvalues__impl, 4},
+    {"savvy_rs_stats_adjust_pvalues_dd__impl", (DL_FUNC) &savvy_rs_stats_adjust_pvalues_dd__impl, 4},
     {"savvy_rs_stats_anderson_darling_normal__impl", (DL_FUNC) &savvy_rs_stats_anderson_darling_normal__impl, 1},
     {"savvy_rs_stats_anderson_darling_test__impl", (DL_FUNC) &savvy_rs_stats_anderson_darling_test__impl, 2},
     {"savvy_rs_stats_anderson_ksamp__impl", (DL_FUNC) &savvy_rs_stats_anderson_ksamp__impl, 2},
@@ -11055,6 +11081,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_stats_partial_auc__impl", (DL_FUNC) &savvy_rs_stats_partial_auc__impl, 7},
     {"savvy_rs_stats_partial_correlation__impl", (DL_FUNC) &savvy_rs_stats_partial_correlation__impl, 4},
     {"savvy_rs_stats_pearson_corr__impl", (DL_FUNC) &savvy_rs_stats_pearson_corr__impl, 3},
+    {"savvy_rs_stats_pearson_corr_nan__impl", (DL_FUNC) &savvy_rs_stats_pearson_corr_nan__impl, 2},
     {"savvy_rs_stats_permutation_test__impl", (DL_FUNC) &savvy_rs_stats_permutation_test__impl, 6},
     {"savvy_rs_stats_plackett_burman__impl", (DL_FUNC) &savvy_rs_stats_plackett_burman__impl, 1},
     {"savvy_rs_stats_power_anova_oneway__impl", (DL_FUNC) &savvy_rs_stats_power_anova_oneway__impl, 4},
@@ -11106,6 +11133,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_rs_stats_somers_d__impl", (DL_FUNC) &savvy_rs_stats_somers_d__impl, 3},
     {"savvy_rs_stats_spc_constants__impl", (DL_FUNC) &savvy_rs_stats_spc_constants__impl, 1},
     {"savvy_rs_stats_spearman_corr__impl", (DL_FUNC) &savvy_rs_stats_spearman_corr__impl, 3},
+    {"savvy_rs_stats_spearman_corr_from_ranks__impl", (DL_FUNC) &savvy_rs_stats_spearman_corr_from_ranks__impl, 2},
+    {"savvy_rs_stats_spearman_corr_matrix__impl", (DL_FUNC) &savvy_rs_stats_spearman_corr_matrix__impl, 1},
+    {"savvy_rs_stats_spearman_corr_nan__impl", (DL_FUNC) &savvy_rs_stats_spearman_corr_nan__impl, 2},
     {"savvy_rs_stats_split_conformal_regression__impl", (DL_FUNC) &savvy_rs_stats_split_conformal_regression__impl, 4},
     {"savvy_rs_stats_statistical_power__impl", (DL_FUNC) &savvy_rs_stats_statistical_power__impl, 3},
     {"savvy_rs_stats_std_dev__impl", (DL_FUNC) &savvy_rs_stats_std_dev__impl, 2},

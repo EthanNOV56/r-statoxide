@@ -2120,6 +2120,11 @@ NULL
 }
 
 
+`rs_stats_adjust_pvalues_dd` <- function(`pvalues`, `alpha`, `method`, `lambda` = NULL) {
+  .Call(savvy_rs_stats_adjust_pvalues_dd__impl, `pvalues`, `alpha`, `method`, `lambda`)
+}
+
+
 `rs_stats_anderson_darling_normal` <- function(`x`) {
   .Call(savvy_rs_stats_anderson_darling_normal__impl, `x`)
 }
@@ -2705,6 +2710,11 @@ NULL
 }
 
 
+`rs_stats_pearson_corr_nan` <- function(`x`, `y`) {
+  .Call(savvy_rs_stats_pearson_corr_nan__impl, `x`, `y`)
+}
+
+
 `rs_stats_permutation_test` <- function(`x`, `y`, `kind`, `alternative`, `n_perm`, `seed`) {
   .Call(savvy_rs_stats_permutation_test__impl, `x`, `y`, `kind`, `alternative`, `n_perm`, `seed`)
 }
@@ -2957,6 +2967,21 @@ NULL
 
 `rs_stats_spearman_corr` <- function(`x`, `y`, `alternative`) {
   .Call(savvy_rs_stats_spearman_corr__impl, `x`, `y`, `alternative`)
+}
+
+
+`rs_stats_spearman_corr_from_ranks` <- function(`rx`, `ry`) {
+  .Call(savvy_rs_stats_spearman_corr_from_ranks__impl, `rx`, `ry`)
+}
+
+
+`rs_stats_spearman_corr_matrix` <- function(`data`) {
+  .Call(savvy_rs_stats_spearman_corr_matrix__impl, `data`)
+}
+
+
+`rs_stats_spearman_corr_nan` <- function(`x`, `y`) {
+  .Call(savvy_rs_stats_spearman_corr_nan__impl, `x`, `y`)
 }
 
 
