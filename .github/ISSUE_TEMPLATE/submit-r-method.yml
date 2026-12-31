@@ -1,0 +1,55 @@
+name: "📊 Submit an R Statistical Method / Paper"
+description: Propose a new statistical or econometric method using pure R code (zero Rust required!) for StatOxide and r-statoxide.
+labels: ["enhancement", "r-method"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Welcome, R statisticians!** You do **not** need to know Rust to suggest or contribute a new statistical method.
+        *(Tip: You can also submit pure-R scripts directly via PR to `StatOxide/contrib/r-methods/` for automated `so-r2` auditing and Rust codegen!)*
+
+  - type: input
+    id: method_name
+    attributes:
+      label: Method / Paper Name
+      placeholder: "e.g., Synthetic Difference-in-Differences (Arkhangelsky et al., AER 2021)"
+    validations:
+      required: true
+
+  - type: input
+    id: citation
+    attributes:
+      label: Academic Citation / DOI
+      placeholder: "e.g., https://doi.org/10.1257/aer.20190159"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: license_tier
+    attributes:
+      label: License & Clean-Room Provenance
+      description: r-statoxide is dual-licensed MIT OR Apache-2.0. Never paste GPL/LGPL source code.
+      options:
+        - "My own original R code (contributed under MIT OR Apache-2.0)"
+        - "Permissively licensed upstream R code (MIT / BSD-3 / Apache-2.0)"
+        - "Clean-room R implementation from paper equations (CRAN GPL package used only as a black-box test oracle)"
+        - "Paper / CRAN reference only (no R code attached)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: r_code
+    attributes:
+      label: Pure-R Reference Code or API Sketch
+      description: Share a self-contained R snippet or desired R calling convention (e.g., formula / S3 usage).
+      render: r
+    validations:
+      required: false
+
+  - type: textarea
+    id: oracle
+    attributes:
+      label: Reference CRAN Package / Analytical Oracle
+      description: Name the CRAN package(s) or analytical truth we should validate numerical parity against.
+    validations:
+      required: true

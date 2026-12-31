@@ -5,6 +5,8 @@
 ^\.github$
 ^README\.Rmd$
 ^AGENTS\.md$
+^CONTRIBUTING\.md$
+^CITATION\.cff$
 ^src/rust/\.cargo$
 ^src/rust/target$
 ^.*\.Rcheck$

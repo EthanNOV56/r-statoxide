@@ -1,0 +1,29 @@
+name: "🐛 Bug Report / R Ergonomics Issue"
+description: Report a bug, numerical discrepancy, installation failure, or R S3/formula ergonomics issue in r-statoxide.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: What happened vs. what you expected (including any discrepancy against base R or another CRAN package)?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reprex
+    attributes:
+      label: Minimal Reproducible R Example (reprex)
+      description: A small self-contained R script (with `set.seed(...)`) that reproduces the issue.
+      render: r
+    validations:
+      required: true
+
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment (`sessionInfo()` and `so_info()`)
+      description: Paste output from `sessionInfo()` and `statoxide::so_info()` if available.
+      render: text
+    validations:
+      required: false

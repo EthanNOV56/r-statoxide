@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "🎓 Contributing Guide for R Statisticians (Zero Rust)"
+    url: https://statoxide.ethannov56.dev/docs/user-guide/contributing-for-r-statisticians.html
+    about: Learn how to submit pure-R paper methods, run so-r2, or scaffold your own accelerated R package.
+  - name: "🦀 Core Engine Repository (StatOxide)"
+    url: https://github.com/EthanNOV56/StatOxide/issues
+    about: Core Rust/Python engine, so-r2 compiler, and algorithmic specifications.
+  - name: "📚 StatOxide Documentation & Playground"
+    url: https://statoxide.ethannov56.dev
+    about: Guides, benchmarks, verification corpus, and interactive browser WASM playground.

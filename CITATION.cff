@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "statoxide (r-statoxide): Pure-Rust Statistical Computing Engine for R"
+message: "If you use the statoxide R package in academic research or software, please cite it using this metadata."
+type: software
+authors:
+  - alias: "EthanNOV56"
+repository-code: "https://github.com/EthanNOV56/r-statoxide"
+url: "https://statoxide.ethannov56.dev"
+license:
+  - MIT
+  - Apache-2.0
+keywords:
+  - r-package
+  - statistics
+  - econometrics
+  - rust
+  - causal-inference
+  - bayesian-inference
+  - spatial-econometrics
+  - survey-statistics
